@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.8.4
+// @version      1.9.0
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit彩虹树/精致卡片/极简阅读）、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格折叠、代码一键复制、上下文对话（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,10 +48,14 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
+  const SCRIPT_VERSION = '1.9.0';
+  const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
+
   const STORAGE_KEYS = {
     CONFIG: 'yaohuo-next-config-v1',
     TAGS: 'yaohuo-next-tags-v1',
-    CACHE: 'yaohuo-next-post-cache-v1'
+    CACHE: 'yaohuo-next-post-cache-v1',
+    UPDATE: 'yaohuo-next-update-v1'
   };
 
   // ==================== GM 兼容包装 ====================
@@ -716,7 +720,9 @@
     nativeReplyAnchor: null,
     replyIframeEl: null,
     replyIframeUrl: '',
+    iframeSubmitted: false,
     replyTarget: null, // { floor, username, uid }
+    updateInfo: null, // { latest, hasUpdate, checkedAt }
     settingTab: 0
   };
 
@@ -1302,6 +1308,17 @@
     sticky.classList.add('yhn-native-mounted');
     mount.appendChild(sticky);
     syncNativeReplyTargetInputs(sticky);
+
+    // 监听独立页原版表单提交（兼容 AJAX 局部回帖时自动刷新楼中楼列表）
+    const form = sticky.querySelector('form[name="f"]');
+    if (form && !form.__yhnSubmitBound) {
+      form.__yhnSubmitBound = true;
+      form.addEventListener('submit', () => {
+        setTimeout(() => {
+          if (state.showDetail && state.isStandalone) refreshLatestReplies(true);
+        }, 900);
+      });
+    }
   }
 
   function restoreNativeReplyBox() {
@@ -1366,6 +1383,31 @@
     return `${location.origin}/bbs/book_re.aspx?siteid=${siteid}&classid=${classid}&id=${p.id}&ot=0`;
   }
 
+  async function refreshLatestReplies(highlightNewest = false) {
+    const p = state.post;
+    if (!p || !p.id) return;
+    const prevMaxFloor = p.replyList.length ? Math.max(...p.replyList.map((r) => r.floor)) : 0;
+    try {
+      const url = (p.href || `${location.origin}/bbs-${p.id}.html`);
+      const sep = url.includes('?') ? '&' : '?';
+      const res = await fetch(`${url}${sep}_yhn_ts=${Date.now()}`, { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok) return;
+      const doc = parseHtmlToDoc(await res.text());
+      const freshPage1 = YaohuoParser.parsePostDocument(doc, p);
+      // 合并最新第 1 页回复与已加载的旧页回复，并重新构建楼中楼树
+      const merged = freshPage1.concat(p.replyList);
+      YaohuoParser.buildReplyTrees(p, merged);
+      renderPostDetail();
+      if (highlightNewest) {
+        const newMaxFloor = p.replyList.length ? Math.max(...p.replyList.map((r) => r.floor)) : 0;
+        if (newMaxFloor > prevMaxFloor) {
+          showToast(`回复成功！已刷新 #${newMaxFloor} 楼`, 'success');
+          setTimeout(() => jumpToFloor(newMaxFloor), 120);
+        }
+      }
+    } catch (e) {}
+  }
+
   function styleReplyIframeDoc(iframe) {
     try {
       const doc = iframe.contentDocument;
@@ -1373,12 +1415,41 @@
 
       const hasForm = !!doc.querySelector('form[name="f"]');
       const bodyText = doc.body.textContent || '';
-      if (!hasForm && (bodyText.includes('回复成功') || bodyText.includes('返回主题'))) {
-        showToast('回复成功，正在刷新回复列表...', 'success');
+      const isSuccessPage = !hasForm && (bodyText.includes('回复成功') || bodyText.includes('返回主题'));
+
+      // 只要刚才用户手动提交过回复（无论妖火跳转到提示页还是直接重定向回 book_re.aspx），都立刻刷新最新回复！
+      if (state.iframeSubmitted || isSuccessPage) {
+        state.iframeSubmitted = false;
         state.replyTarget = null;
-        state.replyIframeUrl = '';
-        openPostDetail(state.post.id, state.post.href, state.post.title, false);
-        return;
+        if (isSuccessPage) {
+          // 自动重载回干净的原版回复框，方便继续回复
+          const cleanUrl = getReplyIframeUrl();
+          state.replyIframeUrl = cleanUrl;
+          iframe.src = cleanUrl;
+        }
+        refreshLatestReplies(true);
+        if (isSuccessPage) return;
+      }
+
+      // 监听用户在 iframe 内手动点击提交（绝不自动提交）
+      const form = doc.querySelector('form[name="f"]');
+      if (form && !form.__yhnBound) {
+        form.__yhnBound = true;
+        const markSubmitted = () => {
+          state.iframeSubmitted = true;
+          // 兼容妖火 AJAX 回帖不刷新 iframe 的情况，延迟兜底刷新一次
+          setTimeout(() => {
+            if (state.iframeSubmitted && state.showDetail) {
+              state.iframeSubmitted = false;
+              refreshLatestReplies(true);
+            }
+          }, 1400);
+        };
+        form.addEventListener('submit', markSubmitted, true);
+        const submitBtn = form.querySelector('.reply-submit-btn, input[type="submit"], button[type="submit"]');
+        if (submitBtn) {
+          submitBtn.addEventListener('click', () => { state.iframeSubmitted = true; }, true);
+        }
       }
 
       const dark = isDarkMode(state.config.themeMode);
@@ -1652,14 +1723,21 @@
         </div>
       `;
     } else {
+      const u = state.updateInfo;
+      const updateStatusHtml = u
+        ? (u.hasUpdate
+            ? `<div class="yhn-update-banner has-new"><span>🎉 发现新版本 <b>v${escHtml(u.latest)}</b>（当前 v${SCRIPT_VERSION}）</span><button type="button" class="yhn-btn small" data-install-update="1">一键更新</button></div>`
+            : `<div class="yhn-update-banner"><span>✅ 当前已是最新版本 v${SCRIPT_VERSION}</span><button type="button" class="yhn-btn link small" data-check-update="1">重新检查</button></div>`)
+        : `<div class="yhn-update-banner"><span>当前版本：<b>v${SCRIPT_VERSION}</b></span><button type="button" class="yhn-btn small" data-check-update="1">检查更新</button></div>`;
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.8.4 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v${SCRIPT_VERSION} (妖火增强脚本)</h3>
+          ${updateStatusHtml}
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>弹框快速看帖，支持悬浮预加载、渐进秒开与 ESC / 返回键关闭</li>
-            <li>基于妖火精确楼层引用构建楼中楼嵌套与上下文对话抽屉</li>
-            <li>图片点击灯箱缩放、正文超长折叠、划词 Base64 解码、用户标签</li>
+            <li>基于妖火精确楼层引用构建楼中楼嵌套与上下文对话抽屉，支持 4 套视觉风格切换</li>
+            <li>图片点击灯箱缩放、多图类 TG 宫格自动折叠、一键保存帖子（MD/PDF/HTML/长图）</li>
             <li><b>安全声明：</b>绝不包含任何自动回复、自动发帖或自动刷楼逻辑。</li>
           </ul>
         </div>
@@ -2157,6 +2235,90 @@
     `;
   }
 
+  // ==================== 更新检查（每 12 小时自动静默检查 + 手动检查） ====================
+  function compareSemver(a, b) {
+    const pa = String(a || '0').split('.').map(Number);
+    const pb = String(b || '0').split('.').map(Number);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const va = pa[i] || 0;
+      const vb = pb[i] || 0;
+      if (va > vb) return 1;
+      if (va < vb) return -1;
+    }
+    return 0;
+  }
+
+  function updateFabBadge() {
+    const btn = document.getElementById('yhn-setting-fab');
+    if (!btn) return;
+    const hasNew = !!(state.updateInfo && state.updateInfo.hasUpdate);
+    btn.classList.toggle('has-update', hasNew);
+    btn.textContent = hasNew ? `⚙ Yaohuo Kit · 有更新` : '⚙ Yaohuo Kit';
+  }
+
+  function checkForUpdates(manual = false) {
+    const CACHE_TTL = 12 * 3600 * 1000;
+    if (!manual) {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.UPDATE);
+        if (raw) {
+          const saved = JSON.parse(raw);
+          if (saved && Date.now() - saved.checkedAt < CACHE_TTL) {
+            state.updateInfo = {
+              latest: saved.latest,
+              hasUpdate: compareSemver(saved.latest, SCRIPT_VERSION) > 0,
+              checkedAt: saved.checkedAt
+            };
+            updateFabBadge();
+            return;
+          }
+        }
+      } catch (e) {}
+    } else {
+      showToast('正在检查 GitHub 最新版本...', 'info');
+    }
+
+    const handleText = (text) => {
+      const m = String(text || '').match(/@version\s+([\d.]+)/);
+      if (!m) {
+        if (manual) showToast('检查更新失败：未解析到版本号', 'error');
+        return;
+      }
+      const latest = m[1].trim();
+      const hasUpdate = compareSemver(latest, SCRIPT_VERSION) > 0;
+      state.updateInfo = { latest, hasUpdate, checkedAt: Date.now() };
+      try { localStorage.setItem(STORAGE_KEYS.UPDATE, JSON.stringify(state.updateInfo)); } catch (e) {}
+      updateFabBadge();
+      if (settingOverlay && settingOverlay.style.display !== 'none') renderSettingModal(true);
+      if (hasUpdate) {
+        showToast(`发现 Yaohuo Kit 新版本 v${latest}，可在「设置 → 关于」一键更新`, 'success');
+      } else if (manual) {
+        showToast(`当前已是最新版本 v${SCRIPT_VERSION}`, 'success');
+      }
+    };
+
+    const url = `${RAW_SCRIPT_URL}?t=${Date.now()}`;
+    if (typeof GM_xmlhttpRequest === 'function') {
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url,
+        timeout: 8000,
+        onload: (res) => {
+          if (res.status >= 200 && res.status < 300) handleText(res.responseText);
+          else if (manual) showToast(`检查更新失败（HTTP ${res.status}）`, 'error');
+        },
+        onerror: () => { if (manual) showToast('检查更新失败，请检查网络连接', 'error'); },
+        ontimeout: () => { if (manual) showToast('检查更新超时，请稍后再试', 'warning'); }
+      });
+    } else {
+      fetch(url)
+        .then((r) => (r.ok ? r.text() : Promise.reject(r.status)))
+        .then(handleText)
+        .catch(() => { if (manual) showToast('检查更新失败，请检查网络连接', 'error'); });
+    }
+  }
+
   // ==================== 添加用户标签弹窗 ====================
   function openTagModal(key, name) {
     tagOverlay.style.display = 'flex';
@@ -2545,6 +2707,14 @@
         state.cache = {};
         localStorage.removeItem(STORAGE_KEYS.CACHE);
         showToast('已清理本地帖子预览缓存', 'success');
+        return;
+      }
+      if (e.target.closest('[data-check-update]')) {
+        checkForUpdates(true);
+        return;
+      }
+      if (e.target.closest('[data-install-update]')) {
+        gmOpenInTab(RAW_SCRIPT_URL, true);
       }
     });
 
@@ -3200,6 +3370,17 @@
 
     .yhn-about ul { padding-left: 18px; margin: 8px 0; }
     .yhn-about li { margin: 6px 0; }
+    .yhn-update-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; margin: 10px 0 12px; border-radius: 8px;
+      background: var(--yhn-card-alt); border: 1px solid var(--yhn-border); font-size: 13px;
+    }
+    .yhn-update-banner.has-new {
+      background: rgba(37, 99, 235, 0.08); border-color: var(--yhn-primary);
+    }
+    .yhn-fab.has-update {
+      border-color: var(--yhn-primary); color: var(--yhn-primary); font-weight: 600;
+    }
 
     /* Reddit 专属元素默认隐藏（仅在 Reddit 风格显示，零额外网络请求） */
     .yhn-rd-dot, .yhn-rd-plus { display: none; }
@@ -3508,6 +3689,7 @@
     }
     const setBtn = document.createElement('button');
     setBtn.type = 'button';
+    setBtn.id = 'yhn-setting-fab';
     setBtn.className = 'yhn-fab';
     setBtn.textContent = '⚙ Yaohuo Kit';
     setBtn.onclick = openSettingModal;
@@ -3550,7 +3732,14 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.8.4 已成功加载');
+    gmRegisterMenu('检查更新', () => {
+      state.settingTab = 3;
+      openSettingModal();
+      checkForUpdates(true);
+    });
+    // 启动后延迟 2 秒静默检查更新（每 12 小时最多检查一次）
+    setTimeout(() => checkForUpdates(false), 2000);
+    console.log(`[YaohuoKit] v${SCRIPT_VERSION} 已成功加载`);
   }
 
   if (document.readyState === 'loading') {
