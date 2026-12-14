@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.3.2
+// @version      1.3.3
 // @author       juxiag
 // @description  妖火网轻量增强脚本：弹框看帖、楼中楼嵌套回复、类TG多图宫格自动折叠与灯箱切图、视觉色阶优化、上下文对话、列表预览、划词Base64解码、用户标签、楼层跳转、信箱弹框（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -503,22 +503,37 @@
         };
       }
 
-      const allReLink = doc.querySelector('a.noafter[href*="book_re.aspx"]');
+      const allReLink = doc.querySelector('a.noafter[href*="book_re.aspx"], a[href*="book_re.aspx"][href*="getTotal="]');
       if (allReLink) {
         post.actions.allRepliesUrl = allReLink.getAttribute('href');
-        const tm = allReLink.textContent.match(/(\d+)/);
-        if (tm) post.totalReplies = Number(tm[1]);
+        const hrefTotal = post.actions.allRepliesUrl.match(/getTotal=(\d+)/i);
+        const textTotal = allReLink.textContent.match(/(\d+)/);
+        if (hrefTotal) post.totalReplies = Math.max(post.totalReplies, Number(hrefTotal[1]));
+        else if (textTotal) post.totalReplies = Math.max(post.totalReplies, Number(textTotal[1]));
         const cm = post.actions.allRepliesUrl.match(/classid=(\d+)/i);
         if (cm && !post.classid) post.classid = cm[1];
       }
 
-      const loadMoreTip = doc.querySelector('#ual_status_text, #KL_show_tip');
-      if (loadMoreTip) {
-        const pm = loadMoreTip.textContent.match(/(\d+)\s*\/\s*(\d+)/);
-        if (pm) post.totalPages = Number(pm[2]);
+      if (!post.classid) {
+        const anyClassLink = doc.querySelector('a[href*="classid="]');
+        if (anyClassLink) {
+          const cm = (anyClassLink.getAttribute('href') || '').match(/classid=(\d+)/i);
+          if (cm) post.classid = cm[1];
+        }
       }
 
-      return this.parseRepliesFromDoc(doc, post.member.uid);
+      const loadMoreTip = doc.querySelector('#ual_status_text, #KL_show_tip, .showpage');
+      if (loadMoreTip) {
+        const pm = loadMoreTip.textContent.match(/(\d+)\s*\/\s*(\d+)/);
+        if (pm) post.totalPages = Math.max(post.totalPages || 1, Number(pm[2]));
+      }
+
+      const pageReplies = this.parseRepliesFromDoc(doc, post.member.uid);
+      // 重要：fetch 静态 HTML 时妖火前端的 #ual_status_text 尚未注入，需根据 totalReplies / 当页条数兜底计算总页数
+      if (post.totalReplies > pageReplies.length && pageReplies.length > 0) {
+        post.totalPages = Math.max(post.totalPages || 1, Math.ceil(post.totalReplies / pageReplies.length));
+      }
+      return pageReplies;
     },
 
     parseRepliesFromDoc(doc, opUid) {
@@ -1326,7 +1341,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.3.2 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.3.3 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -2440,7 +2455,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.3.2 已成功加载');
+    console.log('[YaohuoKit] v1.3.3 已成功加载');
   }
 
   if (document.readyState === 'loading') {
