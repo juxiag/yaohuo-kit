@@ -2518,11 +2518,6 @@
     .yhn-icon-btn { border: none; background: transparent; color: var(--yhn-text-sub); cursor: pointer; font-size: 13px; padding: 3px 6px; border-radius: 4px; }
     .yhn-icon-btn:hover { background: var(--yhn-border); }
     .yhn-checkbox { font-size: 12px; color: var(--yhn-text-sub); display: flex; align-items: center; gap: 4px; cursor: pointer; }
-    .yhn-emoji-panel {
-      position: absolute; left: 8px; bottom: 42px; width: 300px; max-height: 240px; overflow-y: auto;
-      background: var(--yhn-card); border: 1px solid var(--yhn-border); border-radius: 8px;
-      padding: 10px; box-shadow: var(--yhn-shadow); z-index: 30;
-    }
     .yhn-emoji-title { font-size: 12px; color: var(--yhn-text-sub); margin: 4px 0; }
     .yhn-emoji-grid { display: flex; flex-wrap: wrap; gap: 4px; }
     .yhn-emoji-item { font-size: 20px; cursor: pointer; padding: 3px; border-radius: 4px; }
