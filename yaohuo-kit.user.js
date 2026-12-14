@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.4.0
+// @version      1.4.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：弹框看帖、楼中楼嵌套回复、原版回复框/UBB工具栏与经典表情支持、类TG多图宫格自动折叠与灯箱切图、视觉色阶优化、上下文对话、列表预览、划词Base64解码、用户标签、楼层跳转、信箱弹框（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -718,6 +718,7 @@
     collapsedFloors: new Set(),
     hiddenFloors: new Set(),
     activeReplyEditorFloor: null,
+    nativeStickyEl: null,
     nativeReplyAnchor: null,
     nativeReplyTarget: null, // { floor, username, uid }
     settingTab: 0
@@ -792,7 +793,7 @@
 
   function renderEditorHtml(replyFloor = 0, replyUser = '', replyUid = '', useType = 'reply-post') {
     const faceGridHtml = YAOHUO_FACES.map((name) =>
-      `<span class="yhn-face-item" data-select-face="${escHtml(name)}.gif" title="${escHtml(name)}"><img src="/bbs/face/${escHtml(name)}.gif" onerror="this.style.display='none'" /><span>${escHtml(name)}</span></span>`
+      `<span class="yhn-face-item" data-select-face="${escHtml(name)}.gif" title="${escHtml(name)}"><img src="/face/${escHtml(name)}.gif" referrerpolicy="no-referrer" onerror="this.style.display='none'" /><span>${escHtml(name)}</span></span>`
     ).join('');
 
     const emojiHtml = EMOJI_GROUPS.map((g) => `
@@ -941,6 +942,12 @@
 
   function renderPostDetail() {
     if (!modalOverlay) return;
+
+    // 关键：重写 modalOverlay.innerHTML 前，先安全摘出已挂载的妖火原版回复框，防止被 innerHTML 销毁
+    if (state.nativeStickyEl && modalOverlay.contains(state.nativeStickyEl)) {
+      state.nativeStickyEl.remove();
+    }
+
     if (!state.showDetail) {
       modalOverlay.style.display = 'none';
       modalOverlay.innerHTML = '';
@@ -997,7 +1004,7 @@
             </div>
 
             <div class="yhn-toolbar">
-              ${state.user.isLogin ? `<span class="yhn-tool" data-toggle-sticky="1">💬 回复</span>` : ''}
+              ${state.user.isLogin ? `<span class="yhn-tool" data-focus-reply="1">💬 回复</span>` : ''}
               ${p.actions.favForm ? `<span class="yhn-tool" data-toggle-fav="1">${p.isFavorite ? '★ 取消收藏' : '☆ 收藏'}</span>` : ''}
               ${p.actions.rewardUrl ? `<a class="yhn-tool" href="${escHtml(p.actions.rewardUrl)}" target="_blank">💰 打赏</a>` : ''}
               <span class="yhn-tool" data-copy-link="1">🔗 复制链接</span>
@@ -1228,15 +1235,18 @@
   }
 
   function getNativeStickyBox() {
+    if (state.nativeStickyEl) return state.nativeStickyEl;
     const form = document.querySelector('form[name="f"]');
-    return form ? form.closest('div.sticky') : null;
+    const box = form ? (form.closest('div.sticky') || form.parentElement) : null;
+    if (box) state.nativeStickyEl = box;
+    return box;
   }
 
   function mountNativeReplyBox() {
     const mount = document.getElementById('yhn-native-reply-mount');
     const sticky = getNativeStickyBox();
     if (!mount || !sticky) return;
-    if (!state.nativeReplyAnchor) {
+    if (!state.nativeReplyAnchor && sticky.parentNode) {
       const anchor = document.createComment('yhn-native-reply-anchor');
       sticky.parentNode.insertBefore(anchor, sticky);
       state.nativeReplyAnchor = anchor;
@@ -1254,6 +1264,17 @@
       state.nativeReplyAnchor.remove();
       state.nativeReplyAnchor = null;
     }
+  }
+
+  function scrollToAndFocusReplyBox() {
+    const box = modalOverlay.querySelector('.yhn-reply-box');
+    if (box) {
+      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    setTimeout(() => {
+      const input = modalOverlay.querySelector('#yhn-native-reply-mount .ubb-wys, #yhn-native-reply-mount textarea, .yhn-reply-box .yhn-textarea');
+      if (input) input.focus();
+    }, 180);
   }
 
   function syncNativeReplyTargetInputs(sticky) {
@@ -1520,7 +1541,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.4.0 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.4.1 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -1802,6 +1823,11 @@
 
       const target = e.target;
 
+      // 妖火原版回复框内部交互完全交还给原版 JS，避免脚本拦截点击/聚焦/表情弹出
+      if (target.closest('#yhn-native-reply-mount')) {
+        return;
+      }
+
       // 类 TG 多图相册：展开/收起按钮与 +N 遮罩
       if (target.dataset && (target.dataset.tgToggle || target.dataset.tgExpand)) {
         stopEvent(e);
@@ -1823,7 +1849,7 @@
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-native-reply],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key],[data-toggle-emoji],[data-toggle-face],[data-select-face],[data-ubb-cmd],[data-insert-emoji],[data-cancel-inline-reply],[data-submit-reply]');
+      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-native-reply],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key],[data-toggle-emoji],[data-toggle-face],[data-select-face],[data-ubb-cmd],[data-insert-emoji],[data-cancel-inline-reply],[data-submit-reply]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         return;
@@ -1841,6 +1867,9 @@
       if (btn.dataset.toggleSticky) {
         state.isSticky = !state.isSticky;
         return renderPostDetail();
+      }
+      if (btn.dataset.focusReply) {
+        return scrollToAndFocusReplyBox();
       }
       if (btn.dataset.toggleFav) return toggleFavorite();
       if (btn.dataset.copyLink) {
@@ -1896,16 +1925,18 @@
         if (state.isStandalone) {
           const found = state.post.replyList.find((r) => r.floor === f);
           state.nativeReplyTarget = found ? { floor: f, username: found.username, uid: found.uid } : { floor: f, username: '', uid: '' };
-          state.isSticky = true;
           renderPostDetail();
-          const wys = document.querySelector('#yhn-native-reply-mount .ubb-wys, #yhn-native-reply-mount textarea');
-          if (wys) wys.focus();
+          scrollToAndFocusReplyBox();
           return;
         }
         state.activeReplyEditorFloor = state.activeReplyEditorFloor === f ? null : f;
         renderPostDetail();
-        const ta = modalOverlay.querySelector(`.yhn-editor[data-editor-floor="${f}"] .yhn-textarea`);
-        if (ta) ta.focus();
+        const ed = modalOverlay.querySelector(`.yhn-editor[data-editor-floor="${f}"]`);
+        if (ed) {
+          ed.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const ta = ed.querySelector('.yhn-textarea');
+          if (ta) ta.focus();
+        }
         return;
       }
       if (btn.dataset.clearNativeReply) {
@@ -2236,8 +2267,9 @@
     .yhn-main-wrap { width: min(820px, 92vw); display: flex; flex-direction: column; gap: 14px; }
     .yhn-box {
       background: var(--yhn-card); color: var(--yhn-text); border-radius: 10px;
-      box-shadow: var(--yhn-shadow); border: 1px solid var(--yhn-border); overflow: hidden;
+      box-shadow: var(--yhn-shadow); border: 1px solid var(--yhn-border); overflow: visible;
     }
+    .yhn-post-card { overflow: hidden; }
     .yhn-post-header { padding: 16px 20px 12px; border-bottom: 1px solid var(--yhn-border); }
     .yhn-breadcrumb { font-size: 13px; color: var(--yhn-text-sub); display: flex; align-items: center; gap: 6px; }
     .yhn-breadcrumb a { color: var(--yhn-primary); text-decoration: none; }
@@ -2453,9 +2485,9 @@
     .yhn-ubb-link { font-size: 12px; color: var(--yhn-primary); text-decoration: none; }
     .yhn-ubb-link:hover { text-decoration: underline; }
     .yhn-face-panel {
-      position: absolute; left: 8px; bottom: 42px; width: min(380px, 86vw); max-height: 250px; overflow-y: auto;
+      position: absolute; left: 8px; top: 38px; width: min(380px, 86vw); max-height: 250px; overflow-y: auto;
       background: var(--yhn-card); border: 1px solid var(--yhn-border); border-radius: 8px;
-      padding: 10px; box-shadow: var(--yhn-shadow); z-index: 35;
+      padding: 10px; box-shadow: var(--yhn-shadow); z-index: 60;
     }
     .yhn-face-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 6px; }
     .yhn-face-item {
@@ -2464,8 +2496,15 @@
     }
     .yhn-face-item:hover { background: var(--yhn-card-alt); color: var(--yhn-primary); }
     .yhn-face-item img { width: 18px; height: 18px; object-fit: contain; flex-shrink: 0; }
-    .yhn-native-mounted { position: static !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; background: transparent !important; }
+    .yhn-native-mounted { position: static !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; background: transparent !important; overflow: visible !important; }
+    .yhn-native-mounted .ubb-box, .yhn-native-mounted .ubb-wys { pointer-events: auto !important; user-select: text !important; }
+    .yhn-native-mounted .ubb-pop { z-index: 100150 !important; }
     #emoticon-container { z-index: 100200 !important; }
+    .yhn-emoji-panel {
+      position: absolute; left: 8px; top: 38px; width: 300px; max-height: 240px; overflow-y: auto;
+      background: var(--yhn-card); border: 1px solid var(--yhn-border); border-radius: 8px;
+      padding: 10px; box-shadow: var(--yhn-shadow); z-index: 60;
+    }
     .yhn-textarea {
       width: 100%; min-height: 86px; border: none; outline: none; resize: vertical;
       padding: 10px 12px; box-sizing: border-box; background: transparent; color: var(--yhn-text);
@@ -2701,7 +2740,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.4.0 已成功加载');
+    console.log('[YaohuoKit] v1.4.1 已成功加载');
   }
 
   if (document.readyState === 'loading') {
