@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.4.3
+// @version      1.5.0
 // @author       juxiag
-// @description  妖火网轻量增强脚本：弹框看帖、楼中楼嵌套回复、原版回复框/UBB工具栏与经典表情支持、类TG多图宫格自动折叠与灯箱切图、视觉色阶优化、上下文对话、列表预览、划词Base64解码、用户标签、楼层跳转、信箱弹框（零外部CDN依赖，绝不自动回复）
+// @description  妖火网轻量增强脚本：弹框看帖、楼中楼嵌套回复、100%原版回复框（含完整UBB与表情包）美化接入、类TG多图宫格自动折叠与灯箱切图、视觉色阶优化、上下文对话、列表预览、划词Base64解码、用户标签、楼层跳转、信箱弹框（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
 // @icon         https://yaohuo.me/favicon.ico
 // @homepage     https://github.com/juxiag/yaohuo-kit
@@ -51,76 +51,6 @@
     TAGS: 'yaohuo-next-tags-v1',
     CACHE: 'yaohuo-next-post-cache-v1'
   };
-
-  // 妖火原版扩展表情包（与原版一致：点击在光标处插入 [img]...[/img]，可任意穿插多个）
-  const YAOHUO_EMOJI_PACKS = [
-    {
-      title: '滑稽',
-      items: [
-        { name: '摸鱼', url: '/NetCSS/Emoji/105f31f9.gif' },
-        { name: '流汗', url: '/NetCSS/Emoji/964489fc.gif' },
-        { name: '色稽', url: '/NetCSS/Emoji/82af76ef.gif' },
-        { name: '吃稽', url: '/NetCSS/Emoji/67f96964.gif' },
-        { name: '跪稽', url: '/NetCSS/Emoji/3b9d3252.gif' },
-        { name: '听歌', url: '/NetCSS/Emoji/2da163b3.gif' },
-        { name: '开心', url: '/NetCSS/Emoji/78c94521.gif' },
-        { name: '鼓掌', url: '/NetCSS/Emoji/954b4e29.gif' },
-        { name: '痛哭', url: '/NetCSS/Emoji/c084de21.gif' },
-        { name: '膜拜', url: '/NetCSS/Emoji/60f787e4.gif' },
-        { name: '摩擦', url: '/NetCSS/Emoji/205967a9.gif' },
-        { name: '该死', url: '/NetCSS/Emoji/2b75d348.gif' }
-      ]
-    },
-    {
-      title: '狗头',
-      items: [
-        { name: '稽狗', url: '/NetCSS/Emoji/2662492c.gif' },
-        { name: '猛狗', url: '/NetCSS/Emoji/ac9c904b.gif' },
-        { name: '没钱', url: '/NetCSS/Emoji/a343cecc.gif' },
-        { name: '骚舞', url: '/NetCSS/Emoji/cabe1f20.gif' },
-        { name: '鄙视', url: '/NetCSS/Emoji/4107c129.gif' },
-        { name: '转圈', url: '/NetCSS/Emoji/6c35e761.gif' },
-        { name: '吃瓜', url: '/NetCSS/Emoji/7360d6f3.gif' },
-        { name: '思考', url: '/NetCSS/Emoji/15242c3d.gif' }
-      ]
-    },
-    {
-      title: '热梗',
-      items: [
-        { name: '你不是我们兄弟', url: 'https://img.meituan.net/content/b71a68f16777c3f0e14ba318b04a87aa517765.png' },
-        { name: '多发点', url: 'https://img.meituan.net/content/fe1f60cb41e09fd2b570ad035f5d5b8673334.png' },
-        { name: '暗中观察', url: 'https://img.meituan.net/content/b747d84c03e51eaa4ade9534883b7d1833776.jpg' },
-        { name: '我投翔', url: 'https://img.meituan.net/content/356d3c458c31ca6057a8254c02c689aa44324.png' },
-        { name: '受惊', url: 'https://img.meituan.net/content/db76953268e220e54b4727fe4dc8268d915.jpg' },
-        { name: '男人的肯定', url: 'https://pic2.ziyuan.wang/user/v2jun/2025/01/webwxgetmsgimg_d7784aa75cade.png' },
-        { name: '做大做强', url: 'https://pic2.ziyuan.wang/user/v2jun/2024/12/webwxgetmsgimg_f17b227dc0b65.gif' }
-      ]
-    },
-    {
-      title: '经典',
-      items: [
-        '踩', '狂踩', '淡定', '囧', '不要', '重拳出击', '砳砳', '滑稽砳砳', '沙发', '汗',
-        '亲亲', '太开心', '酷', '思考', '发呆', '得瑟', '哈哈', '泪流满面', '放电', '困',
-        '超人', '害羞', '呃', '哇哦', '要死了', '谢谢', '抓狂', '无奈', '不好笑', '感动',
-        '喜欢', '疑问', '委屈', '你不行', '流口水', '咒骂', '耶耶', '被揍', '呦呵', '抱走'
-      ].map((name) => ({ name, url: `face/${name}.gif` }))
-    }
-  ];
-
-  const EMOJI_GROUPS = [
-    {
-      title: '常用',
-      list: ['😅', '😭', '😂', '🥰', '😰', '🤡', '👀', '🐴', '🐶', '❓', '❤️', '💔', '⭐', '🔥', '💩', '🔞', '⚠️', '🎁', '🎉']
-    },
-    {
-      title: '小黄脸',
-      list: ['😀', '😁', '😂', '🤣', '😅', '😊', '😋', '😘', '🥰', '🤩', '🤔', '😐', '🙄', '😏', '😫', '🥱', '😜', '😒', '😔', '😨', '😰', '😱', '🥵', '😡', '🥳', '🥺', '🤭', '🧐', '😎', '😭', '🤑', '🤮']
-    },
-    {
-      title: '手势',
-      list: ['🤏', '👉', '✌️', '👌', '👍', '👎', '🤝', '🙏', '👏']
-    }
-  ];
 
   // ==================== GM 兼容包装 ====================
   const gmAddStyle = (css) => {
@@ -764,10 +694,11 @@
     isSticky: false,
     collapsedFloors: new Set(),
     hiddenFloors: new Set(),
-    activeReplyEditorFloor: null,
     nativeStickyEl: null,
     nativeReplyAnchor: null,
-    nativeReplyTarget: null, // { floor, username, uid }
+    replyIframeEl: null,
+    replyIframeUrl: '',
+    replyTarget: null, // { floor, username, uid }
     settingTab: 0
   };
 
@@ -838,69 +769,6 @@
     return `${pills}<span class="yhn-add-tag" data-add-tag-key="${escHtml(key)}" data-add-tag-name="${escHtml(name || key)}" title="给用户打标签">+标签</span>`;
   }
 
-  function renderEditorHtml(replyFloor = 0, replyUser = '', replyUid = '', useType = 'reply-post') {
-    const packTabsHtml = YAOHUO_EMOJI_PACKS.map((p, idx) =>
-      `<span class="yhn-pack-tab ${idx === 0 ? 'active' : ''}" data-pack-tab="${idx}">${escHtml(p.title)}</span>`
-    ).join('');
-
-    const packPanelsHtml = YAOHUO_EMOJI_PACKS.map((p, idx) => `
-      <div class="yhn-pack-grid ${idx === 0 ? 'active' : ''}" data-pack-body="${idx}">
-        ${p.items.map((it) => {
-          const previewSrc = it.url.startsWith('face/') ? `/${it.url}` : it.url;
-          const ubbCode = `[img]${it.url}[/img]`;
-          return `<span class="yhn-pack-item" data-insert-ubb="${escHtml(ubbCode)}" title="${escHtml(it.name)}"><img src="${escHtml(previewSrc)}" referrerpolicy="no-referrer" loading="lazy" onerror="this.style.display='none'" /><span>${escHtml(it.name)}</span></span>`;
-        }).join('')}
-      </div>
-    `).join('');
-
-    const emojiHtml = EMOJI_GROUPS.map((g) => `
-      <div class="yhn-emoji-title">${escHtml(g.title)}</div>
-      <div class="yhn-emoji-grid">${g.list.map((em) => `<span class="yhn-emoji-item" data-insert-emoji="${em}">${em}</span>`).join('')}</div>
-    `).join('');
-
-    const fileReplyUrl = (state.post.actions.replyForm && state.post.actions.replyForm.fileReplyUrl)
-      || `/bbs/book_re_addfile.aspx?action=class&siteid=${state.post.siteid || '1000'}&classid=${state.post.classid || '0'}&id=${state.post.id}`;
-    const nativeReplyUrl = replyFloor > 0
-      ? `/bbs/Book_re.aspx?siteid=${state.post.siteid || '1000'}&classid=${state.post.classid || '0'}&lpage=1&page=1&reply=${replyFloor}&id=${state.post.id}&touserid=${replyUid || ''}`
-      : `/bbs/book_re.aspx?siteid=${state.post.siteid || '1000'}&classid=${state.post.classid || '0'}&id=${state.post.id}`;
-
-    return `
-      <div class="yhn-editor" data-editor-floor="${replyFloor}" data-editor-user="${escHtml(replyUser)}" data-editor-uid="${escHtml(replyUid)}">
-        ${replyFloor > 0 ? `<div class="yhn-editor-replying">正在回复 <b>${escHtml(replyUser)}</b> (#${replyFloor}楼) <a href="${escHtml(nativeReplyUrl)}" target="_blank" style="margin-left:8px;color:var(--yhn-primary)">打开原版回复页 ↗</a></div>` : ''}
-        <div class="yhn-ubb-bar">
-          <button type="button" class="yhn-ubb-btn" data-toggle-face="1" title="妖火表情包（点击光标处插入，支持穿插多个）">🎭 表情包</button>
-          <button type="button" class="yhn-ubb-btn" data-toggle-emoji="1" title="Emoji">😊</button>
-          <button type="button" class="yhn-ubb-btn" data-ubb-cmd="link" title="插入链接">🔗 链接</button>
-          <button type="button" class="yhn-ubb-btn" data-ubb-cmd="img" title="插入图片">🖼️ 图片</button>
-          <button type="button" class="yhn-ubb-btn" data-ubb-cmd="video" title="插入视频">🎬 视频</button>
-          <button type="button" class="yhn-ubb-btn" data-ubb-cmd="audio" title="插入音频">🎵 音频</button>
-          <button type="button" class="yhn-ubb-btn" data-ubb-cmd="at" title="@提及用户">@提及</button>
-          <span class="yhn-ubb-sep"></span>
-          <button type="button" class="yhn-ubb-btn" data-ubb-cmd="half" title="全角符号转半角">半</button>
-          <button type="button" class="yhn-ubb-btn" data-ubb-cmd="b" title="加粗"><b>B</b></button>
-          <button type="button" class="yhn-ubb-btn" data-ubb-cmd="i" title="斜体"><i>I</i></button>
-          <button type="button" class="yhn-ubb-btn" data-ubb-cmd="u" title="下划线"><u>U</u></button>
-        </div>
-        <textarea class="yhn-textarea" placeholder="请不要乱打字回复，以免被加黑（Ctrl+Enter 发送）"></textarea>
-        <div class="yhn-editor-bar">
-          <div class="yhn-editor-left">
-            <label class="yhn-checkbox"><input type="checkbox" class="yhn-sendmsg" /> 通知楼主</label>
-            <a class="yhn-ubb-link" href="${escHtml(fileReplyUrl)}" target="_blank">📎 文件回帖</a>
-          </div>
-          <div class="yhn-editor-right">
-            ${useType === 'reply-comment' ? `<button type="button" class="yhn-btn link small" data-cancel-inline-reply="1">取消</button>` : ''}
-            <button type="button" class="yhn-btn small" data-submit-reply="1">快速回复</button>
-          </div>
-        </div>
-        <div class="yhn-face-panel" style="display:none">
-          <div class="yhn-pack-tabs">${packTabsHtml}</div>
-          ${packPanelsHtml}
-        </div>
-        <div class="yhn-emoji-panel" style="display:none">${emojiHtml}</div>
-      </div>
-    `;
-  }
-
   function renderCommentNode(c) {
     const collapsed = state.collapsedFloors.has(c.floor);
     const useClean = state.config.commentDisplayType === CommentDisplayType.FloorInFloorNoCallUser && c.level > 0;
@@ -908,9 +776,6 @@
     const tagKey = c.uid || c.username;
     const childrenHtml = (!collapsed && c.children && c.children.length)
       ? `<div class="yhn-children">${c.children.map(renderCommentNode).join('')}</div>`
-      : '';
-    const inlineEditor = (!collapsed && state.activeReplyEditorFloor === c.floor && state.user.isLogin)
-      ? renderEditorHtml(c.floor, c.username, c.uid, 'reply-comment')
       : '';
 
     return `
@@ -939,7 +804,6 @@
             <div class="yhn-expand-line" data-toggle-collapse="${c.floor}" title="点击折叠/展开此楼"></div>
             <div class="yhn-comment-main">
               <div class="yhn-html-wrap"><div class="yhn-html-body">${html}</div></div>
-              ${inlineEditor}
               ${childrenHtml}
             </div>
           </div>
@@ -1000,9 +864,12 @@
   function renderPostDetail() {
     if (!modalOverlay) return;
 
-    // 关键：重写 modalOverlay.innerHTML 前，先安全摘出已挂载的妖火原版回复框，防止被 innerHTML 销毁
+    // 关键：重写 modalOverlay.innerHTML 前，先安全摘出已挂载的原版回复框 / 原版回复 iframe，防止重绘销毁或丢失用户输入
     if (state.nativeStickyEl && modalOverlay.contains(state.nativeStickyEl)) {
       state.nativeStickyEl.remove();
+    }
+    if (state.replyIframeEl && modalOverlay.contains(state.replyIframeEl)) {
+      state.replyIframeEl.remove();
     }
 
     if (!state.showDetail) {
@@ -1112,20 +979,22 @@
             ` : ''}
           </div>
 
-          <!-- 底部回复框（独立帖子页直接复用妖火原版回复框；弹框模式使用完整 UBB 回复框，绝不自动提交） -->
+          <!-- 底部回复框：100% 复用妖火原版回复框（独立页直接挂载原版 DOM；弹框页同源内嵌原版回复框并美化样式，绝不自动提交） -->
           ${state.user.isLogin && p.actions.replyForm ? `
             <div class="yhn-box yhn-reply-box ${state.isSticky ? 'sticky' : ''}">
               <div class="yhn-cell yhn-flex-between">
-                <span>${state.isStandalone ? '回复本帖（妖火原版回复框）' : '添加一条新回复'}</span>
+                <span>
+                  ${state.replyTarget
+                    ? `正在回复 <b>${escHtml(state.replyTarget.username || '')}</b> (#${state.replyTarget.floor}楼) <span class="yhn-link-btn" data-clear-reply-target="1" style="margin-left:8px">取消回复此楼</span>`
+                    : '回复本帖（妖火原版编辑器）'}
+                </span>
                 <div>
                   ${state.isSticky ? `<span class="yhn-link-btn" data-toggle-sticky="1" style="margin-right:12px">取消停靠</span>` : ''}
                   <span class="yhn-link-btn" data-scroll-top="1">回到顶部</span>
                 </div>
               </div>
               <div class="yhn-pad" id="yhn-reply-slot">
-                ${state.isStandalone
-                  ? `${state.nativeReplyTarget ? `<div class="yhn-editor-replying" style="margin-bottom:8px;border-radius:6px">正在回复 <b>${escHtml(state.nativeReplyTarget.username)}</b> (#${state.nativeReplyTarget.floor}楼) <span class="yhn-link-btn" data-clear-native-reply="1" style="margin-left:10px">取消回复此楼</span></div>` : ''}<div id="yhn-native-reply-mount"></div>`
-                  : renderEditorHtml(0, '', '', 'reply-post')}
+                <div id="yhn-native-reply-mount"></div>
               </div>
             </div>
           ` : ''}
@@ -1147,9 +1016,13 @@
       </div>
     `;
 
-    // 独立帖子页：把妖火原版 div.sticky 回复框直接挂载进 #yhn-native-reply-mount，保留 100% 原版 UBB/表情/文件回帖功能
-    if (state.isStandalone) {
-      mountNativeReplyBox();
+    // 挂载妖火原版回复框（独立页挂载原版 div.sticky；弹框页挂载同源美化后的原版回复框 iframe）
+    if (state.user.isLogin && state.post.actions.replyForm) {
+      if (state.isStandalone) {
+        mountNativeReplyBox();
+      } else {
+        mountNativeReplyIframe();
+      }
     }
 
     // 类 Telegram 多图宫格自动折叠（适用于正文与回复区）
@@ -1189,7 +1062,9 @@
     state.showRelation = false;
     state.collapsedFloors.clear();
     state.hiddenFloors.clear();
-    state.activeReplyEditorFloor = null;
+    state.replyTarget = null;
+    state.replyIframeEl = null;
+    state.replyIframeUrl = '';
 
     if (!state.isStandalone && post.href && (!window.history.state || !window.history.state.yhnModal)) {
       window.history.pushState({ yhnModal: true }, '', post.href);
@@ -1329,9 +1204,14 @@
       box.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
     setTimeout(() => {
-      const input = modalOverlay.querySelector('#yhn-native-reply-mount .ubb-wys, #yhn-native-reply-mount textarea, .yhn-reply-box .yhn-textarea');
-      if (input) input.focus();
-    }, 180);
+      if (state.isStandalone) {
+        const input = modalOverlay.querySelector('#yhn-native-reply-mount .ubb-wys, #yhn-native-reply-mount textarea');
+        if (input) input.focus();
+      } else if (state.replyIframeEl && state.replyIframeEl.contentDocument) {
+        const input = state.replyIframeEl.contentDocument.querySelector('.ubb-wys, textarea');
+        if (input) input.focus();
+      }
+    }, 220);
   }
 
   function syncNativeReplyTargetInputs(sticky) {
@@ -1351,59 +1231,144 @@
         inp.remove();
       }
     };
-    if (state.nativeReplyTarget) {
-      setHidden('reply', state.nativeReplyTarget.floor);
-      setHidden('touserid', state.nativeReplyTarget.uid || '');
+    if (state.replyTarget) {
+      setHidden('reply', state.replyTarget.floor);
+      setHidden('touserid', state.replyTarget.uid || '');
     } else {
       setHidden('reply', '');
       setHidden('touserid', '');
     }
   }
 
-  function applyUbbCommand(editorEl, cmd) {
-    const ta = editorEl.querySelector('.yhn-textarea');
-    if (!ta) return;
-    const start = ta.selectionStart || 0;
-    const end = ta.selectionEnd || 0;
-    const sel = ta.value.slice(start, end);
-
-    const replaceSel = (text, cursorOffset = null) => {
-      ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
-      ta.focus();
-      const pos = cursorOffset !== null ? start + cursorOffset : start + text.length;
-      ta.setSelectionRange(pos, pos);
-    };
-
-    if (cmd === 'b' || cmd === 'i' || cmd === 'u') {
-      replaceSel(`[${cmd}]${sel}[/${cmd}]`, sel ? null : 3);
-    } else if (cmd === 'link') {
-      const url = prompt('请输入链接地址（如 https://...）：', 'https://');
-      if (!url) return;
-      const label = sel || prompt('请输入链接文字（留空直接显示网址）：', '') || url;
-      replaceSel(`[url=${url}]${label}[/url]`);
-    } else if (cmd === 'img') {
-      const url = prompt('请输入图片地址（https://...）：', 'https://');
-      if (!url) return;
-      replaceSel(`[img]${url}[/img]`);
-    } else if (cmd === 'video') {
-      const url = prompt('请输入视频地址：', 'https://');
-      if (!url) return;
-      replaceSel(`[video]${url}[/video]`);
-    } else if (cmd === 'audio') {
-      const url = prompt('请输入音频地址：', 'https://');
-      if (!url) return;
-      replaceSel(`[audio]${url}[/audio]`);
-    } else if (cmd === 'at') {
-      const name = prompt('请输入要 @ 的用户昵称或 ID：', '');
-      if (!name) return;
-      replaceSel(`@${name.trim()} `);
-    } else if (cmd === 'half') {
-      const src = sel || ta.value;
-      const converted = src.replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, ' ');
-      if (sel) replaceSel(converted);
-      else { ta.value = converted; ta.focus(); }
-      showToast('已转换为半角符号', 'success');
+  function getReplyIframeUrl() {
+    const p = state.post;
+    const siteid = p.siteid || '1000';
+    const classid = p.classid || '0';
+    if (state.replyTarget && state.replyTarget.floor > 0) {
+      return `${location.origin}/bbs/Book_re.aspx?siteid=${siteid}&classid=${classid}&lpage=1&page=1&reply=${state.replyTarget.floor}&id=${p.id}&touserid=${state.replyTarget.uid || ''}&ot=0`;
     }
+    return `${location.origin}/bbs/book_re.aspx?siteid=${siteid}&classid=${classid}&id=${p.id}&ot=0`;
+  }
+
+  function styleReplyIframeDoc(iframe) {
+    try {
+      const doc = iframe.contentDocument;
+      if (!doc || !doc.body) return;
+
+      const hasForm = !!doc.querySelector('form[name="f"]');
+      const bodyText = doc.body.textContent || '';
+      if (!hasForm && (bodyText.includes('回复成功') || bodyText.includes('返回主题'))) {
+        showToast('回复成功，正在刷新回复列表...', 'success');
+        state.replyTarget = null;
+        state.replyIframeUrl = '';
+        openPostDetail(state.post.id, state.post.href, state.post.title, false);
+        return;
+      }
+
+      const dark = isDarkMode(state.config.themeMode);
+      let styleEl = doc.getElementById('yhn-iframe-skin');
+      if (!styleEl) {
+        styleEl = doc.createElement('style');
+        styleEl.id = 'yhn-iframe-skin';
+        (doc.head || doc.documentElement).appendChild(styleEl);
+      }
+
+      styleEl.textContent = `
+        html, body {
+          margin: 0 !important;
+          padding: 2px !important;
+          background: transparent !important;
+          overflow-x: hidden !important;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+        }
+        body > *:not(.viewContent):not(#emoticon-container),
+        .viewContent > *:not(.sticky),
+        .sticky .reply-order-slot,
+        .sticky .replyother {
+          display: none !important;
+        }
+        .viewContent {
+          margin: 0 !important;
+          padding: 0 !important;
+          background: transparent !important;
+          border: none !important;
+          box-shadow: none !important;
+        }
+        .sticky {
+          position: static !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          background: transparent !important;
+          box-shadow: none !important;
+          border: none !important;
+        }
+        .ubb-box.reply {
+          border-radius: 8px !important;
+          border: 1px solid ${dark ? '#2a3441' : '#e2e8f0'} !important;
+          background: ${dark ? '#18202a' : '#ffffff'} !important;
+          overflow: visible !important;
+        }
+        .ubb-bar {
+          background: ${dark ? '#1f2a37' : '#f8fafc'} !important;
+          border-bottom: 1px solid ${dark ? '#2a3441' : '#e2e8f0'} !important;
+          border-radius: 8px 8px 0 0 !important;
+        }
+        .ubb-wys {
+          min-height: 96px !important;
+          color: ${dark ? '#e6edf3' : '#1e293b'} !important;
+          background: transparent !important;
+          font-size: 14px !important;
+        }
+        #replyActions { margin-top: 8px !important; }
+        .reply-submit-btn {
+          background: ${dark ? '#4c8dff' : '#2563eb'} !important;
+          color: #fff !important;
+          border: none !important;
+          border-radius: 6px !important;
+          padding: 6px 16px !important;
+          font-size: 13px !important;
+          cursor: pointer !important;
+        }
+        .reply-file-link {
+          color: ${dark ? '#79c0ff' : '#2563eb'} !important;
+          font-size: 13px !important;
+        }
+        .ubb-pop, #emoticon-container { z-index: 99999 !important; }
+      `;
+
+      const syncHeight = () => {
+        const popOpen = !!doc.querySelector('.ubb-pop.show, #emoticon-container[style*="block"], #emoticon-container.show');
+        const sticky = doc.querySelector('.sticky');
+        const baseH = sticky ? Math.ceil(sticky.getBoundingClientRect().height + 24) : 240;
+        iframe.style.height = (popOpen ? Math.max(baseH, 460) : Math.max(baseH, 235)) + 'px';
+      };
+      syncHeight();
+      setTimeout(syncHeight, 250);
+
+      if (!doc.__yhnObs) {
+        doc.__yhnObs = true;
+        const mo = new MutationObserver(syncHeight);
+        mo.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+        doc.addEventListener('click', () => setTimeout(syncHeight, 60), true);
+      }
+    } catch (e) {}
+  }
+
+  function mountNativeReplyIframe() {
+    const mount = document.getElementById('yhn-native-reply-mount');
+    if (!mount) return;
+    const url = getReplyIframeUrl();
+    if (!state.replyIframeEl || state.replyIframeUrl !== url) {
+      const iframe = document.createElement('iframe');
+      iframe.className = 'yhn-reply-iframe';
+      iframe.src = url;
+      iframe.onload = () => styleReplyIframeDoc(iframe);
+      state.replyIframeEl = iframe;
+      state.replyIframeUrl = url;
+    } else {
+      styleReplyIframeDoc(state.replyIframeEl);
+    }
+    mount.appendChild(state.replyIframeEl);
   }
 
   function jumpToFloor(floorVal) {
@@ -1416,83 +1381,6 @@
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     el.classList.add('yhn-ding');
     setTimeout(() => el.classList.remove('yhn-ding'), 2000);
-  }
-
-  // 仅在用户主动点击回复按钮或按 Ctrl+Enter 时触发
-  async function handleManualReplySubmit(editorEl) {
-    const textarea = editorEl.querySelector('.yhn-textarea');
-    const text = (textarea ? textarea.value : '').trim();
-    if (!text) return showToast('请输入回复内容', 'warning');
-    const formMeta = state.post.actions && state.post.actions.replyForm;
-    if (!formMeta) return showToast('未检测到回复表单，请打开原帖页面回复', 'warning');
-
-    const btn = editorEl.querySelector('[data-submit-reply]');
-    if (btn.disabled) return;
-    btn.disabled = true;
-    btn.textContent = '发送中...';
-
-    try {
-      const replyFloor = Number(editorEl.dataset.editorFloor || 0);
-      const replyUser = editorEl.dataset.editorUser || '';
-      const replyUid = editorEl.dataset.editorUid || '';
-      const sendMsgEl = editorEl.querySelector('.yhn-sendmsg');
-
-      const params = new URLSearchParams();
-      Object.entries(formMeta.fields || {}).forEach(([k, v]) => params.set(k, v));
-      params.set('content', text);
-      params.set('g', '快速回复');
-      if (sendMsgEl && sendMsgEl.checked) params.set('sendmsg', '1');
-      if (replyFloor > 0) {
-        params.set('reply', String(replyFloor));
-        if (replyUid) params.set('touserid', String(replyUid));
-      }
-
-      const res = await fetch(new URL(formMeta.action, location.origin).href, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-        body: params.toString()
-      });
-      const resText = await res.text();
-      if (resText.includes('回复成功') || resText.includes('返回主题') || res.redirected) {
-        const newFloor = (state.post.replyList.length ? Math.max(...state.post.replyList.map((r) => r.floor)) : 0) + 1;
-        const safeBody = escHtml(text).replace(/\n/g, '<br/>');
-        state.post.replyList.push({
-          id: 'local_' + Date.now(),
-          floor: newFloor,
-          username: state.user.username || '我',
-          uid: state.user.uid || '',
-          date: '刚刚',
-          isOp: !!(state.user.uid && state.user.uid === state.post.member.uid),
-          isDup: false,
-          level: replyFloor > 0 ? 1 : 0,
-          replyCount: 0,
-          replyFloor: replyFloor || -1,
-          replyUsers: replyUser ? [replyUser] : [],
-          reply_content: replyFloor > 0
-            ? `<span class="replay-other">回复${replyFloor}楼</span>: <span class="retext">${safeBody}</span>`
-            : `<span class="retext">${safeBody}</span>`,
-          hideCallUserReplyContent: `<span class="retext">${safeBody}</span>`,
-          children: []
-        });
-        state.post.totalReplies = Math.max(state.post.totalReplies + 1, state.post.replyList.length);
-        YaohuoParser.buildReplyTrees(state.post, state.post.replyList);
-        state.activeReplyEditorFloor = null;
-        state.isSticky = false;
-        showToast('回复成功', 'success');
-        renderPostDetail();
-      } else {
-        const tipDoc = parseHtmlToDoc(resText);
-        const tip = (tipDoc.querySelector('.tip') || tipDoc.body).textContent.trim().slice(0, 80);
-        showToast(tip || '回复失败，请尝试在原页面回复', 'error');
-        btn.disabled = false;
-        btn.textContent = '回复';
-      }
-    } catch (e) {
-      showToast('网络异常，回复失败', 'error');
-      btn.disabled = false;
-      btn.textContent = '回复';
-    }
   }
 
   async function toggleFavorite() {
@@ -1596,7 +1484,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.4.3 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.5.0 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -1845,7 +1733,7 @@
     restoreNativeReplyBox();
     state.isStandalone = false;
     state.showDetail = false;
-    state.nativeReplyTarget = null;
+    state.replyTarget = null;
     document.body.classList.remove('yhn-hide-origin-post');
     renderPostDetail();
   }
@@ -1904,7 +1792,7 @@
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-native-reply],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key],[data-toggle-emoji],[data-toggle-face],[data-pack-tab],[data-insert-ubb],[data-ubb-cmd],[data-insert-emoji],[data-cancel-inline-reply],[data-submit-reply]');
+      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         return;
@@ -1977,82 +1865,15 @@
       }
       if (btn.dataset.replyFloor) {
         const f = Number(btn.dataset.replyFloor);
-        if (state.isStandalone) {
-          const found = state.post.replyList.find((r) => r.floor === f);
-          state.nativeReplyTarget = found ? { floor: f, username: found.username, uid: found.uid } : { floor: f, username: '', uid: '' };
-          renderPostDetail();
-          scrollToAndFocusReplyBox();
-          return;
-        }
-        state.activeReplyEditorFloor = state.activeReplyEditorFloor === f ? null : f;
+        const found = state.post.replyList.find((r) => r.floor === f);
+        state.replyTarget = found ? { floor: f, username: found.username, uid: found.uid } : { floor: f, username: '', uid: '' };
         renderPostDetail();
-        const ed = modalOverlay.querySelector(`.yhn-editor[data-editor-floor="${f}"]`);
-        if (ed) {
-          ed.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          const ta = ed.querySelector('.yhn-textarea');
-          if (ta) ta.focus();
-        }
+        scrollToAndFocusReplyBox();
         return;
       }
-      if (btn.dataset.clearNativeReply) {
-        state.nativeReplyTarget = null;
+      if (btn.dataset.clearReplyTarget) {
+        state.replyTarget = null;
         return renderPostDetail();
-      }
-      if (btn.dataset.cancelInlineReply) {
-        state.activeReplyEditorFloor = null;
-        return renderPostDetail();
-      }
-      if (btn.dataset.toggleFace) {
-        const ed = btn.closest('.yhn-editor');
-        const fp = ed.querySelector('.yhn-face-panel');
-        const ep = ed.querySelector('.yhn-emoji-panel');
-        if (ep) ep.style.display = 'none';
-        if (fp) fp.style.display = fp.style.display === 'none' ? 'block' : 'none';
-        return;
-      }
-      if (btn.dataset.packTab !== undefined) {
-        const panel = btn.closest('.yhn-face-panel');
-        const idx = btn.dataset.packTab;
-        panel.querySelectorAll('.yhn-pack-tab').forEach((t) => t.classList.toggle('active', t.dataset.packTab === idx));
-        panel.querySelectorAll('.yhn-pack-grid').forEach((g) => g.classList.toggle('active', g.dataset.packBody === idx));
-        return;
-      }
-      if (btn.dataset.insertUbb) {
-        const ed = btn.closest('.yhn-editor');
-        const ta = ed.querySelector('.yhn-textarea');
-        const code = btn.dataset.insertUbb;
-        const start = ta.selectionStart || 0;
-        const end = ta.selectionEnd || 0;
-        ta.value = ta.value.slice(0, start) + code + ta.value.slice(end);
-        ta.focus();
-        ta.setSelectionRange(start + code.length, start + code.length);
-        return;
-      }
-      if (btn.dataset.ubbCmd) {
-        return applyUbbCommand(btn.closest('.yhn-editor'), btn.dataset.ubbCmd);
-      }
-      if (btn.dataset.toggleEmoji) {
-        const ed = btn.closest('.yhn-editor');
-        const fp = ed.querySelector('.yhn-face-panel');
-        const ep = ed.querySelector('.yhn-emoji-panel');
-        if (fp) fp.style.display = 'none';
-        if (ep) ep.style.display = ep.style.display === 'none' ? 'block' : 'none';
-        return;
-      }
-      if (btn.dataset.insertEmoji) {
-        const ed = btn.closest('.yhn-editor');
-        const ta = ed.querySelector('.yhn-textarea');
-        const em = btn.dataset.insertEmoji;
-        const start = ta.selectionStart || 0;
-        const end = ta.selectionEnd || 0;
-        ta.value = ta.value.slice(0, start) + em + ta.value.slice(end);
-        ta.focus();
-        ta.setSelectionRange(start + em.length, start + em.length);
-        ed.querySelector('.yhn-emoji-panel').style.display = 'none';
-        return;
-      }
-      if (btn.dataset.submitReply) {
-        return handleManualReplySubmit(btn.closest('.yhn-editor'));
       }
       if (btn.dataset.addTagKey) {
         return openTagModal(btn.dataset.addTagKey, btn.dataset.addTagName);
@@ -2069,13 +1890,10 @@
       }
     });
 
-    // 弹框内键盘快捷键（Ctrl+Enter 发送、楼层跳转回车）
+    // 弹框内楼层跳转回车
     modalOverlay.addEventListener('keydown', (e) => {
       if (e.target.classList.contains('yhn-jump-input') && e.key === 'Enter') {
         jumpToFloor(e.target.value);
-      } else if (e.target.classList.contains('yhn-textarea') && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        e.preventDefault();
-        handleManualReplySubmit(e.target.closest('.yhn-editor'));
       }
     });
 
@@ -2532,65 +2350,20 @@
 
     .yhn-reply-box.sticky { position: sticky; bottom: 0; z-index: 10; }
     .yhn-pad { padding: 12px 16px; }
-    .yhn-editor { margin-top: 8px; border: 1px solid var(--yhn-border); border-radius: 8px; background: var(--yhn-card); position: relative; }
-    .yhn-editor-replying { padding: 6px 12px; font-size: 12px; background: var(--yhn-card-alt); border-bottom: 1px solid var(--yhn-border); color: var(--yhn-text-sub); }
-    .yhn-ubb-bar {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px;
-      border-bottom: 1px solid var(--yhn-border); background: var(--yhn-card-alt);
+    .yhn-reply-iframe {
+      width: 100%;
+      min-height: 235px;
+      border: none;
+      display: block;
+      background: transparent;
     }
-    .yhn-ubb-btn {
-      border: 1px solid transparent; background: transparent; color: var(--yhn-text-sub);
-      cursor: pointer; font-size: 12px; padding: 3px 7px; border-radius: 5px;
-      display: inline-flex; align-items: center; gap: 3px;
-    }
-    .yhn-ubb-btn:hover { background: var(--yhn-border); color: var(--yhn-text); }
-    .yhn-ubb-sep { width: 1px; height: 14px; background: var(--yhn-border); margin: 0 3px; }
-    .yhn-ubb-link { font-size: 12px; color: var(--yhn-primary); text-decoration: none; }
-    .yhn-ubb-link:hover { text-decoration: underline; }
-    .yhn-face-panel {
-      position: absolute; left: 8px; top: 38px; width: min(420px, 88vw); max-height: 280px; overflow-y: auto;
-      background: var(--yhn-card); border: 1px solid var(--yhn-border); border-radius: 8px;
-      padding: 10px; box-shadow: var(--yhn-shadow); z-index: 60;
-    }
-    .yhn-pack-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--yhn-border); padding-bottom: 6px; margin-bottom: 8px; }
-    .yhn-pack-tab { padding: 3px 10px; border-radius: 5px; font-size: 12px; cursor: pointer; color: var(--yhn-text-sub); background: var(--yhn-card-alt); }
-    .yhn-pack-tab.active { background: var(--yhn-primary); color: #fff; font-weight: 600; }
-    .yhn-pack-grid { display: none; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-    .yhn-pack-grid.active { display: grid; }
-    .yhn-pack-item {
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-      padding: 6px 4px; border-radius: 6px; cursor: pointer; font-size: 11px; color: var(--yhn-text-sub);
-      border: 1px solid transparent; text-align: center;
-    }
-    .yhn-pack-item:hover { background: var(--yhn-card-alt); border-color: var(--yhn-border); color: var(--yhn-primary); }
-    .yhn-pack-item img { width: 34px; height: 34px; object-fit: contain; pointer-events: none; }
-    .yhn-pack-item span { pointer-events: none; }
     .yhn-native-mounted { position: static !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; background: transparent !important; overflow: visible !important; }
-    .yhn-native-mounted .ubb-box, .yhn-native-mounted .ubb-wys { pointer-events: auto !important; user-select: text !important; }
+    .yhn-native-mounted .ubb-box.reply { border-radius: 8px !important; border: 1px solid var(--yhn-border) !important; background: var(--yhn-card) !important; }
+    .yhn-native-mounted .ubb-bar { background: var(--yhn-card-alt) !important; border-bottom: 1px solid var(--yhn-border) !important; }
+    .yhn-native-mounted .ubb-wys { color: var(--yhn-text) !important; pointer-events: auto !important; user-select: text !important; min-height: 96px !important; }
+    .yhn-native-mounted .reply-submit-btn { background: var(--yhn-primary) !important; color: #fff !important; border: none !important; border-radius: 6px !important; padding: 6px 16px !important; }
     .yhn-native-mounted .ubb-pop { z-index: 100150 !important; }
     #emoticon-container { z-index: 100200 !important; }
-    .yhn-emoji-panel {
-      position: absolute; left: 8px; top: 38px; width: 300px; max-height: 240px; overflow-y: auto;
-      background: var(--yhn-card); border: 1px solid var(--yhn-border); border-radius: 8px;
-      padding: 10px; box-shadow: var(--yhn-shadow); z-index: 60;
-    }
-    .yhn-textarea {
-      width: 100%; min-height: 86px; border: none; outline: none; resize: vertical;
-      padding: 10px 12px; box-sizing: border-box; background: transparent; color: var(--yhn-text);
-      font-size: 14px; font-family: inherit;
-    }
-    .yhn-editor-bar {
-      display: flex; align-items: center; justify-content: space-between; padding: 6px 10px;
-      border-top: 1px solid var(--yhn-border); background: var(--yhn-card-alt);
-    }
-    .yhn-editor-left, .yhn-editor-right { display: flex; align-items: center; gap: 10px; }
-    .yhn-icon-btn { border: none; background: transparent; color: var(--yhn-text-sub); cursor: pointer; font-size: 13px; padding: 3px 6px; border-radius: 4px; }
-    .yhn-icon-btn:hover { background: var(--yhn-border); }
-    .yhn-checkbox { font-size: 12px; color: var(--yhn-text-sub); display: flex; align-items: center; gap: 4px; cursor: pointer; }
-    .yhn-emoji-title { font-size: 12px; color: var(--yhn-text-sub); margin: 4px 0; }
-    .yhn-emoji-grid { display: flex; flex-wrap: wrap; gap: 4px; }
-    .yhn-emoji-item { font-size: 20px; cursor: pointer; padding: 3px; border-radius: 4px; }
-    .yhn-emoji-item:hover { background: var(--yhn-card-alt); }
 
     .yhn-relation-panel {
       position: sticky; top: 20px; width: 340px; max-height: 82vh; display: flex; flex-direction: column;
@@ -2804,7 +2577,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.4.3 已成功加载');
+    console.log('[YaohuoKit] v1.5.0 已成功加载');
   }
 
   if (document.readyState === 'loading') {
