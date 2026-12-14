@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.9.0
+// @version      1.9.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit彩虹树/精致卡片/极简阅读）、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格折叠、代码一键复制、上下文对话（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = '1.9.0';
+  const SCRIPT_VERSION = '1.9.1';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
 
   const STORAGE_KEYS = {
@@ -306,62 +306,48 @@
     return true;
   }
 
-  // 将连续多图整理为类 Telegram 宫格（超过 6 张自动折叠，带 +N 遮罩与展开/收起栏）
+  // 将连续多图（含 UBB 直出图、<a>包图、以及 .attachment-plain 附件图）整理为类 TG 横排宫格
   function buildTelegramImageAlbums(container) {
     if (!container || !state.config.autoCollapseImages) return;
     const MAX_VISIBLE = 6;
 
-    // 找出所有连续的图片节点（允许中间间隔空白文本或 <br>）
-    const children = Array.from(container.childNodes);
-    const runs = [];
-    let currentRun = [];
-
-    const flushRun = () => {
-      const imgs = currentRun.filter((n) => n.nodeType === 1 && isContentImage(n));
-      if (imgs.length >= 2) {
-        runs.push({ nodes: currentRun.slice(), imgs });
-      }
-      currentRun = [];
-    };
-
-    children.forEach((node) => {
-      if (node.nodeType === 1 && isContentImage(node)) {
-        currentRun.push(node);
-      } else if (
-        currentRun.length > 0 &&
-        ((node.nodeType === 3 && !node.textContent.trim()) ||
-         (node.nodeType === 1 && node.tagName === 'BR'))
-      ) {
-        currentRun.push(node);
-      } else {
-        flushRun();
-      }
-    });
-    flushRun();
-
-    runs.forEach(({ nodes, imgs }) => {
-      const total = imgs.length;
+    const createAlbumNode = (imgEntries) => {
+      const total = imgEntries.length;
       const hiddenCount = Math.max(0, total - MAX_VISIBLE);
-      const gridClass = total === 2 ? 'cols-2' : (total === 4 ? 'cols-2' : 'cols-3');
+      const isPortraitGroup = imgEntries.some((it) => it.isPortrait);
+      const gridClass = total === 2 ? 'cols-2' : (total === 4 && !isPortraitGroup ? 'cols-2' : 'cols-3');
 
       const album = document.createElement('div');
-      album.className = `yhn-tg-album ${hiddenCount > 0 ? 'is-collapsed' : ''}`;
+      album.className = `yhn-tg-album ${isPortraitGroup ? 'is-portrait' : ''} ${hiddenCount > 0 ? 'is-collapsed' : ''}`;
       album.dataset.total = String(total);
 
       const grid = document.createElement('div');
       grid.className = `yhn-tg-grid ${gridClass}`;
 
-      imgs.forEach((img, idx) => {
+      imgEntries.forEach((entry, idx) => {
         const tile = document.createElement('div');
         tile.className = `yhn-tg-tile ${idx >= MAX_VISIBLE ? 'yhn-tg-extra' : ''}`;
         tile.dataset.albumIndex = String(idx);
 
         const cleanImg = document.createElement('img');
-        cleanImg.src = img.getAttribute('src') || img.src;
+        cleanImg.src = entry.src;
         cleanImg.setAttribute('referrerpolicy', 'no-referrer');
         cleanImg.setAttribute('loading', 'lazy');
         cleanImg.className = 'yhn-tg-img';
+        // 图片加载完成后如果实际是竖长图（高 > 宽 * 1.35），自动切为竖图友好比例在一行并排展示
+        cleanImg.addEventListener('load', () => {
+          if (cleanImg.naturalHeight > cleanImg.naturalWidth * 1.35) {
+            album.classList.add('is-portrait');
+          }
+        }, { once: true });
         tile.appendChild(cleanImg);
+
+        if (entry.note) {
+          const cap = document.createElement('div');
+          cap.className = 'yhn-tg-cap';
+          cap.textContent = entry.note;
+          tile.appendChild(cap);
+        }
 
         if (hiddenCount > 0 && idx === MAX_VISIBLE - 1) {
           const moreOverlay = document.createElement('div');
@@ -381,7 +367,75 @@
         footer.innerHTML = `<span class="yhn-tg-count">🖼️ 共 ${total} 张图片（已折叠 ${hiddenCount} 张）</span><span class="yhn-tg-toggle" data-tg-toggle="1">展开全部 ▾</span>`;
         album.appendChild(footer);
       }
+      return album;
+    };
 
+    // 1. 先处理妖火附件图片容器 .attachment-plain（如 bbs-1617027.html 的多张竖长截图）
+    container.querySelectorAll('.attachment-plain').forEach((plain) => {
+      const infos = Array.from(plain.querySelectorAll('.attachmentinfo'));
+      const entries = [];
+      infos.forEach((info) => {
+        const im = info.querySelector('.attachmentimage img, img');
+        if (im && isContentImage(im)) {
+          const noteEl = info.querySelector('.attachmentNote');
+          entries.push({
+            src: im.getAttribute('src') || im.src,
+            isPortrait: im.classList.contains('yh-portrait'),
+            note: noteEl ? noteEl.textContent.trim() : ''
+          });
+        }
+      });
+      if (entries.length >= 2) {
+        const album = createAlbumNode(entries);
+        plain.parentNode.insertBefore(album, plain);
+        plain.remove();
+      }
+    });
+
+    // 2. 再处理连续的直出 <img> 或 <a><img></a> 节点（允许中间间隔空白文本或 <br>）
+    const extractDirectImg = (node) => {
+      if (node.nodeType !== 1) return null;
+      if (isContentImage(node)) return node;
+      if (node.tagName === 'A' && node.children.length === 1 && isContentImage(node.children[0])) {
+        return node.children[0];
+      }
+      return null;
+    };
+
+    const children = Array.from(container.childNodes);
+    const runs = [];
+    let currentRun = [];
+
+    const flushRun = () => {
+      const imgs = currentRun.map((n) => extractDirectImg(n)).filter(Boolean);
+      if (imgs.length >= 2) {
+        runs.push({ nodes: currentRun.slice(), imgs });
+      }
+      currentRun = [];
+    };
+
+    children.forEach((node) => {
+      if (extractDirectImg(node)) {
+        currentRun.push(node);
+      } else if (
+        currentRun.length > 0 &&
+        ((node.nodeType === 3 && !node.textContent.trim()) ||
+         (node.nodeType === 1 && node.tagName === 'BR'))
+      ) {
+        currentRun.push(node);
+      } else {
+        flushRun();
+      }
+    });
+    flushRun();
+
+    runs.forEach(({ nodes, imgs }) => {
+      const entries = imgs.map((im) => ({
+        src: im.getAttribute('src') || im.src,
+        isPortrait: im.classList.contains('yh-portrait'),
+        note: ''
+      }));
+      const album = createAlbumNode(entries);
       const firstNode = nodes[0];
       if (firstNode && firstNode.parentNode) {
         firstNode.parentNode.insertBefore(album, firstNode);
@@ -3005,18 +3059,21 @@
       display: block;
     }
 
-    /* 类 Telegram 多图宫格自动折叠 */
+    /* 类 Telegram 多图宫格自动折叠（含竖长图横排并列优化） */
     .yhn-tg-album {
       margin: 10px 0 6px;
-      max-width: 560px;
+      max-width: 640px;
       border-radius: 10px;
       overflow: hidden;
       border: 1px solid var(--yhn-border);
       background: var(--yhn-card-alt);
     }
+    .yhn-tg-album.is-portrait {
+      max-width: 100%;
+    }
     .yhn-tg-grid {
       display: grid;
-      gap: 3px;
+      gap: 4px;
       background: var(--yhn-border);
     }
     .yhn-tg-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
@@ -3028,16 +3085,36 @@
       background: var(--yhn-card-alt);
     }
     .yhn-tg-grid.cols-2 .yhn-tg-tile { aspect-ratio: 4 / 3; }
+    /* 竖长截图（如手机长图）在宽度足够时自动一行并排展示，保留更高可见比例且不裁死 */
+    .yhn-tg-album.is-portrait .yhn-tg-grid.cols-2 .yhn-tg-tile {
+      aspect-ratio: 3 / 4;
+      max-height: 440px;
+    }
+    .yhn-tg-album.is-portrait .yhn-tg-grid.cols-3 .yhn-tg-tile {
+      aspect-ratio: 2 / 3;
+      max-height: 360px;
+    }
     .yhn-tg-tile img.yhn-tg-img {
       display: block !important;
       width: 100% !important;
       height: 100% !important;
+      max-width: 100% !important;
       max-height: none !important;
       object-fit: cover !important;
+      object-position: top center !important;
       border-radius: 0 !important;
       box-shadow: none !important;
       cursor: zoom-in;
       transition: transform 0.2s ease;
+    }
+    .yhn-tg-cap {
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      padding: 4px 8px;
+      font-size: 11.5px;
+      color: #fff;
+      background: linear-gradient(transparent, rgba(0, 0, 0, 0.65));
+      pointer-events: none;
     }
     .yhn-tg-tile:hover img.yhn-tg-img { transform: scale(1.03); }
     .yhn-tg-album.is-collapsed .yhn-tg-extra { display: none; }
