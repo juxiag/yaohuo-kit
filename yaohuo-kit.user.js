@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.10.4
+// @version      1.10.5
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.10.4';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.10.5';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
 
   const STORAGE_KEYS = {
@@ -373,11 +373,6 @@
         footer.className = 'yhn-tg-footer';
         footer.innerHTML = `<span class="yhn-tg-count">🖼️ 共 ${total} 张图片<span class="yhn-tg-pc-tip">（已折叠 ${hiddenCount} 张）</span><span class="yhn-tg-mb-tip"> · 左右滑动浏览</span></span><span class="yhn-tg-toggle" data-tg-toggle="1">展开全部 ▾</span>`;
         album.appendChild(footer);
-      } else if (forceFoldBar && total >= 2) {
-        const footer = document.createElement('div');
-        footer.className = 'yhn-tg-footer yhn-tg-footer-compact';
-        footer.innerHTML = `<span class="yhn-tg-count">🖼️ 共 ${total} 张图片<span class="yhn-tg-mb-tip"> · 左右滑动浏览</span></span><span class="yhn-tg-toggle yhn-tg-mb-only" data-tg-toggle="1">网格展开 ▾</span>`;
-        album.appendChild(footer);
       }
       return album;
     };
@@ -454,35 +449,6 @@
         nodes.forEach((n) => n.remove());
       }
     });
-
-    // 3. 处理主帖中“文字 + 图1 + 文字 + 图2 + ...”的图文穿插多图（如 bbs-1617540.html）：
-    //    原地保留轻量可点击标签「🖼️ 图N」，并将全部图片收纳到底部紧凑类 TG 相册宫格，避免长图刷屏
-    if (container.classList.contains('yhn-post-content-body')) {
-      const looseImgs = Array.from(container.querySelectorAll('img')).filter((im) => !im.closest('.yhn-tg-album') && isContentImage(im));
-      if (looseImgs.length >= 2) {
-        const entries = looseImgs.map((im, idx) => ({
-          src: im.getAttribute('src') || im.src,
-          isPortrait: false,
-          note: `图 ${idx + 1}`
-        }));
-        const album = createAlbumNode(entries, { allowPortraitAuto: false, forceFoldBar: true });
-        const albumId = album.dataset.albumId;
-        looseImgs.forEach((im, idx) => {
-          const targetNode = (im.parentElement && im.parentElement.tagName === 'A' && im.parentElement.children.length === 1)
-            ? im.parentElement
-            : im;
-          const ref = document.createElement('span');
-          ref.className = 'yhn-inline-img-ref';
-          ref.dataset.inlineAlbum = albumId;
-          ref.dataset.inlineIndex = String(idx);
-          ref.textContent = `🖼️ 图${idx + 1}`;
-          if (targetNode.parentNode) {
-            targetNode.parentNode.replaceChild(ref, targetNode);
-          }
-        });
-        container.appendChild(album);
-      }
-    }
   }
 
   function checkPhotoLink2Img(dom) {
@@ -2846,19 +2812,6 @@
         return;
       }
 
-      // 图文穿插原地占位标签「🖼️ 图N」：点击直接打开对应相册灯箱并定位到该图
-      const inlineRef = target.closest('.yhn-inline-img-ref');
-      if (inlineRef) {
-        stopEvent(e);
-        const album = modalOverlay.querySelector(`.yhn-tg-album[data-album-id="${inlineRef.dataset.inlineAlbum}"]`);
-        if (album) {
-          const allImgs = Array.from(album.querySelectorAll('img.yhn-tg-img')).map((im) => im.src);
-          const idx = Number(inlineRef.dataset.inlineIndex || 0);
-          openImagePreview(allImgs[idx] || allImgs[0], allImgs, idx);
-        }
-        return;
-      }
-
       // 类 TG 多图相册：展开/收起按钮与 +N 遮罩
       if (target.dataset && (target.dataset.tgToggle || target.dataset.tgExpand)) {
         stopEvent(e);
@@ -3548,25 +3501,6 @@
       font-weight: 600;
       cursor: pointer;
       user-select: none;
-    }
-    .yhn-inline-img-ref {
-      display: inline-flex;
-      align-items: center;
-      gap: 2px;
-      margin: 0 4px;
-      padding: 1px 7px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--yhn-primary);
-      background: rgba(37, 99, 235, 0.08);
-      border: 1px solid rgba(37, 99, 235, 0.2);
-      cursor: pointer;
-      vertical-align: baseline;
-      user-select: none;
-    }
-    .yhn-inline-img-ref:hover {
-      background: rgba(37, 99, 235, 0.16);
     }
     .yhn-html-body img.yh-zoomable { cursor: zoom-in; }
     .yhn-tg-toggle:hover { text-decoration: underline; }
