@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.10.1
+// @version      1.10.2
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -506,11 +506,19 @@
         if (bbscontent) {
           const bodyClone = bbscontent.cloneNode(true);
           checkPhotoLink2Img(bodyClone);
+          bodyClone.querySelectorAll('img').forEach((im) => {
+            if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
+            if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
+          });
           post.contentHtml = bodyClone.innerHTML;
         } else {
           const fallbackClone = contentBox.cloneNode(true);
           fallbackClone.querySelectorAll('.Postinfo, .paibi, .xuanshang').forEach((el) => el.remove());
           checkPhotoLink2Img(fallbackClone);
+          fallbackClone.querySelectorAll('img').forEach((im) => {
+            if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
+            if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
+          });
           post.contentHtml = fallbackClone.innerHTML;
         }
       }
@@ -628,14 +636,32 @@
         const contentEl = node.querySelector('.post-content');
         let replyContentHtml = '';
         let hideCallHtml = '';
+        let dupSig = '';
         let replyFloor = -1;
         let replyUsers = [];
+
+        const calcSigFromNode = (el) => {
+          if (!el) return '';
+          const text = (el.textContent || '')
+            .toLowerCase()
+            .replace(/\s+/g, '')
+            .replace(/[！!。.~～,，…、？?·\-_=+]+$/g, '');
+          const imgs = Array.from(el.querySelectorAll('img'))
+            .map((im) => (im.getAttribute('src') || '').trim())
+            .filter(Boolean);
+          if (!text && !imgs.length) return '';
+          return `${text}||${imgs.join(',')}`;
+        };
 
         if (contentEl) {
           const cClone = contentEl.cloneNode(true);
           // 清理妖火原版无作用的“查看对话”按钮（本脚本已自带上下文抽屉）
           cClone.querySelectorAll('.reply-quote-chat').forEach((el) => el.remove());
           checkPhotoLink2Img(cClone);
+          cClone.querySelectorAll('img').forEach((im) => {
+            if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
+            if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
+          });
           replyContentHtml = cClone.innerHTML;
 
           const replayOther = contentEl.querySelector('.replay-other');
@@ -653,11 +679,17 @@
           if (retext) {
             const rClone = retext.cloneNode(true);
             checkPhotoLink2Img(rClone);
+            rClone.querySelectorAll('img').forEach((im) => {
+              if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
+              if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
+            });
             hideCallHtml = rClone.innerHTML;
+            dupSig = calcSigFromNode(rClone);
           } else {
             const cleanClone = cClone.cloneNode(true);
             cleanClone.querySelectorAll('.reply-quote, .replay-other, .recolon').forEach((el) => el.remove());
             hideCallHtml = cleanClone.innerHTML.trim() || replyContentHtml;
+            dupSig = calcSigFromNode(cleanClone);
           }
         }
 
@@ -675,6 +707,7 @@
           replyUsers,
           reply_content: replyContentHtml,
           hideCallUserReplyContent: hideCallHtml || replyContentHtml,
+          _dupSig: dupSig,
           children: []
         });
       });
@@ -810,8 +843,9 @@
     }
   }
 
-  // 提取回复内容的规范化签名（用于识别复制粘贴/复读/同表情刷屏）
+  // 提取回复内容的规范化签名（优先使用解析阶段预计算的 _dupSig，避免重复 DOMParser 卡顿）
   function getReplySignature(c) {
+    if (typeof c._dupSig === 'string') return c._dupSig;
     const html = c.hideCallUserReplyContent || c.reply_content || '';
     const doc = parseHtmlToDoc(`<div>${html}</div>`);
     const text = (doc.body.textContent || '')
@@ -821,8 +855,8 @@
     const imgs = Array.from(doc.querySelectorAll('img'))
       .map((im) => (im.getAttribute('src') || '').trim())
       .filter(Boolean);
-    if (!text && !imgs.length) return '';
-    return `${text}||${imgs.join(',')}`;
+    c._dupSig = (!text && !imgs.length) ? '' : `${text}||${imgs.join(',')}`;
+    return c._dupSig;
   }
 
   // 智能聚合重复/复读回复（保留 OP、保留有子回复的讨论楼；同内容 ≥ 3 条时折叠归组）
@@ -1050,8 +1084,119 @@
     `;
   }
 
+  function renderCommentBoxInnerHtml() {
+    const p = state.post;
+    const dt = state.config.commentDisplayType;
+    const replies = getDisplayReplies();
+    const nestedActive = [
+      CommentDisplayType.FloorInFloorNoCallUser,
+      CommentDisplayType.FloorInFloor,
+      CommentDisplayType.FloorInFloorNested,
+      CommentDisplayType.Origin
+    ].includes(dt);
+
+    return `
+      <div class="yhn-cell yhn-flex-between">
+        <div class="yhn-reply-header-left">
+          <b>${p.totalReplies || p.replyCount}</b> 条回复
+          ${state.bgFetchingPages
+            ? `<span class="yhn-sub-hint">（正在后台补全其余楼层...）</span>`
+            : (p.replyCount < p.totalReplies ? `<span class="yhn-sub-hint">（已加载 ${p.replyCount} 条，第 ${p.loadedPages}/${p.totalPages} 页）</span>` : '')}
+          ${state.dupCollapsedCount > 0
+            ? `<span class="yhn-dup-summary" data-toggle-group-dup="1" title="点击临时切换是否展开全部重复回复">已聚合 ${state.dupCollapsedCount} 条重复回复</span>`
+            : (!state.config.groupDuplicateReplies ? `<span class="yhn-dup-summary muted" data-toggle-group-dup="1" title="点击开启重复回复聚合">已关闭复读聚合</span>` : '')}
+        </div>
+        ${state.config.showToolbar ? `
+          <div class="yhn-display-type">
+            <div class="yhn-dt-btn ${dt === CommentDisplayType.New ? 'active' : ''}" data-set-dt="${CommentDisplayType.New}">最新</div>
+            <div class="yhn-dt-btn ${dt === CommentDisplayType.OnlyOp ? 'active' : ''}" data-set-dt="${CommentDisplayType.OnlyOp}">只看楼主</div>
+            <div class="yhn-dt-drop-wrap">
+              <div class="yhn-dt-btn ${nestedActive ? 'active' : ''}" data-toggle-dt-menu="1">${getDisplayModeLabel(dt)} ▾</div>
+              <div class="yhn-dt-menu" style="display:none">
+                <div class="yhn-dt-item ${dt === CommentDisplayType.FloorInFloorNoCallUser ? 'active' : ''}" data-set-dt="${CommentDisplayType.FloorInFloorNoCallUser}">楼中楼</div>
+                <div class="yhn-dt-item ${dt === CommentDisplayType.FloorInFloor ? 'active' : ''}" data-set-dt="${CommentDisplayType.FloorInFloor}">楼中楼(含引用)</div>
+                <div class="yhn-dt-item ${dt === CommentDisplayType.FloorInFloorNested ? 'active' : ''}" data-set-dt="${CommentDisplayType.FloorInFloorNested}">冗余楼中楼</div>
+                <div class="yhn-dt-item ${dt === CommentDisplayType.Origin ? 'active' : ''}" data-set-dt="${CommentDisplayType.Origin}">妖火原版</div>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+
+      ${state.detailLoading
+        ? `<div class="yhn-center-pad"><div class="yhn-loading large"></div></div>`
+        : (replies.length
+            ? `<div class="yhn-comments">${replies.map(renderCommentNode).join('')}</div>`
+            : `<div class="yhn-empty">目前尚无回复</div>`)}
+
+      ${p.hasMorePages && !state.detailLoading ? `
+        <div class="yhn-load-more-bar">
+          <button type="button" class="yhn-btn small" data-load-more="1" ${state.loadingMore ? 'disabled' : ''}>
+            ${state.loadingMore ? '加载中...' : `加载下一页（${p.nextPageToLoad}/${p.totalPages}）`}
+          </button>
+          <button type="button" class="yhn-btn link small" data-load-all="1" ${state.loadingMore ? 'disabled' : ''} style="margin-left:8px">
+            加载全部剩余页（完善楼中楼）
+          </button>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  // 仅局部刷新评论区，不重绘主帖卡片、图片与底部原版回复框（避免闪烁与二次加载）
+  function renderCommentsOnly() {
+    if (!modalOverlay || !state.showDetail) return;
+    const commentBox = modalOverlay.querySelector('.yhn-comment-box');
+    if (!commentBox) return renderPostDetail();
+    commentBox.innerHTML = renderCommentBoxInnerHtml();
+    if (state.config.autoCollapseImages) {
+      commentBox.querySelectorAll('.yhn-html-body').forEach((body) => {
+        buildTelegramImageAlbums(body);
+        body.querySelectorAll('.retext').forEach((rt) => buildTelegramImageAlbums(rt));
+      });
+    }
+  }
+
+  let replyIframeObserver = null;
+  function scheduleLazyReplyIframe() {
+    if (replyIframeObserver) {
+      replyIframeObserver.disconnect();
+      replyIframeObserver = null;
+    }
+    const mount = document.getElementById('yhn-native-reply-mount');
+    if (!mount) return;
+    const url = getReplyIframeUrl();
+    if (state.replyIframeEl && state.replyIframeUrl === url) {
+      mountNativeReplyIframe();
+      return;
+    }
+    if (!state.bgFetchingPages) {
+      mount.innerHTML = '<div class="yhn-sub-hint" style="padding:18px 0;text-align:center;">正在准备原版回复框...</div>';
+      setTimeout(() => {
+        if (state.showDetail && !state.isStandalone && !state.replyIframeEl) mountNativeReplyIframe();
+      }, 120);
+      return;
+    }
+    mount.innerHTML = '<div class="yhn-sub-hint" style="padding:18px 0;text-align:center;">回复框将在浏览到底部或分页加载完成后自动就绪...</div>';
+    if (typeof IntersectionObserver !== 'undefined') {
+      replyIframeObserver = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          if (replyIframeObserver) {
+            replyIframeObserver.disconnect();
+            replyIframeObserver = null;
+          }
+          if (state.showDetail && !state.isStandalone) mountNativeReplyIframe();
+        }
+      }, { root: modalOverlay, rootMargin: '360px 0px' });
+      replyIframeObserver.observe(mount);
+    }
+  }
+
   function renderPostDetail() {
     if (!modalOverlay) return;
+    if (replyIframeObserver) {
+      replyIframeObserver.disconnect();
+      replyIframeObserver = null;
+    }
 
     // 关键：重写 modalOverlay.innerHTML 前，先安全摘出已挂载的原版回复框 / 原版回复 iframe，防止重绘销毁或丢失用户输入
     if (state.nativeStickyEl && modalOverlay.contains(state.nativeStickyEl)) {
@@ -1069,15 +1214,7 @@
     }
 
     const p = state.post;
-    const dt = state.config.commentDisplayType;
-    const replies = getDisplayReplies();
     const opTagKey = p.member.uid || p.member.username;
-    const nestedActive = [
-      CommentDisplayType.FloorInFloorNoCallUser,
-      CommentDisplayType.FloorInFloor,
-      CommentDisplayType.FloorInFloorNested,
-      CommentDisplayType.Origin
-    ].includes(dt);
 
     modalOverlay.className = `yhn-post-detail ${state.isStandalone ? 'yhn-standalone' : ''}`;
     modalOverlay.style.display = 'flex';
@@ -1129,49 +1266,7 @@
 
           <!-- 回复区 -->
           <div class="yhn-box yhn-comment-box">
-            <div class="yhn-cell yhn-flex-between">
-              <div class="yhn-reply-header-left">
-                <b>${p.totalReplies || p.replyCount}</b> 条回复
-                ${state.bgFetchingPages
-                  ? `<span class="yhn-sub-hint">（正在后台补全其余楼层...）</span>`
-                  : (p.replyCount < p.totalReplies ? `<span class="yhn-sub-hint">（已加载 ${p.replyCount} 条，第 ${p.loadedPages}/${p.totalPages} 页）</span>` : '')}
-                ${state.dupCollapsedCount > 0
-                  ? `<span class="yhn-dup-summary" data-toggle-group-dup="1" title="点击临时切换是否展开全部重复回复">已聚合 ${state.dupCollapsedCount} 条重复回复</span>`
-                  : (!state.config.groupDuplicateReplies ? `<span class="yhn-dup-summary muted" data-toggle-group-dup="1" title="点击开启重复回复聚合">已关闭复读聚合</span>` : '')}
-              </div>
-              ${state.config.showToolbar ? `
-                <div class="yhn-display-type">
-                  <div class="yhn-dt-btn ${dt === CommentDisplayType.New ? 'active' : ''}" data-set-dt="${CommentDisplayType.New}">最新</div>
-                  <div class="yhn-dt-btn ${dt === CommentDisplayType.OnlyOp ? 'active' : ''}" data-set-dt="${CommentDisplayType.OnlyOp}">只看楼主</div>
-                  <div class="yhn-dt-drop-wrap">
-                    <div class="yhn-dt-btn ${nestedActive ? 'active' : ''}" data-toggle-dt-menu="1">${getDisplayModeLabel(dt)} ▾</div>
-                    <div class="yhn-dt-menu" style="display:none">
-                      <div class="yhn-dt-item ${dt === CommentDisplayType.FloorInFloorNoCallUser ? 'active' : ''}" data-set-dt="${CommentDisplayType.FloorInFloorNoCallUser}">楼中楼</div>
-                      <div class="yhn-dt-item ${dt === CommentDisplayType.FloorInFloor ? 'active' : ''}" data-set-dt="${CommentDisplayType.FloorInFloor}">楼中楼(含引用)</div>
-                      <div class="yhn-dt-item ${dt === CommentDisplayType.FloorInFloorNested ? 'active' : ''}" data-set-dt="${CommentDisplayType.FloorInFloorNested}">冗余楼中楼</div>
-                      <div class="yhn-dt-item ${dt === CommentDisplayType.Origin ? 'active' : ''}" data-set-dt="${CommentDisplayType.Origin}">妖火原版</div>
-                    </div>
-                  </div>
-                </div>
-              ` : ''}
-            </div>
-
-            ${state.detailLoading
-              ? `<div class="yhn-center-pad"><div class="yhn-loading large"></div></div>`
-              : (replies.length
-                  ? `<div class="yhn-comments">${replies.map(renderCommentNode).join('')}</div>`
-                  : `<div class="yhn-empty">目前尚无回复</div>`)}
-
-            ${p.hasMorePages && !state.detailLoading ? `
-              <div class="yhn-load-more-bar">
-                <button type="button" class="yhn-btn small" data-load-more="1" ${state.loadingMore ? 'disabled' : ''}>
-                  ${state.loadingMore ? '加载中...' : `加载下一页（${p.nextPageToLoad}/${p.totalPages}）`}
-                </button>
-                <button type="button" class="yhn-btn link small" data-load-all="1" ${state.loadingMore ? 'disabled' : ''} style="margin-left:8px">
-                  加载全部剩余页（完善楼中楼）
-                </button>
-              </div>
-            ` : ''}
+            ${renderCommentBoxInnerHtml()}
           </div>
 
           <!-- 底部回复框：100% 复用妖火原版回复框（独立页直接挂载原版 DOM；弹框页同源内嵌原版回复框并美化样式，绝不自动提交） -->
@@ -1211,12 +1306,12 @@
       </div>
     `;
 
-    // 挂载妖火原版回复框（独立页挂载原版 div.sticky；弹框页挂载同源美化后的原版回复框 iframe）
+    // 挂载妖火原版回复框（独立页挂载原版 div.sticky；弹框页按需延迟挂载同源美化 iframe，避免与分页抢占服务端会话锁）
     if (state.user.isLogin && state.post.actions.replyForm) {
       if (state.isStandalone) {
         mountNativeReplyBox();
       } else {
-        mountNativeReplyIframe();
+        scheduleLazyReplyIframe();
       }
     }
 
@@ -1297,8 +1392,9 @@
       post.hasMorePages = post.totalPages > 1;
       YaohuoParser.buildReplyTrees(post, allReplies);
       state.detailLoading = false;
+      state.bgFetchingPages = !!(post.totalPages > 1 && post.classid);
       renderPostDetail();
-      if (post.totalPages > 1 && post.classid) {
+      if (state.bgFetchingPages) {
         fetchRemainingPagesInBackground(post, seq);
       }
       return;
@@ -1329,10 +1425,11 @@
 
       // 关键优化：第 1 页到达后立刻结束 loading 并渲染，不再傻等后续分页！
       state.detailLoading = false;
+      state.bgFetchingPages = !!(post.totalPages > 1 && post.classid);
       renderPostDetail();
 
-      // 后续分页在后台低并发静默补全，补完自动归巢嵌套
-      if (post.totalPages > 1 && post.classid) {
+      // 后续分页在后台低并发静默补全，补完后仅局部更新评论区
+      if (state.bgFetchingPages) {
         fetchRemainingPagesInBackground(post, seq);
       }
     } catch (err) {
@@ -1357,7 +1454,7 @@
     const pages = [];
     for (let p = 2; p <= maxPages; p++) pages.push(p);
 
-    const BATCH = 3; // 3 并发快速拉取，兼顾速度与礼貌防风控
+    const BATCH = 2; // 2 并发拉取，降低 ASP.NET 会话锁排队抖动并防风控
     let merged = post.replyList.slice();
     try {
       for (let i = 0; i < pages.length; i += BATCH) {
@@ -1377,7 +1474,12 @@
     } finally {
       if (seq === state.openSeq) {
         state.bgFetchingPages = false;
-        if (state.showDetail) renderPostDetail();
+        if (state.showDetail) {
+          renderCommentsOnly();
+          if (!state.isStandalone && state.user.isLogin && state.post.actions.replyForm && !state.replyIframeEl) {
+            mountNativeReplyIframe();
+          }
+        }
       }
     }
   }
@@ -1395,7 +1497,7 @@
   async function loadMoreReplies() {
     if (state.loadingMore || !state.post.hasMorePages) return;
     state.loadingMore = true;
-    renderPostDetail();
+    renderCommentsOnly();
     try {
       const p = state.post.nextPageToLoad;
       const { replies, totalPages } = await YaohuoParser.fetchReplyPage(state.post, p);
@@ -1408,14 +1510,14 @@
       showToast('加载更多回复失败', 'error');
     } finally {
       state.loadingMore = false;
-      renderPostDetail();
+      renderCommentsOnly();
     }
   }
 
   async function loadAllRemainingReplies() {
     if (state.loadingMore || !state.post.hasMorePages) return;
     state.loadingMore = true;
-    renderPostDetail();
+    renderCommentsOnly();
     try {
       while (state.post.hasMorePages) {
         const p = state.post.nextPageToLoad;
@@ -1432,7 +1534,7 @@
       showToast('加载剩余回复失败', 'error');
     } finally {
       state.loadingMore = false;
-      renderPostDetail();
+      renderCommentsOnly();
     }
   }
 
@@ -1508,6 +1610,9 @@
   }
 
   function scrollToAndFocusReplyBox() {
+    if (!state.isStandalone && state.user.isLogin && state.post.actions.replyForm) {
+      mountNativeReplyIframe();
+    }
     const box = modalOverlay.querySelector('.yhn-reply-box');
     if (box) {
       box.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1772,6 +1877,7 @@
     } else {
       styleReplyIframeDoc(state.replyIframeEl);
     }
+    mount.innerHTML = '';
     mount.appendChild(state.replyIframeEl);
   }
 
@@ -2765,32 +2871,32 @@
       if (btn.dataset.setDt !== undefined) {
         state.config.commentDisplayType = Number(btn.dataset.setDt);
         saveConfig(state.config);
-        return renderPostDetail();
+        return renderCommentsOnly();
       }
       if (btn.dataset.toggleCollapse) {
         if ((state.config.uiStyle || 'default') === 'reddit') return;
         const f = Number(btn.dataset.toggleCollapse);
         if (state.collapsedFloors.has(f)) state.collapsedFloors.delete(f);
         else state.collapsedFloors.add(f);
-        return renderPostDetail();
+        return renderCommentsOnly();
       }
       if (btn.dataset.toggleDup) {
         const k = btn.dataset.toggleDup;
         if (state.expandedDupGroups.has(k)) state.expandedDupGroups.delete(k);
         else state.expandedDupGroups.add(k);
-        return renderPostDetail();
+        return renderCommentsOnly();
       }
       if (btn.dataset.toggleGroupDup) {
         state.config.groupDuplicateReplies = !state.config.groupDuplicateReplies;
         saveConfig(state.config);
         showToast(state.config.groupDuplicateReplies ? '已开启重复回复聚合折叠' : '已临时展开全部重复回复', 'info');
-        return renderPostDetail();
+        return renderCommentsOnly();
       }
       if (btn.dataset.hideFloor) {
         const f = Number(btn.dataset.hideFloor);
         state.hiddenFloors.add(f);
         showToast(`已临时隐藏 #${f} 楼`, 'success');
-        return renderPostDetail();
+        return renderCommentsOnly();
       }
       if (btn.dataset.contextFloor) {
         const f = Number(btn.dataset.contextFloor);
@@ -4022,8 +4128,8 @@
     enhanceMemberPage();
 
     if (state.pageInfo.pageType === PageType.Post && state.config.autoOpenDetail) {
-      // 等待妖火原版 UbbToolbar.js 初始化完成再挂载原版回复框，避免独立页回复框异常
-      setTimeout(enterStandalonePost, 150);
+      // 尽量缩短独立页接管等待，确保 UbbToolbar 初始化即可秒开
+      setTimeout(enterStandalonePost, 50);
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
