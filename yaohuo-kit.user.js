@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.4.2
+// @version      1.4.3
 // @author       juxiag
 // @description  妖火网轻量增强脚本：弹框看帖、楼中楼嵌套回复、原版回复框/UBB工具栏与经典表情支持、类TG多图宫格自动折叠与灯箱切图、视觉色阶优化、上下文对话、列表预览、划词Base64解码、用户标签、楼层跳转、信箱弹框（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -1596,7 +1596,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.4.2 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.4.3 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -1890,8 +1890,8 @@
         return;
       }
 
-      // 图片放大（支持相册内左右切换，排除小图标/表情）
-      if (target.tagName === 'IMG' && isContentImage(target)) {
+      // 图片放大仅作用于正文与回复内容区域（绝不拦截编辑器/表情面板内的图片）
+      if (target.tagName === 'IMG' && !target.closest('.yhn-editor') && target.closest('.yhn-html-body, .yhn-tg-album') && isContentImage(target)) {
         stopEvent(e);
         const album = target.closest('.yhn-tg-album');
         if (album) {
@@ -2563,7 +2563,8 @@
       border: 1px solid transparent; text-align: center;
     }
     .yhn-pack-item:hover { background: var(--yhn-card-alt); border-color: var(--yhn-border); color: var(--yhn-primary); }
-    .yhn-pack-item img { width: 34px; height: 34px; object-fit: contain; }
+    .yhn-pack-item img { width: 34px; height: 34px; object-fit: contain; pointer-events: none; }
+    .yhn-pack-item span { pointer-events: none; }
     .yhn-native-mounted { position: static !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; background: transparent !important; overflow: visible !important; }
     .yhn-native-mounted .ubb-box, .yhn-native-mounted .ubb-wys { pointer-events: auto !important; user-select: text !important; }
     .yhn-native-mounted .ubb-pop { z-index: 100150 !important; }
@@ -2803,7 +2804,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.4.2 已成功加载');
+    console.log('[YaohuoKit] v1.4.3 已成功加载');
   }
 
   if (document.readyState === 'loading') {
