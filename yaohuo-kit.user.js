@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.10.9
+// @version      1.11.0
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.10.9';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.0';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
 
   const STORAGE_KEYS = {
@@ -726,6 +726,86 @@
           children: []
         });
       });
+
+      // 兼容妖火旧版/经典/极简皮肤（.reline / .list-reply 等非 .forum-post 结构）
+      if (items.length === 0) {
+        const legacyNodes = doc.querySelectorAll('div.reline, div.list-reply, div.listdata.reline');
+        let fallbackIdx = 0;
+        legacyNodes.forEach((node) => {
+          fallbackIdx++;
+          const rawText = node.textContent || '';
+          const replyLink = node.querySelector('a[href*="book_re.aspx"][href*="reply="]');
+          const floorMatch =
+            (node.getAttribute('data-floor') ? [null, node.getAttribute('data-floor')] : null) ||
+            (replyLink ? (replyLink.getAttribute('href') || '').match(/[?&]reply=(\d+)/i) : null) ||
+            rawText.match(/\[(\d+)\s*楼\]/) ||
+            rawText.match(/(?:^|\s)(\d+)\s*楼/);
+          const floor = floorMatch ? Number(floorMatch[1]) : fallbackIdx;
+          if (!floor) return;
+
+          const nickLink = node.querySelector('a[href*="userinfo.aspx?touserid="], a[href*="mainuserid="]');
+          const username = nickLink ? nickLink.textContent.trim() : '妖友';
+          let uid = '';
+          if (nickLink) {
+            const um = (nickLink.getAttribute('href') || '').match(/(?:touserid|mainuserid)=(\d+)/i);
+            if (um) uid = um[1];
+          }
+          const dateMatch = rawText.match(/(\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2})/);
+          const date = dateMatch ? dateMatch[1] : '';
+
+          let replyFloor = -1;
+          const toFloorLink = node.querySelector('a[href*="tofloor="]');
+          if (toFloorLink) {
+            const tfm = (toFloorLink.getAttribute('href') || '').match(/tofloor=(\d+)/i);
+            if (tfm) replyFloor = Number(tfm[1]);
+          } else {
+            const rfm = rawText.match(/回复\s*(\d+)\s*楼/);
+            if (rfm) replyFloor = Number(rfm[1]);
+          }
+
+          const cClone = node.cloneNode(true);
+          cClone.querySelectorAll('a[href*="book_re.aspx"], a[href*="SendMoney"], a[href*="userinfo.aspx"], a[href*="mainuserid="], .reheader, .re_top, .reply-quote-chat').forEach((el) => el.remove());
+          checkPhotoLink2Img(cClone);
+          cClone.querySelectorAll('img').forEach((im) => {
+            if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
+            if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
+          });
+          // 清理旧版行首常见的 [1楼] / (时间) 杂项文本
+          let contentHtml = cClone.innerHTML
+            .replace(/^\s*(?:\[\d+楼\]|\d+楼|\[\s*回\s*\]|\[\s*礼\s*\]|\[\s*删\s*\]|\[[^\]]{1,4}\]|\s)+/g, '')
+            .replace(/\(\s*\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?\s*\)/g, '')
+            .replace(/\(\s*\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}\s*\)/g, '')
+            .trim();
+          if (!contentHtml) contentHtml = node.innerHTML;
+
+          const sigText = (cClone.textContent || '')
+            .toLowerCase()
+            .replace(/\s+/g, '')
+            .replace(/[！!。.~～,，…、？?·\-_=+]+$/g, '');
+          const sigImgs = Array.from(cClone.querySelectorAll('img'))
+            .map((im) => (im.getAttribute('src') || '').trim())
+            .filter(Boolean);
+          const dupSig = (!sigText && !sigImgs.length) ? '' : `${sigText}||${sigImgs.join(',')}`;
+
+          items.push({
+            id: node.getAttribute('data-reply-id') || `legacy_${floor}`,
+            floor,
+            username,
+            uid,
+            date,
+            isOp: !!(opUid && uid && String(opUid) === String(uid)),
+            isDup: false,
+            level: 0,
+            replyCount: 0,
+            replyFloor,
+            replyUsers: [],
+            reply_content: contentHtml,
+            hideCallUserReplyContent: contentHtml,
+            _dupSig: dupSig,
+            children: []
+          });
+        });
+      }
       return items;
     },
 
@@ -1146,11 +1226,13 @@
         ` : ''}
       </div>
 
-      ${state.detailLoading
+      ${state.detailLoading || (state.bgFetchingPages && replies.length === 0)
         ? `<div class="yhn-center-pad"><div class="yhn-loading large"></div></div>`
         : (replies.length
             ? `<div class="yhn-comments">${replies.map(renderCommentNode).join('')}</div>`
-            : `<div class="yhn-empty">目前尚无回复</div>`)}
+            : (p.totalReplies > 0 && p.actions.allRepliesUrl
+                ? `<div class="yhn-empty">未能自动解析当前皮肤的回复结构，<a href="${escHtml(p.actions.allRepliesUrl)}" target="_blank" style="color:var(--yhn-primary)">点击查看原版全部 ${p.totalReplies} 条回复 ↗</a></div>`
+                : `<div class="yhn-empty">目前尚无回复</div>`))}
 
       ${p.hasMorePages && !state.detailLoading ? `
         <div class="yhn-load-more-bar">
@@ -1409,13 +1491,14 @@
     // 独立帖子页直接解析当前文档，0 延迟秒开
     if (fromCurrentDoc) {
       let allReplies = YaohuoParser.parsePostDocument(document, post);
-      post.loadedPages = 1;
+      post.loadedPages = allReplies.length > 0 ? 1 : 0;
       if (post.actions.replyForm || post.actions.favForm) state.user.isLogin = true;
-      post.nextPageToLoad = 2;
-      post.hasMorePages = post.totalPages > 1;
+      const needFallbackPage1 = allReplies.length === 0 && post.totalReplies > 0 && !!post.classid;
+      post.nextPageToLoad = needFallbackPage1 ? 1 : 2;
+      post.hasMorePages = needFallbackPage1 || post.totalPages > 1;
       YaohuoParser.buildReplyTrees(post, allReplies);
       state.detailLoading = false;
-      state.bgFetchingPages = !!(post.totalPages > 1 && post.classid);
+      state.bgFetchingPages = !!(needFallbackPage1 || (post.totalPages > 1 && post.classid));
       renderPostDetail();
       if (state.bgFetchingPages) {
         fetchRemainingPagesInBackground(post, seq);
@@ -1432,7 +1515,7 @@
 
       const doc = parseHtmlToDoc(html);
       const page1Replies = YaohuoParser.parsePostDocument(doc, post);
-      post.loadedPages = 1;
+      post.loadedPages = page1Replies.length > 0 ? 1 : 0;
       if (post.actions.replyForm || post.actions.favForm) {
         state.user.isLogin = true;
       }
@@ -1442,16 +1525,17 @@
         savePostCache(state.cache);
       }
 
-      post.nextPageToLoad = 2;
-      post.hasMorePages = post.totalPages > 1;
+      const needFallbackPage1 = page1Replies.length === 0 && post.totalReplies > 0 && !!post.classid;
+      post.nextPageToLoad = needFallbackPage1 ? 1 : 2;
+      post.hasMorePages = needFallbackPage1 || post.totalPages > 1;
       YaohuoParser.buildReplyTrees(post, page1Replies);
 
       // 关键优化：第 1 页到达后立刻结束 loading 并渲染，不再傻等后续分页！
       state.detailLoading = false;
-      state.bgFetchingPages = !!(post.totalPages > 1 && post.classid);
+      state.bgFetchingPages = !!(needFallbackPage1 || (post.totalPages > 1 && post.classid));
       renderPostDetail();
 
-      // 后续分页在后台低并发静默补全，补完后仅局部更新评论区
+      // 后续分页（或贴内关闭回复显示时的第 1 页兜底）在后台静默补全，补完后仅局部更新评论区
       if (state.bgFetchingPages) {
         fetchRemainingPagesInBackground(post, seq);
       }
@@ -1464,36 +1548,47 @@
   }
 
   async function fetchRemainingPagesInBackground(post, seq) {
-    const maxPages = Math.min(post.totalPages || 1, Math.max(1, Number(state.config.maxAutoFetchPages) || 8));
-    if (maxPages <= 1) return;
-
     state.bgFetchingPages = true;
-    const hintEl = modalOverlay.querySelector('.yhn-comment-box .yhn-cell > div:first-child');
-    if (hintEl) {
-      const oldSub = hintEl.querySelector('.yhn-sub-hint');
-      if (oldSub) oldSub.textContent = '（正在后台补全其余楼层...）';
-    }
-
-    const pages = [];
-    for (let p = 2; p <= maxPages; p++) pages.push(p);
-
-    const BATCH = 2; // 2 并发拉取，降低 ASP.NET 会话锁排队抖动并防风控
     let merged = post.replyList.slice();
     try {
-      for (let i = 0; i < pages.length; i += BATCH) {
+      // 兜底：若帖子页本身未输出回复（如用户妖火设置贴内显示 0 条回复或使用旧版模板），主动拉取 book_re.aspx 第 1 页
+      if (post.nextPageToLoad === 1) {
+        const r1 = await YaohuoParser.fetchReplyPage(post, 1).catch(() => ({ replies: [], totalPages: post.totalPages }));
         if (seq !== state.openSeq || !state.showDetail) return;
-        const chunk = pages.slice(i, i + BATCH);
-        const results = await Promise.all(chunk.map((p) => YaohuoParser.fetchReplyPage(post, p).catch(() => ({ replies: [], totalPages: post.totalPages }))));
-        if (seq !== state.openSeq || !state.showDetail) return;
-        results.forEach((r) => {
-          post.totalPages = Math.max(post.totalPages, r.totalPages || 1);
-          merged = merged.concat(r.replies || []);
-        });
-        post.loadedPages = Math.max(post.loadedPages, chunk[chunk.length - 1]);
+        const p1Replies = r1.replies || [];
+        merged = merged.concat(p1Replies);
+        post.totalPages = Math.max(post.totalPages || 1, r1.totalPages || 1);
+        if (post.totalReplies > p1Replies.length && p1Replies.length > 0) {
+          post.totalPages = Math.max(post.totalPages, Math.ceil(post.totalReplies / p1Replies.length));
+        }
+        post.loadedPages = 1;
+        post.nextPageToLoad = 2;
+        post.hasMorePages = post.loadedPages < post.totalPages;
+        YaohuoParser.buildReplyTrees(post, merged);
+        renderCommentsOnly();
       }
-      post.nextPageToLoad = post.loadedPages + 1;
-      post.hasMorePages = post.loadedPages < post.totalPages;
-      YaohuoParser.buildReplyTrees(post, merged);
+
+      const maxPages = Math.min(post.totalPages || 1, Math.max(1, Number(state.config.maxAutoFetchPages) || 8));
+      if (maxPages > 1) {
+        const pages = [];
+        for (let p = Math.max(2, post.nextPageToLoad); p <= maxPages; p++) pages.push(p);
+
+        const BATCH = 2; // 2 并发拉取，降低 ASP.NET 会话锁排队抖动并防风控
+        for (let i = 0; i < pages.length; i += BATCH) {
+          if (seq !== state.openSeq || !state.showDetail) return;
+          const chunk = pages.slice(i, i + BATCH);
+          const results = await Promise.all(chunk.map((p) => YaohuoParser.fetchReplyPage(post, p).catch(() => ({ replies: [], totalPages: post.totalPages }))));
+          if (seq !== state.openSeq || !state.showDetail) return;
+          results.forEach((r) => {
+            post.totalPages = Math.max(post.totalPages, r.totalPages || 1);
+            merged = merged.concat(r.replies || []);
+          });
+          post.loadedPages = Math.max(post.loadedPages, chunk[chunk.length - 1]);
+        }
+        post.nextPageToLoad = post.loadedPages + 1;
+        post.hasMorePages = post.loadedPages < post.totalPages;
+        YaohuoParser.buildReplyTrees(post, merged);
+      }
     } finally {
       if (seq === state.openSeq) {
         state.bgFetchingPages = false;
