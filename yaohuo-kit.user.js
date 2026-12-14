@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.9.2
+// @version      1.9.3
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit彩虹树/精致卡片/极简阅读）、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格折叠、代码一键复制、上下文对话（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = '1.9.2';
+  const SCRIPT_VERSION = '1.9.3';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
 
   const STORAGE_KEYS = {
@@ -1363,25 +1363,44 @@
     mount.appendChild(sticky);
     syncNativeReplyTargetInputs(sticky);
 
-    // 监听独立页原版表单提交（兼容同步提交、点击提交与 AJAX 局部回帖）
-    const form = sticky.querySelector('form[name="f"]');
-    if (form && !form.__yhnSubmitBound) {
-      form.__yhnSubmitBound = true;
-      const triggerPoll = () => schedulePostReplyRefresh();
-      form.addEventListener('submit', triggerPoll, true);
-      const submitBtn = form.querySelector('.reply-submit-btn, input[type="submit"], button[type="submit"]');
-      if (submitBtn) submitBtn.addEventListener('click', triggerPoll, true);
+    // 监听妖火官方 AJAX 回帖成功事件 yh:reply-posted（0ms 瞬间插入自己的新回复）
+    bindNativeReplyPostedListener(document);
+  }
+
+  function handleNativeReplyPostedEvent(ev) {
+    if (!state.showDetail) return;
+    const payload = ev && ev.detail && ev.detail.payload;
+    const replyHtml = payload && payload.reply && payload.reply.html;
+    state.iframeSubmitted = false;
+    state.replyTarget = null;
+
+    if (replyHtml) {
+      const p = state.post;
+      const fragDoc = parseHtmlToDoc(replyHtml);
+      const parsed = YaohuoParser.parseRepliesFromDoc(fragDoc, p.member.uid);
+      if (parsed.length) {
+        // 合并新回复并重建楼中楼树
+        const existingFloors = new Set(p.replyList.map((r) => r.floor));
+        const newItems = parsed.filter((r) => !existingFloors.has(r.floor));
+        const merged = parsed.concat(p.replyList);
+        YaohuoParser.buildReplyTrees(p, merged);
+        p.totalReplies = Math.max(p.totalReplies + newItems.length, p.replyList.length);
+        renderPostDetail();
+        const newestFloor = parsed[0].floor;
+        const rewardMsg = (payload.toast || payload.message || '').replace(/<[^>]+>/g, '').trim();
+        showToast(rewardMsg ? `回复成功（#${newestFloor}楼）：${rewardMsg}` : `回复成功！已刷新 #${newestFloor} 楼`, 'success');
+        setTimeout(() => jumpToFloor(newestFloor), 120);
+        return;
+      }
     }
-    const origView = document.querySelector('.viewContent');
-    if (origView && !origView.__yhnReplyObs) {
-      origView.__yhnReplyObs = true;
-      const mo = new MutationObserver((muts) => {
-        if (!state.showDetail || !state.isStandalone) return;
-        const hasNewPost = muts.some((m) => Array.from(m.addedNodes).some((n) => n.nodeType === 1 && (n.classList.contains('forum-post') || n.querySelector?.('.forum-post'))));
-        if (hasNewPost) refreshLatestReplies(true);
-      });
-      mo.observe(origView, { childList: true, subtree: true });
-    }
+    // 兜底：若事件中未带 reply.html（如审核中/特殊形态），走动态接口拉取最新第 1 页
+    schedulePostReplyRefresh();
+  }
+
+  function bindNativeReplyPostedListener(targetDoc) {
+    if (!targetDoc || targetDoc.__yhnPostedEventBound) return;
+    targetDoc.__yhnPostedEventBound = true;
+    targetDoc.addEventListener('yh:reply-posted', handleNativeReplyPostedEvent);
   }
 
   function restoreNativeReplyBox() {
@@ -1521,19 +1540,16 @@
         if (isSuccessPage) return;
       }
 
-      // 监听用户在 iframe 内手动点击提交（绝不自动提交）
+      // 绑定妖火官方 AJAX 回帖成功事件 yh:reply-posted（0ms 直接解析 payload.reply.html 插入楼中楼）
+      bindNativeReplyPostedListener(doc);
+
+      // 兼容非 AJAX 同步表单提交跳转
       const form = doc.querySelector('form[name="f"]');
       if (form && !form.__yhnBound) {
         form.__yhnBound = true;
-        const markSubmitted = () => {
+        form.addEventListener('submit', () => {
           state.iframeSubmitted = true;
-          schedulePostReplyRefresh();
-        };
-        form.addEventListener('submit', markSubmitted, true);
-        const submitBtn = form.querySelector('.reply-submit-btn, input[type="submit"], button[type="submit"]');
-        if (submitBtn) {
-          submitBtn.addEventListener('click', markSubmitted, true);
-        }
+        }, true);
       }
 
       const dark = isDarkMode(state.config.themeMode);
