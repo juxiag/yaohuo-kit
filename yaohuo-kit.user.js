@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.10.0
+// @version      1.10.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -3118,22 +3118,35 @@
 
     .yhn-post-detail {
       position: fixed; inset: 0; z-index: 100010;
+      background: transparent;
+      overflow-y: auto; display: none; justify-content: center; align-items: flex-start;
+      padding: 24px 16px 80px; box-sizing: border-box;
+      animation: yhn-fade-in 0.16s ease-out;
+    }
+    /* 将毛玻璃背景抽离到 ::before，避免父容器建立 fixed 包含块导致移动端底部悬浮按钮随内容滚走 */
+    .yhn-post-detail::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
       background: radial-gradient(circle at 50% 18%, rgba(37, 99, 235, 0.14), rgba(15, 23, 42, 0.48) 70%);
       backdrop-filter: blur(10px) saturate(140%);
       -webkit-backdrop-filter: blur(10px) saturate(140%);
-      overflow-y: auto; display: none; justify-content: center; padding: 24px 16px 80px; box-sizing: border-box;
-      animation: yhn-fade-in 0.16s ease-out;
     }
-    #yh-next-app.yhn-dark .yhn-post-detail {
+    #yh-next-app.yhn-dark .yhn-post-detail::before {
       background: radial-gradient(circle at 50% 18%, rgba(56, 139, 253, 0.12), rgba(4, 8, 15, 0.72) 70%);
     }
     .yhn-post-detail.yhn-standalone {
       position: static;
+      overflow-y: visible;
+      overflow-x: clip;
       background: var(--yhn-bg) !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
       min-height: 100vh;
       animation: none;
+    }
+    .yhn-post-detail.yhn-standalone::before {
+      display: none;
     }
     @keyframes yhn-fade-in { from { opacity: 0; } to { opacity: 1; } }
     .yhn-main { position: relative; display: flex; align-items: flex-start; gap: 16px; max-width: 100%; }
@@ -3511,7 +3524,7 @@
     .yhn-single-comment.right { border-left: 3px solid var(--yhn-primary); }
     .yhn-sc-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 12px; }
 
-    .yhn-side-actions { position: sticky; top: 20px; display: flex; flex-direction: column; gap: 8px; }
+    .yhn-side-actions { position: sticky; top: 20px; align-self: flex-start; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
     .yhn-side-btn {
       width: 40px; min-height: 40px; border-radius: 8px; background: var(--yhn-card); color: var(--yhn-text);
       border: 1px solid var(--yhn-border); display: flex; flex-direction: column; align-items: center;
@@ -3896,6 +3909,10 @@
         overflow-x: hidden;
         -webkit-overflow-scrolling: touch;
       }
+      .yhn-post-detail.yhn-standalone {
+        overflow-x: clip;
+        overflow-y: visible;
+      }
       .yhn-main {
         width: 100%;
         max-width: 100%;
@@ -3927,7 +3944,7 @@
         position: fixed;
         top: auto;
         right: 12px;
-        bottom: 16px;
+        bottom: calc(16px + env(safe-area-inset-bottom, 0px));
         z-index: 100025;
         flex-direction: row;
         gap: 6px;
