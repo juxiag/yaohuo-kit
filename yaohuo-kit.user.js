@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.7.2
+// @version      1.7.3
 // @author       juxiag
 // @description  妖火网轻量增强脚本：PC/移动端全适配、弹框看帖、楼中楼嵌套回复、100%原版回复框美化接入、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格自动折叠与灯箱切图、代码一键复制、上下文对话、划词Base64解码、用户标签（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -111,9 +111,8 @@
       closePostDetailBySpace: true,
       contentAutoCollapse: true,
       autoCollapseImages: true,
-      viewType: 'table', // simple | table | card
+      openMode: 'modal', // modal | newTab | default
       commentDisplayType: CommentDisplayType.FloorInFloorNoCallUser,
-      newTabOpen: false,
       newTabOpenActive: false,
       base64: true,
       postWidth: '',
@@ -128,7 +127,19 @@
     const def = getDefaultConfig();
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.CONFIG);
-      if (raw) return Object.assign(def, JSON.parse(raw));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const merged = Object.assign(def, parsed);
+        // 兼容旧版开关配置自动迁移为 openMode
+        if (!parsed.openMode) {
+          if (parsed.clickPostItemOpenDetail === false) {
+            merged.openMode = parsed.newTabOpen ? 'newTab' : 'default';
+          } else {
+            merged.openMode = 'modal';
+          }
+        }
+        return merged;
+      }
     } catch (e) {}
     return def;
   }
@@ -1525,10 +1536,30 @@
 
     let bodyHtml = '';
     if (t === 0) {
+      const openDesc = c.openMode === 'modal'
+        ? '在当前列表直接弹出楼中楼卡片，不跳转页面'
+        : (c.openMode === 'newTab' ? '点击帖子时在浏览器新标签页打开' : '保持妖火原版当前页直接跳转');
       bodyHtml = `
-        <div class="yhn-row"><span>点击帖子以弹框显示楼中楼</span>${sw('clickPostItemOpenDetail', c.clickPostItemOpenDetail)}</div>
-        <div class="yhn-row"><span>新标签页打开帖子（关闭弹框时生效）</span>${sw('newTabOpen', c.newTabOpen)}</div>
-        <div class="yhn-row"><span>新标签页打开时立即切换</span>${sw('newTabOpenActive', c.newTabOpenActive)}</div>
+        <div class="yhn-row">
+          <div>
+            <div>帖子打开方式</div>
+            <div class="yhn-row-desc">${openDesc}</div>
+          </div>
+          <div class="yhn-radio-group">
+            <span class="${c.openMode === 'modal' ? 'active' : ''}" data-cfg-set="openMode" data-val="modal">弹窗打开</span>
+            <span class="${c.openMode === 'newTab' ? 'active' : ''}" data-cfg-set="openMode" data-val="newTab">新标签页</span>
+            <span class="${c.openMode === 'default' ? 'active' : ''}" data-cfg-set="openMode" data-val="default">当前页</span>
+          </div>
+        </div>
+        ${c.openMode === 'newTab' ? `
+          <div class="yhn-row">
+            <div>
+              <div>打开后立即切换过去</div>
+              <div class="yhn-row-desc">关闭则在后台静默打开新标签页</div>
+            </div>
+            ${sw('newTabOpenActive', c.newTabOpenActive)}
+          </div>
+        ` : ''}
       `;
     } else if (t === 1) {
       bodyHtml = `
@@ -1582,7 +1613,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.7.2 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.7.3 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>弹框快速看帖，支持悬浮预加载、渐进秒开与 ESC / 返回键关闭</li>
@@ -2539,7 +2570,7 @@
     // 鼠标悬浮帖子链接 140ms 自动静默预拉取，点击时几乎 0 延迟秒开
     let hoverTimer = null;
     document.addEventListener('mouseover', (e) => {
-      if (!state.config.clickPostItemOpenDetail || state.pageInfo.pageType === PageType.Post) return;
+      if (state.config.openMode !== 'modal' || state.pageInfo.pageType === PageType.Post) return;
       const a = e.target.closest ? e.target.closest('a') : null;
       if (!a || a.closest('#yh-next-app')) return;
       const topic = parseTopicLink(a);
@@ -2574,12 +2605,12 @@
 
       const topic = parseTopicLink(a);
       if (topic && state.pageInfo.pageType !== PageType.Post) {
-        if (state.config.clickPostItemOpenDetail) {
+        if (state.config.openMode === 'modal') {
           stopEvent(e);
           openPostDetail(topic.id, topic.href, topic.title, false);
           return;
         }
-        if (state.config.newTabOpen) {
+        if (state.config.openMode === 'newTab') {
           stopEvent(e);
           gmOpenInTab(topic.href, state.config.newTabOpenActive);
         }
@@ -3050,6 +3081,7 @@
     .yhn-tab.active { background: rgba(51, 112, 255, 0.14); color: var(--yhn-primary); font-weight: 600; }
     .yhn-setting-content { flex: 1; padding: 12px 18px; overflow-y: auto; }
     .yhn-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--yhn-border); }
+    .yhn-row-desc { font-size: 12px; color: var(--yhn-text-sub); margin-top: 2px; }
     .yhn-radio-group { display: inline-flex; border: 1px solid var(--yhn-border); border-radius: 6px; overflow: hidden; }
     .yhn-radio-group span { padding: 4px 10px; font-size: 13px; cursor: pointer; border-left: 1px solid var(--yhn-border); }
     .yhn-radio-group span:first-child { border-left: none; }
@@ -3267,7 +3299,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.7.2 已成功加载');
+    console.log('[YaohuoKit] v1.7.3 已成功加载');
   }
 
   if (document.readyState === 'loading') {
