@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.8.2
+// @version      1.8.3
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit彩虹树/精致卡片/极简阅读）、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格折叠、代码一键复制、上下文对话（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -1660,7 +1660,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.8.2 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.8.3 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>弹框快速看帖，支持悬浮预加载、渐进秒开与 ESC / 返回键关闭</li>
@@ -3284,14 +3284,15 @@
       left: 11px;
       top: 0;
       bottom: 0;
-      width: 1.5px;
+      width: 2px;
       border-radius: 0;
       background: var(--yhn-rd-line);
+      z-index: 0;
     }
     #yh-next-app.yhn-style-reddit .yhn-expand-line:hover::after {
       background: var(--yhn-rd-line) !important;
     }
-    /* 核心：子回复左侧圆弧 L 形连接线 ╰─，与父级竖线同色无缝衔接 */
+    /* 核心：子回复左侧圆弧 L 形连接线 ╰─，z-index: 2 盖在截断遮罩之上，消除多余竖刺 */
     #yh-next-app.yhn-style-reddit .yhn-children {
       margin-top: 2px;
       padding-left: 0;
@@ -3303,22 +3304,24 @@
       left: -17px;
       top: 0;
       width: 17px;
-      height: 22px;
-      border-left: 1.5px solid var(--yhn-rd-line);
-      border-bottom: 1.5px solid var(--yhn-rd-line);
+      height: 23px;
+      border-left: 2px solid var(--yhn-rd-line);
+      border-bottom: 2px solid var(--yhn-rd-line);
       border-bottom-left-radius: 12px;
       pointer-events: none;
+      z-index: 2;
     }
-    /* 最后一个子回复精确截断其下方多余的父级竖线延伸 */
+    /* 最后一个子回复从圆弧起点（top: 10px）开始遮盖父级竖线，彻底消除竖线出头 */
     #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub:last-child::after {
       content: "";
       position: absolute;
       left: -18px;
-      top: 22px;
-      bottom: -4px;
+      top: 10px;
+      bottom: -8px;
       width: 4px;
       background: var(--yhn-card);
       pointer-events: none;
+      z-index: 1;
     }
     /* 正文下方 Reddit 风格轻量操作栏 */
     #yh-next-app.yhn-style-reddit .yhn-rd-actions {
@@ -3577,7 +3580,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.8.2 已成功加载');
+    console.log('[YaohuoKit] v1.8.3 已成功加载');
   }
 
   if (document.readyState === 'loading') {
