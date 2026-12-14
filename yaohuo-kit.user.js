@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.3.1
+// @version      1.3.2
 // @author       juxiag
 // @description  妖火网轻量增强脚本：弹框看帖、楼中楼嵌套回复、类TG多图宫格自动折叠与灯箱切图、视觉色阶优化、上下文对话、列表预览、划词Base64解码、用户标签、楼层跳转、信箱弹框（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -1326,7 +1326,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.3.1 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.3.2 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -1948,6 +1948,7 @@
       line-height: 1.65;
       color: var(--yhn-text);
     }
+    #yh-next-app a { font-size: inherit; }
     #yh-next-app.yhn-dark {
       --yhn-bg: #0f141a;
       --yhn-card: #18202a;
@@ -2020,9 +2021,9 @@
     .yhn-html-body img.ubbemoji { display: inline; max-height: 240px; vertical-align: middle; border-radius: 3px; cursor: default; }
     .yhn-html-body img[src^="face/"], .yhn-html-body img[src*="/face/"] { display: inline; max-height: 36px; vertical-align: middle; border-radius: 2px; cursor: default; }
     .yhn-comment-main .retext { font-size: 14.5px !important; line-height: 1.72 !important; }
-    .yhn-html-body .replay-other { font-size: 12.5px; color: var(--yhn-primary); margin-right: 4px; }
-    .yhn-html-body .replay-other a { color: var(--yhn-primary); text-decoration: none; font-weight: 500; }
-    .yhn-html-body .recolon { color: var(--yhn-text-muted); margin-right: 4px; }
+    .yhn-html-body .replay-other { font-size: 12.5px !important; color: var(--yhn-primary); margin-right: 4px; }
+    .yhn-html-body .replay-other a { font-size: 12.5px !important; color: var(--yhn-primary); text-decoration: none; font-weight: 500; }
+    .yhn-html-body .recolon { font-size: 12.5px; color: var(--yhn-text-muted); margin-right: 4px; }
 
     /* 类 Telegram 多图宫格自动折叠 */
     .yhn-tg-album {
@@ -2134,8 +2135,40 @@
     .yhn-comment-main { flex: 1; min-width: 0; word-break: break-word; font-size: 14.5px; line-height: 1.72; color: var(--yhn-text); padding: 2px 0; }
     .yhn-children { margin-top: 6px; padding-left: 4px; }
     .yhn-comment-main .reply-quote {
-      background: var(--yhn-quote-bg); border-left: 3px solid var(--yhn-primary);
-      padding: 6px 10px; margin-bottom: 6px; border-radius: 5px; font-size: 12.5px; line-height: 1.55; color: var(--yhn-text-sub);
+      background: var(--yhn-quote-bg) !important;
+      border: none !important;
+      border-left: 3px solid var(--yhn-primary) !important;
+      padding: 6px 10px !important;
+      margin: 0 0 8px 0 !important;
+      border-radius: 4px !important;
+      font-size: 12.5px !important;
+      line-height: 1.6 !important;
+      color: var(--yhn-text-sub) !important;
+    }
+    .yhn-comment-main .reply-quote-text {
+      display: block !important;
+      margin: 0 !important;
+      padding: 0 !important;
+    }
+    .yhn-comment-main .reply-quote-nick {
+      font-weight: 600;
+      color: var(--yhn-nick);
+    }
+    .yhn-comment-main .reply-quote-colon {
+      margin: 0 4px 0 1px;
+      color: var(--yhn-text-muted);
+    }
+    .yhn-comment-main .reply-quote .rq-ph {
+      display: inline-block;
+      font-style: normal !important;
+      font-size: 11px !important;
+      line-height: 1.4;
+      padding: 0 5px;
+      margin: 0 4px 0 1px;
+      border-radius: 3px;
+      background: rgba(37, 99, 235, 0.1);
+      color: var(--yhn-primary);
+      vertical-align: 1px;
     }
 
     .yhn-user-tag { font-size: 12px; padding: 0 6px; border-radius: 4px; background: rgba(245, 74, 69, 0.12); color: var(--yhn-danger); }
@@ -2407,7 +2440,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.3.1 已成功加载');
+    console.log('[YaohuoKit] v1.3.2 已成功加载');
   }
 
   if (document.readyState === 'loading') {
