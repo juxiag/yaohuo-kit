@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.7.0
+// @version      1.7.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：PC/移动端全适配、弹框看帖、楼中楼嵌套回复、100%原版回复框美化接入、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格自动折叠与灯箱切图、代码一键复制、上下文对话、列表预览、划词Base64解码、用户标签（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -1590,7 +1590,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.7.0 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.7.1 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -3051,8 +3051,27 @@
       background: transparent !important; overflow: visible !important; border: none !important;
     }
     .yhn-native-mounted .reply-order-slot { display: none !important; }
+    .yhn-native-mounted .ubb-box.reply { overflow: visible !important; }
     .yhn-native-mounted .ubb-wys { pointer-events: auto !important; user-select: text !important; }
-    .yhn-native-mounted .ubb-pop { z-index: 100150 !important; }
+    .yhn-native-mounted .ubb-pop,
+    .yhn-native-mounted .emoticon-popup {
+      position: relative !important;
+      top: auto !important;
+      left: auto !important;
+      right: auto !important;
+      bottom: auto !important;
+      transform: none !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      max-height: none !important;
+      margin: 6px 0 !important;
+      z-index: 100150 !important;
+    }
+    .yhn-native-mounted .ubb-pop .ubb-emoji-grid,
+    .yhn-native-mounted .ubb-pop .ubb-emoji-list {
+      max-height: 280px !important;
+      overflow-y: auto !important;
+    }
     #emoticon-container, .emoticon-popup { z-index: 100200 !important; }
 
     .yhn-relation-panel {
@@ -3351,7 +3370,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.7.0 已成功加载');
+    console.log('[YaohuoKit] v1.7.1 已成功加载');
   }
 
   if (document.readyState === 'loading') {
