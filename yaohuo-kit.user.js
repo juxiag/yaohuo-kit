@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.10.8
+// @version      1.10.9
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.10.8';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.10.9';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
 
   const STORAGE_KEYS = {
@@ -449,6 +449,15 @@
         nodes.forEach((n) => n.remove());
       }
     });
+
+    // 3. 主帖内其余穿插的正文大图（如 bbs-1617734 / bbs-1617540）：标记为独立块级杂志排版（不折叠、上紧下松留白）
+    if (container.classList.contains('yhn-post-content-body')) {
+      container.querySelectorAll('img').forEach((im) => {
+        if (!im.closest('.yhn-tg-album') && isContentImage(im)) {
+          im.classList.add('yhn-article-img');
+        }
+      });
+    }
   }
 
   function checkPhotoLink2Img(dom) {
@@ -2832,7 +2841,15 @@
           const idx = Number((target.closest('.yhn-tg-tile') || {}).dataset?.albumIndex || 0);
           openImagePreview(target.src, allImgs, idx);
         } else {
-          openImagePreview(target.src);
+          const postBody = target.closest('.yhn-post-content-body');
+          if (postBody) {
+            const postImgs = Array.from(postBody.querySelectorAll('img')).filter((im) => isContentImage(im));
+            const srcs = postImgs.map((im) => im.src);
+            const idx = Math.max(0, postImgs.indexOf(target));
+            openImagePreview(target.src, srcs, idx);
+          } else {
+            openImagePreview(target.src);
+          }
         }
         return;
       }
@@ -3521,6 +3538,22 @@
       user-select: none;
     }
     .yhn-html-body img.yh-zoomable { cursor: zoom-in; }
+    /* 杂志阅读风：正文穿插非表情大图独立成行 + 上紧下松留白 + 质感边框（绝不折叠裁剪） */
+    .yhn-post-content-body img.yhn-article-img {
+      display: block !important;
+      max-width: min(100%, 560px) !important;
+      width: auto !important;
+      height: auto !important;
+      max-height: none !important;
+      margin: 10px 0 22px !important;
+      border-radius: 8px !important;
+      border: 1px solid var(--yhn-border) !important;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08) !important;
+      cursor: zoom-in !important;
+    }
+    .yhn-post-content-body a:has(> img.yhn-article-img) {
+      display: block;
+    }
     .yhn-tg-toggle:hover { text-decoration: underline; }
     .yhn-toolbar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px;
@@ -4149,6 +4182,10 @@
       #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub::before { left: -13px; width: 13px; height: 21px; border-bottom-left-radius: 10px; }
       #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub:last-child::after { left: -14px; }
       .yhn-tg-album { max-width: 100%; }
+      .yhn-post-content-body img.yhn-article-img {
+        max-width: 100% !important;
+        margin: 8px 0 18px !important;
+      }
       /* 独立页刷新进入楼中楼时，将设置按钮上移避开底部悬浮工具条，彻底消除重叠 */
       body.yhn-hide-origin-post .yhn-fab-group {
         right: 12px;
