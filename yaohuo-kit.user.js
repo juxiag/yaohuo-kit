@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.9.3
+// @version      1.10.0
 // @author       juxiag
-// @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit彩虹树/精致卡片/极简阅读）、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格折叠、代码一键复制、上下文对话（零外部CDN依赖，绝不自动回复）
+// @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
 // @icon         https://yaohuo.me/favicon.ico
 // @homepage     https://github.com/juxiag/yaohuo-kit
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = '1.9.3';
+  const SCRIPT_VERSION = '1.10.0';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
 
   const STORAGE_KEYS = {
@@ -115,6 +115,7 @@
       closePostDetailBySpace: true,
       contentAutoCollapse: true,
       autoCollapseImages: true,
+      groupDuplicateReplies: true,
       openMode: 'modal', // modal | newTab | default
       commentDisplayType: CommentDisplayType.FloorInFloorNoCallUser,
       newTabOpenActive: false,
@@ -770,6 +771,8 @@
     isSticky: false,
     collapsedFloors: new Set(),
     hiddenFloors: new Set(),
+    expandedDupGroups: new Set(),
+    dupCollapsedCount: 0,
     nativeStickyEl: null,
     nativeReplyAnchor: null,
     replyIframeEl: null,
@@ -807,6 +810,62 @@
     }
   }
 
+  // 提取回复内容的规范化签名（用于识别复制粘贴/复读/同表情刷屏）
+  function getReplySignature(c) {
+    const html = c.hideCallUserReplyContent || c.reply_content || '';
+    const doc = parseHtmlToDoc(`<div>${html}</div>`);
+    const text = (doc.body.textContent || '')
+      .toLowerCase()
+      .replace(/\s+/g, '')
+      .replace(/[！!。.~～,，…、？?·\-_=+]+$/g, '');
+    const imgs = Array.from(doc.querySelectorAll('img'))
+      .map((im) => (im.getAttribute('src') || '').trim())
+      .filter(Boolean);
+    if (!text && !imgs.length) return '';
+    return `${text}||${imgs.join(',')}`;
+  }
+
+  // 智能聚合重复/复读回复（保留 OP、保留有子回复的讨论楼；同内容 ≥ 3 条时折叠归组）
+  function groupDuplicateNodes(nodes) {
+    state.dupCollapsedCount = 0;
+    if (!state.config.groupDuplicateReplies || nodes.length < 3) return nodes;
+
+    const sigCounts = new Map();
+    nodes.forEach((n) => {
+      const hasChildren = n.children && n.children.length > 0;
+      if (n.isOp || hasChildren) return;
+      const sig = getReplySignature(n);
+      if (!sig) return;
+      sigCounts.set(sig, (sigCounts.get(sig) || 0) + 1);
+    });
+
+    const groupsBySig = new Map();
+    const result = [];
+
+    nodes.forEach((n) => {
+      const hasChildren = n.children && n.children.length > 0;
+      if (n.isOp || hasChildren) {
+        result.push(n);
+        return;
+      }
+      const sig = getReplySignature(n);
+      if (!sig || (sigCounts.get(sig) || 0) < 3) {
+        result.push(n);
+        return;
+      }
+      if (!groupsBySig.has(sig)) {
+        const cloneHead = { ...n, _dupGroupKey: `dg_${n.floor}`, _dupItems: [] };
+        groupsBySig.set(sig, cloneHead);
+        result.push(cloneHead);
+      } else {
+        groupsBySig.get(sig)._dupItems.push(n);
+        state.dupCollapsedCount++;
+      }
+    });
+
+    return result;
+  }
+
   // ==================== 帖子详情渲染 ====================
   function getDisplayReplies() {
     const dt = state.config.commentDisplayType;
@@ -814,23 +873,23 @@
       .filter((n) => !state.hiddenFloors.has(n.floor))
       .map((n) => ({ ...n, children: n.children ? filterHidden(n.children) : [] }));
 
+    let out;
     if (dt === CommentDisplayType.FloorInFloorNoCallUser || dt === CommentDisplayType.FloorInFloor) {
-      return filterHidden(state.post.nestedReplies);
-    }
-    if (dt === CommentDisplayType.FloorInFloorNested) {
-      return filterHidden(state.post.nestedRedundReplies);
-    }
-    if (dt === CommentDisplayType.New) {
-      return filterHidden(clone(state.post.replyList).reverse().map((r) => ({ ...r, level: 0, children: [] })));
-    }
-    if (dt === CommentDisplayType.OnlyOp) {
+      out = filterHidden(state.post.nestedReplies);
+    } else if (dt === CommentDisplayType.FloorInFloorNested) {
+      out = filterHidden(state.post.nestedRedundReplies);
+    } else if (dt === CommentDisplayType.New) {
+      out = filterHidden(clone(state.post.replyList).reverse().map((r) => ({ ...r, level: 0, children: [] })));
+    } else if (dt === CommentDisplayType.OnlyOp) {
       return filterHidden(
         state.post.replyList
           .filter((r) => r.isOp || (state.post.member.username && r.username === state.post.member.username))
           .map((r) => ({ ...r, level: 0, children: [] }))
       );
+    } else {
+      out = filterHidden(state.post.replyList.map((r) => ({ ...r, level: 0, children: [] })));
     }
-    return filterHidden(state.post.replyList.map((r) => ({ ...r, level: 0, children: [] })));
+    return groupDuplicateNodes(out);
   }
 
   function getDisplayModeLabel(dt) {
@@ -876,6 +935,36 @@
     const firstChar = escHtml((Array.from(String(c.username || '?').trim())[0] || '?').toUpperCase());
     const dotBg = getRdDotColor(c.uid || c.username);
 
+    const dupItems = c._dupItems || [];
+    const dupGroupKey = c._dupGroupKey || '';
+    const dupExpanded = dupGroupKey && state.expandedDupGroups.has(dupGroupKey);
+    let dupBarHtml = '';
+    if (dupItems.length) {
+      const sampleNames = Array.from(new Set(dupItems.map((d) => d.username))).slice(0, 3).join('、');
+      const moreTail = dupItems.length > 3 ? ` 等 ${dupItems.length} 人` : '';
+      dupBarHtml = `
+        <div class="yhn-dup-box ${dupExpanded ? 'is-open' : ''}">
+          <div class="yhn-dup-bar" data-toggle-dup="${escHtml(dupGroupKey)}">
+            <span class="yhn-dup-badge">🔁 +${dupItems.length} 条相同回复</span>
+            <span class="yhn-dup-names">${escHtml(sampleNames)}${escHtml(moreTail)}</span>
+            <span class="yhn-dup-toggle">${dupExpanded ? '收起 ▴' : '展开全部 ▾'}</span>
+          </div>
+          ${dupExpanded ? `
+            <div class="yhn-dup-list">
+              ${dupItems.map((d) => `
+                <div class="yhn-dup-row yhn-floor-${d.floor}">
+                  <a class="yhn-username" href="${d.uid ? '/bbs/userinfo.aspx?touserid=' + escHtml(d.uid) : 'javascript:void(0)'}" target="_blank">${escHtml(d.username)}</a>
+                  <span class="yhn-date">${escHtml(d.date)}</span>
+                  <span class="yhn-floor">#${d.floor}</span>
+                  ${state.user.isLogin ? `<span class="yhn-tool yhn-dup-reply" data-reply-floor="${d.floor}">回复</span>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
     return `
       <div class="yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : 'yhn-level-sub'} ${c.isOp ? 'is-op-comment' : ''} ${hasChildren ? 'has-children' : 'no-children'} ${collapsed ? 'is-collapsed' : ''}" data-floor="${c.floor}" data-depth="${depth}">
         <div class="yhn-author">
@@ -903,6 +992,7 @@
             <div class="yhn-expand-line" data-toggle-collapse="${c.floor}" title="点击折叠/展开此楼"></div>
             <div class="yhn-comment-main">
               <div class="yhn-html-wrap"><div class="yhn-html-body">${html}</div></div>
+              ${dupBarHtml}
               ${childrenHtml}
             </div>
           </div>
@@ -1040,11 +1130,14 @@
           <!-- 回复区 -->
           <div class="yhn-box yhn-comment-box">
             <div class="yhn-cell yhn-flex-between">
-              <div>
+              <div class="yhn-reply-header-left">
                 <b>${p.totalReplies || p.replyCount}</b> 条回复
                 ${state.bgFetchingPages
                   ? `<span class="yhn-sub-hint">（正在后台补全其余楼层...）</span>`
                   : (p.replyCount < p.totalReplies ? `<span class="yhn-sub-hint">（已加载 ${p.replyCount} 条，第 ${p.loadedPages}/${p.totalPages} 页）</span>` : '')}
+                ${state.dupCollapsedCount > 0
+                  ? `<span class="yhn-dup-summary" data-toggle-group-dup="1" title="点击临时切换是否展开全部重复回复">已聚合 ${state.dupCollapsedCount} 条重复回复</span>`
+                  : (!state.config.groupDuplicateReplies ? `<span class="yhn-dup-summary muted" data-toggle-group-dup="1" title="点击开启重复回复聚合">已关闭复读聚合</span>` : '')}
               </div>
               ${state.config.showToolbar ? `
                 <div class="yhn-display-type">
@@ -1135,11 +1228,11 @@
       });
     }
 
-    // 正文超长自动折叠检测
+    // 超长正文智能折叠：仅当高度 > 1500px 时才折叠到 900px（至少节省 600px，绝不只折一点点）
     if (state.config.contentAutoCollapse) {
       modalOverlay.querySelectorAll('.yhn-html-wrap').forEach((wrap) => {
         const body = wrap.querySelector('.yhn-html-body');
-        if (body && body.getBoundingClientRect().height > 720) {
+        if (body && body.getBoundingClientRect().height > 1500) {
           body.classList.add('yhn-collapse-mask');
           const btn = document.createElement('div');
           btn.className = 'yhn-expand-btn';
@@ -1186,6 +1279,7 @@
     state.showRelation = false;
     state.collapsedFloors.clear();
     state.hiddenFloors.clear();
+    state.expandedDupGroups.clear();
     state.replyTarget = null;
     state.replyIframeEl = null;
     state.replyIframeUrl = '';
@@ -1789,8 +1883,9 @@
         <div class="yhn-row"><span>详情页显示回复切换栏</span>${sw('showToolbar', c.showToolbar)}</div>
         <div class="yhn-row"><span>单独打开帖子页时默认使用增强视图</span>${sw('autoOpenDetail', c.autoOpenDetail)}</div>
         <div class="yhn-row"><span>点击两侧空白处关闭弹框</span>${sw('closePostDetailBySpace', c.closePostDetailBySpace)}</div>
-        <div class="yhn-row"><span>正文超长自动折叠</span>${sw('contentAutoCollapse', c.contentAutoCollapse)}</div>
+        <div class="yhn-row"><span>正文超长自动折叠（仅超长帖生效）</span>${sw('contentAutoCollapse', c.contentAutoCollapse)}</div>
         <div class="yhn-row"><span>多图自动折叠为类 TG 宫格（支持灯箱切图）</span>${sw('autoCollapseImages', c.autoCollapseImages)}</div>
+        <div class="yhn-row"><span>相同/复读回复自动聚合折叠（≥3条生效）</span>${sw('groupDuplicateReplies', c.groupDuplicateReplies)}</div>
         <div class="yhn-row">
           <span>单次自动拉取最大页数（防频控）</span>
           <input type="number" min="1" max="15" class="yhn-input small" data-cfg-input="maxAutoFetchPages" value="${c.maxAutoFetchPages}" />
@@ -2621,7 +2716,7 @@
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key]');
+      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -2677,6 +2772,18 @@
         const f = Number(btn.dataset.toggleCollapse);
         if (state.collapsedFloors.has(f)) state.collapsedFloors.delete(f);
         else state.collapsedFloors.add(f);
+        return renderPostDetail();
+      }
+      if (btn.dataset.toggleDup) {
+        const k = btn.dataset.toggleDup;
+        if (state.expandedDupGroups.has(k)) state.expandedDupGroups.delete(k);
+        else state.expandedDupGroups.add(k);
+        return renderPostDetail();
+      }
+      if (btn.dataset.toggleGroupDup) {
+        state.config.groupDuplicateReplies = !state.config.groupDuplicateReplies;
+        saveConfig(state.config);
+        showToast(state.config.groupDuplicateReplies ? '已开启重复回复聚合折叠' : '已临时展开全部重复回复', 'info');
         return renderPostDetail();
       }
       if (btn.dataset.hideFloor) {
@@ -3297,7 +3404,45 @@
     }
 
     .yhn-html-wrap { position: relative; }
-    .yhn-collapse-mask { max-height: 700px; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 80%, transparent); }
+    .yhn-collapse-mask { max-height: 900px; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 84%, transparent); }
+
+    /* 相同/复读回复智能聚合胶囊 */
+    .yhn-reply-header-left { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .yhn-dup-summary {
+      font-size: 11.5px; padding: 2px 8px; border-radius: 12px;
+      background: rgba(37, 99, 235, 0.1); color: var(--yhn-primary);
+      cursor: pointer; user-select: none; font-weight: 500;
+    }
+    .yhn-dup-summary.muted { background: var(--yhn-card-alt); color: var(--yhn-text-sub); }
+    .yhn-dup-box {
+      margin-top: 8px; border-radius: 8px; border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt); overflow: hidden;
+    }
+    .yhn-dup-bar {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+      padding: 6px 10px; font-size: 12px; cursor: pointer; user-select: none;
+      transition: background 0.15s;
+    }
+    .yhn-dup-bar:hover { background: rgba(37, 99, 235, 0.05); }
+    .yhn-dup-badge {
+      font-weight: 600; color: var(--yhn-primary);
+      background: rgba(37, 99, 235, 0.1); padding: 1px 7px; border-radius: 10px;
+    }
+    .yhn-dup-names { color: var(--yhn-text-sub); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .yhn-dup-toggle { color: var(--yhn-primary); font-weight: 600; flex-shrink: 0; }
+    .yhn-dup-list {
+      border-top: 1px solid var(--yhn-border);
+      padding: 4px 10px 6px;
+      max-height: 260px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .yhn-dup-row {
+      display: flex; align-items: center; gap: 8px; padding: 4px 2px;
+      font-size: 12.5px; border-bottom: 1px dashed var(--yhn-border);
+    }
+    .yhn-dup-row:last-child { border-bottom: none; }
+    .yhn-dup-row .yhn-floor { margin-left: auto; }
+    .yhn-dup-reply { font-size: 11.5px; padding: 1px 6px; }
     .yhn-expand-btn {
       position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
       padding: 4px 16px; border-radius: 16px; background: var(--yhn-card);
