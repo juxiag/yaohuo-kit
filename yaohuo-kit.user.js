@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.4.1
+// @version      1.4.2
 // @author       juxiag
 // @description  妖火网轻量增强脚本：弹框看帖、楼中楼嵌套回复、原版回复框/UBB工具栏与经典表情支持、类TG多图宫格自动折叠与灯箱切图、视觉色阶优化、上下文对话、列表预览、划词Base64解码、用户标签、楼层跳转、信箱弹框（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -52,12 +52,59 @@
     CACHE: 'yaohuo-next-post-cache-v1'
   };
 
-  // 妖火原版 40 个经典表情（对应表单 face=<name>.gif）
-  const YAOHUO_FACES = [
-    '踩', '狂踩', '淡定', '囧', '不要', '重拳出击', '砳砳', '滑稽砳砳', '沙发', '汗',
-    '亲亲', '太开心', '酷', '思考', '发呆', '得瑟', '哈哈', '泪流满面', '放电', '困',
-    '超人', '害羞', '呃', '哇哦', '要死了', '谢谢', '抓狂', '无奈', '不好笑', '感动',
-    '喜欢', '疑问', '委屈', '你不行', '流口水', '咒骂', '耶耶', '被揍', '呦呵', '抱走'
+  // 妖火原版扩展表情包（与原版一致：点击在光标处插入 [img]...[/img]，可任意穿插多个）
+  const YAOHUO_EMOJI_PACKS = [
+    {
+      title: '滑稽',
+      items: [
+        { name: '摸鱼', url: '/NetCSS/Emoji/105f31f9.gif' },
+        { name: '流汗', url: '/NetCSS/Emoji/964489fc.gif' },
+        { name: '色稽', url: '/NetCSS/Emoji/82af76ef.gif' },
+        { name: '吃稽', url: '/NetCSS/Emoji/67f96964.gif' },
+        { name: '跪稽', url: '/NetCSS/Emoji/3b9d3252.gif' },
+        { name: '听歌', url: '/NetCSS/Emoji/2da163b3.gif' },
+        { name: '开心', url: '/NetCSS/Emoji/78c94521.gif' },
+        { name: '鼓掌', url: '/NetCSS/Emoji/954b4e29.gif' },
+        { name: '痛哭', url: '/NetCSS/Emoji/c084de21.gif' },
+        { name: '膜拜', url: '/NetCSS/Emoji/60f787e4.gif' },
+        { name: '摩擦', url: '/NetCSS/Emoji/205967a9.gif' },
+        { name: '该死', url: '/NetCSS/Emoji/2b75d348.gif' }
+      ]
+    },
+    {
+      title: '狗头',
+      items: [
+        { name: '稽狗', url: '/NetCSS/Emoji/2662492c.gif' },
+        { name: '猛狗', url: '/NetCSS/Emoji/ac9c904b.gif' },
+        { name: '没钱', url: '/NetCSS/Emoji/a343cecc.gif' },
+        { name: '骚舞', url: '/NetCSS/Emoji/cabe1f20.gif' },
+        { name: '鄙视', url: '/NetCSS/Emoji/4107c129.gif' },
+        { name: '转圈', url: '/NetCSS/Emoji/6c35e761.gif' },
+        { name: '吃瓜', url: '/NetCSS/Emoji/7360d6f3.gif' },
+        { name: '思考', url: '/NetCSS/Emoji/15242c3d.gif' }
+      ]
+    },
+    {
+      title: '热梗',
+      items: [
+        { name: '你不是我们兄弟', url: 'https://img.meituan.net/content/b71a68f16777c3f0e14ba318b04a87aa517765.png' },
+        { name: '多发点', url: 'https://img.meituan.net/content/fe1f60cb41e09fd2b570ad035f5d5b8673334.png' },
+        { name: '暗中观察', url: 'https://img.meituan.net/content/b747d84c03e51eaa4ade9534883b7d1833776.jpg' },
+        { name: '我投翔', url: 'https://img.meituan.net/content/356d3c458c31ca6057a8254c02c689aa44324.png' },
+        { name: '受惊', url: 'https://img.meituan.net/content/db76953268e220e54b4727fe4dc8268d915.jpg' },
+        { name: '男人的肯定', url: 'https://pic2.ziyuan.wang/user/v2jun/2025/01/webwxgetmsgimg_d7784aa75cade.png' },
+        { name: '做大做强', url: 'https://pic2.ziyuan.wang/user/v2jun/2024/12/webwxgetmsgimg_f17b227dc0b65.gif' }
+      ]
+    },
+    {
+      title: '经典',
+      items: [
+        '踩', '狂踩', '淡定', '囧', '不要', '重拳出击', '砳砳', '滑稽砳砳', '沙发', '汗',
+        '亲亲', '太开心', '酷', '思考', '发呆', '得瑟', '哈哈', '泪流满面', '放电', '困',
+        '超人', '害羞', '呃', '哇哦', '要死了', '谢谢', '抓狂', '无奈', '不好笑', '感动',
+        '喜欢', '疑问', '委屈', '你不行', '流口水', '咒骂', '耶耶', '被揍', '呦呵', '抱走'
+      ].map((name) => ({ name, url: `face/${name}.gif` }))
+    }
   ];
 
   const EMOJI_GROUPS = [
@@ -792,9 +839,19 @@
   }
 
   function renderEditorHtml(replyFloor = 0, replyUser = '', replyUid = '', useType = 'reply-post') {
-    const faceGridHtml = YAOHUO_FACES.map((name) =>
-      `<span class="yhn-face-item" data-select-face="${escHtml(name)}.gif" title="${escHtml(name)}"><img src="/face/${escHtml(name)}.gif" referrerpolicy="no-referrer" onerror="this.style.display='none'" /><span>${escHtml(name)}</span></span>`
+    const packTabsHtml = YAOHUO_EMOJI_PACKS.map((p, idx) =>
+      `<span class="yhn-pack-tab ${idx === 0 ? 'active' : ''}" data-pack-tab="${idx}">${escHtml(p.title)}</span>`
     ).join('');
+
+    const packPanelsHtml = YAOHUO_EMOJI_PACKS.map((p, idx) => `
+      <div class="yhn-pack-grid ${idx === 0 ? 'active' : ''}" data-pack-body="${idx}">
+        ${p.items.map((it) => {
+          const previewSrc = it.url.startsWith('face/') ? `/${it.url}` : it.url;
+          const ubbCode = `[img]${it.url}[/img]`;
+          return `<span class="yhn-pack-item" data-insert-ubb="${escHtml(ubbCode)}" title="${escHtml(it.name)}"><img src="${escHtml(previewSrc)}" referrerpolicy="no-referrer" loading="lazy" onerror="this.style.display='none'" /><span>${escHtml(it.name)}</span></span>`;
+        }).join('')}
+      </div>
+    `).join('');
 
     const emojiHtml = EMOJI_GROUPS.map((g) => `
       <div class="yhn-emoji-title">${escHtml(g.title)}</div>
@@ -808,10 +865,10 @@
       : `/bbs/book_re.aspx?siteid=${state.post.siteid || '1000'}&classid=${state.post.classid || '0'}&id=${state.post.id}`;
 
     return `
-      <div class="yhn-editor" data-editor-floor="${replyFloor}" data-editor-user="${escHtml(replyUser)}" data-editor-uid="${escHtml(replyUid)}" data-selected-face="">
+      <div class="yhn-editor" data-editor-floor="${replyFloor}" data-editor-user="${escHtml(replyUser)}" data-editor-uid="${escHtml(replyUid)}">
         ${replyFloor > 0 ? `<div class="yhn-editor-replying">正在回复 <b>${escHtml(replyUser)}</b> (#${replyFloor}楼) <a href="${escHtml(nativeReplyUrl)}" target="_blank" style="margin-left:8px;color:var(--yhn-primary)">打开原版回复页 ↗</a></div>` : ''}
         <div class="yhn-ubb-bar">
-          <button type="button" class="yhn-ubb-btn" data-toggle-face="1" title="妖火经典表情">🎭 <span class="yhn-face-label">表情</span></button>
+          <button type="button" class="yhn-ubb-btn" data-toggle-face="1" title="妖火表情包（点击光标处插入，支持穿插多个）">🎭 表情包</button>
           <button type="button" class="yhn-ubb-btn" data-toggle-emoji="1" title="Emoji">😊</button>
           <button type="button" class="yhn-ubb-btn" data-ubb-cmd="link" title="插入链接">🔗 链接</button>
           <button type="button" class="yhn-ubb-btn" data-ubb-cmd="img" title="插入图片">🖼️ 图片</button>
@@ -836,8 +893,8 @@
           </div>
         </div>
         <div class="yhn-face-panel" style="display:none">
-          <div class="yhn-emoji-title">妖火经典表情（单选，附带在回复开头） <span class="yhn-link-btn" data-select-face="" style="margin-left:8px">清除</span></div>
-          <div class="yhn-face-grid">${faceGridHtml}</div>
+          <div class="yhn-pack-tabs">${packTabsHtml}</div>
+          ${packPanelsHtml}
         </div>
         <div class="yhn-emoji-panel" style="display:none">${emojiHtml}</div>
       </div>
@@ -1378,14 +1435,12 @@
       const replyFloor = Number(editorEl.dataset.editorFloor || 0);
       const replyUser = editorEl.dataset.editorUser || '';
       const replyUid = editorEl.dataset.editorUid || '';
-      const selectedFace = editorEl.dataset.selectedFace || '';
       const sendMsgEl = editorEl.querySelector('.yhn-sendmsg');
 
       const params = new URLSearchParams();
       Object.entries(formMeta.fields || {}).forEach(([k, v]) => params.set(k, v));
       params.set('content', text);
       params.set('g', '快速回复');
-      if (selectedFace) params.set('face', selectedFace);
       if (sendMsgEl && sendMsgEl.checked) params.set('sendmsg', '1');
       if (replyFloor > 0) {
         params.set('reply', String(replyFloor));
@@ -1541,7 +1596,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.4.1 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.4.2 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -1849,7 +1904,7 @@
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-native-reply],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key],[data-toggle-emoji],[data-toggle-face],[data-select-face],[data-ubb-cmd],[data-insert-emoji],[data-cancel-inline-reply],[data-submit-reply]');
+      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-native-reply],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key],[data-toggle-emoji],[data-toggle-face],[data-pack-tab],[data-insert-ubb],[data-ubb-cmd],[data-insert-emoji],[data-cancel-inline-reply],[data-submit-reply]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         return;
@@ -1955,14 +2010,22 @@
         if (fp) fp.style.display = fp.style.display === 'none' ? 'block' : 'none';
         return;
       }
-      if (btn.dataset.selectFace !== undefined) {
+      if (btn.dataset.packTab !== undefined) {
+        const panel = btn.closest('.yhn-face-panel');
+        const idx = btn.dataset.packTab;
+        panel.querySelectorAll('.yhn-pack-tab').forEach((t) => t.classList.toggle('active', t.dataset.packTab === idx));
+        panel.querySelectorAll('.yhn-pack-grid').forEach((g) => g.classList.toggle('active', g.dataset.packBody === idx));
+        return;
+      }
+      if (btn.dataset.insertUbb) {
         const ed = btn.closest('.yhn-editor');
-        const val = btn.dataset.selectFace;
-        ed.dataset.selectedFace = val;
-        const lbl = ed.querySelector('.yhn-face-label');
-        if (lbl) lbl.textContent = val ? val.replace(/\.gif$/i, '') : '表情';
-        const fp = ed.querySelector('.yhn-face-panel');
-        if (fp) fp.style.display = 'none';
+        const ta = ed.querySelector('.yhn-textarea');
+        const code = btn.dataset.insertUbb;
+        const start = ta.selectionStart || 0;
+        const end = ta.selectionEnd || 0;
+        ta.value = ta.value.slice(0, start) + code + ta.value.slice(end);
+        ta.focus();
+        ta.setSelectionRange(start + code.length, start + code.length);
         return;
       }
       if (btn.dataset.ubbCmd) {
@@ -2485,17 +2548,22 @@
     .yhn-ubb-link { font-size: 12px; color: var(--yhn-primary); text-decoration: none; }
     .yhn-ubb-link:hover { text-decoration: underline; }
     .yhn-face-panel {
-      position: absolute; left: 8px; top: 38px; width: min(380px, 86vw); max-height: 250px; overflow-y: auto;
+      position: absolute; left: 8px; top: 38px; width: min(420px, 88vw); max-height: 280px; overflow-y: auto;
       background: var(--yhn-card); border: 1px solid var(--yhn-border); border-radius: 8px;
       padding: 10px; box-shadow: var(--yhn-shadow); z-index: 60;
     }
-    .yhn-face-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 6px; }
-    .yhn-face-item {
-      display: flex; align-items: center; gap: 4px; padding: 4px 5px; border-radius: 5px;
-      cursor: pointer; font-size: 11.5px; color: var(--yhn-text); white-space: nowrap; overflow: hidden;
+    .yhn-pack-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--yhn-border); padding-bottom: 6px; margin-bottom: 8px; }
+    .yhn-pack-tab { padding: 3px 10px; border-radius: 5px; font-size: 12px; cursor: pointer; color: var(--yhn-text-sub); background: var(--yhn-card-alt); }
+    .yhn-pack-tab.active { background: var(--yhn-primary); color: #fff; font-weight: 600; }
+    .yhn-pack-grid { display: none; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .yhn-pack-grid.active { display: grid; }
+    .yhn-pack-item {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+      padding: 6px 4px; border-radius: 6px; cursor: pointer; font-size: 11px; color: var(--yhn-text-sub);
+      border: 1px solid transparent; text-align: center;
     }
-    .yhn-face-item:hover { background: var(--yhn-card-alt); color: var(--yhn-primary); }
-    .yhn-face-item img { width: 18px; height: 18px; object-fit: contain; flex-shrink: 0; }
+    .yhn-pack-item:hover { background: var(--yhn-card-alt); border-color: var(--yhn-border); color: var(--yhn-primary); }
+    .yhn-pack-item img { width: 34px; height: 34px; object-fit: contain; }
     .yhn-native-mounted { position: static !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; background: transparent !important; overflow: visible !important; }
     .yhn-native-mounted .ubb-box, .yhn-native-mounted .ubb-wys { pointer-events: auto !important; user-select: text !important; }
     .yhn-native-mounted .ubb-pop { z-index: 100150 !important; }
@@ -2735,7 +2803,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.4.1 已成功加载');
+    console.log('[YaohuoKit] v1.4.2 已成功加载');
   }
 
   if (document.readyState === 'loading') {
