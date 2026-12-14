@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.6.0
+// @version      1.6.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：PC/移动端全适配、弹框看帖、楼中楼嵌套回复、100%原版回复框美化接入、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格自动折叠与灯箱切图、代码一键复制、上下文对话、列表预览、划词Base64解码、用户标签（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -1520,7 +1520,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.6.0 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.6.1 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -2617,6 +2617,7 @@
       line-height: 1.65;
       color: var(--yhn-text);
     }
+    #yh-next-app, #yh-next-app * { box-sizing: border-box; }
     #yh-next-app a { font-size: inherit; }
     #yh-next-app.yhn-dark {
       --yhn-bg: #0f141a;
@@ -3071,9 +3072,9 @@
 
     .yhn-msgs {
       position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 100100;
-      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none; max-width: 90vw;
     }
-    .yhn-msg { padding: 9px 18px; border-radius: 8px; color: #fff; font-size: 13px; box-shadow: var(--yhn-shadow); background: #3370ff; }
+    .yhn-msg { padding: 9px 18px; border-radius: 8px; color: #fff; font-size: 13px; box-shadow: var(--yhn-shadow); background: #3370ff; text-align: center; word-break: break-word; }
     .yhn-msg.success { background: #16a34a; }
     .yhn-msg.warning { background: #d97706; }
     .yhn-msg.error { background: #dc2626; }
@@ -3110,7 +3111,10 @@
       .yhn-post-detail {
         padding: 0 0 72px 0;
         flex-direction: column;
-        align-items: stretch;
+        justify-content: flex-start !important;
+        align-items: stretch !important;
+        overflow-x: hidden;
+        overflow-y: auto;
         background: var(--yhn-bg);
         -webkit-overflow-scrolling: touch;
       }
@@ -3122,6 +3126,7 @@
         position: sticky;
         top: 0;
         z-index: 100025;
+        width: 100%;
         height: 46px;
         padding: 0 12px;
         background: var(--yhn-card);
@@ -3140,7 +3145,7 @@
         white-space: nowrap;
         text-align: center;
       }
-      .yhn-mb-actions { display: flex; align-items: center; gap: 4px; }
+      .yhn-mb-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
       .yhn-mb-btn {
         padding: 4px 8px;
         border-radius: 6px;
@@ -3151,20 +3156,21 @@
         user-select: none;
         white-space: nowrap;
       }
-      .yhn-main { width: 100%; display: block; }
-      .yhn-main-wrap { width: 100% !important; gap: 8px; }
-      .yhn-box { border-radius: 0; border-left: none; border-right: none; box-shadow: none; }
+      .yhn-main { width: 100%; display: block; flex-shrink: 0; }
+      .yhn-main-wrap { width: 100% !important; max-width: 100% !important; gap: 8px; }
+      .yhn-box { width: 100%; border-radius: 0; border-left: none; border-right: none; box-shadow: none; }
       .yhn-post-header { padding: 12px 14px 10px; }
       .yhn-post-title { font-size: 17px; margin: 6px 0; }
       .yhn-post-body { padding: 14px; font-size: 14.5px; }
       .yhn-toolbar { padding: 8px 10px; gap: 4px; font-size: 12.5px; }
-      .yhn-tool { padding: 4px 6px; }
+      .yhn-tool { padding: 3px 6px; font-size: 12px; }
       .yhn-cell { padding: 10px 12px; flex-wrap: wrap; gap: 8px; }
       .yhn-display-type { font-size: 12px; }
       .yhn-dt-btn { padding: 3px 8px; }
       .yhn-comment.yhn-level-0 { padding: 11px 12px; }
       .yhn-author { flex-wrap: wrap; row-gap: 4px; }
-      .yhn-author-tools { opacity: 1 !important; gap: 4px; }
+      .yhn-author-right { margin-left: auto; }
+      .yhn-author-tools { opacity: 1 !important; gap: 2px; }
       .yhn-expand-line { width: 12px; }
       .yhn-expand-line::after { left: 4px; }
       .yhn-children { padding-left: 2px; }
@@ -3172,14 +3178,17 @@
       .yhn-tg-album { max-width: 100%; }
       .yhn-side-actions { display: none; }
       .yhn-relation-panel { position: fixed; inset: 8% 3%; width: auto; max-height: 84vh; z-index: 100030; }
-      .yhn-setting-body { flex-direction: column; min-height: 60vh; }
+      .yhn-modal-mask { padding: 10px; }
+      .yhn-setting-box, .yhn-inbox-box { width: 100%; max-width: 100%; max-height: 88dvh; }
+      .yhn-setting-body { flex-direction: column; min-height: 0; flex: 1; overflow: hidden; }
       .yhn-setting-tabs {
-        width: 100%; flex-direction: row; overflow-x: auto;
+        width: 100%; flex-direction: row; overflow-x: auto; flex-shrink: 0;
         border-right: none; border-bottom: 1px solid var(--yhn-border); padding: 8px;
       }
       .yhn-tab { white-space: nowrap; padding: 6px 12px; font-size: 13px; }
-      .yhn-setting-content { padding: 10px 14px; }
+      .yhn-setting-content { padding: 10px 14px; flex: 1; overflow-y: auto; }
       .yhn-row { flex-wrap: wrap; gap: 8px; padding: 10px 0; font-size: 13.5px; }
+      .yhn-save-card { width: 100%; max-width: 400px; }
       .yhn-save-grid { grid-template-columns: 1fr; }
       .yhn-fab-group { right: 10px; bottom: 14px; gap: 6px; }
       .yhn-fab { padding: 6px 10px; font-size: 12px; }
@@ -3255,7 +3264,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.6.0 已成功加载');
+    console.log('[YaohuoKit] v1.6.1 已成功加载');
   }
 
   if (document.readyState === 'loading') {
