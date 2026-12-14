@@ -1,6 +1,6 @@
 # Yaohuo Kit (妖火增强脚本)
 
-一款面向 [妖火网 (yaohuo.me)](https://yaohuo.me/) 的轻量级油猴增强脚本。灵感来自 V2Next，采用**纯原生零外部 CDN 依赖**实现，不卡资源、不受 CSP 限制。
+一款面向 [妖火网 (yaohuo.me)](https://yaohuo.me/) 的轻量级油猴增强脚本。
 
 ## 一键安装
 
