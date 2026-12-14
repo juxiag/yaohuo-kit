@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.10.6
+// @version      1.10.7
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.10.6';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.10.7';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
 
   const STORAGE_KEYS = {
@@ -3539,12 +3539,12 @@
     .yhn-username.is-op { color: var(--yhn-nick-op); }
     .yhn-username:hover { text-decoration: underline; }
     .yhn-uid, .yhn-date { font-size: 11.5px; color: var(--yhn-text-muted); }
-    .yhn-badge { font-size: 11px; padding: 1px 6px; border-radius: 4px; font-weight: 600; line-height: 1.3; }
+    .yhn-badge { font-size: 11px; padding: 1px 6px; border-radius: 4px; font-weight: 600; line-height: 1.3; white-space: nowrap; flex-shrink: 0; }
     .yhn-badge.op { color: var(--yhn-primary); background: rgba(37, 99, 235, 0.12); }
     .yhn-badge.dup { color: #ef4444; background: rgba(239, 68, 68, 0.12); }
     .yhn-badge.level { background: var(--yhn-floor-bg); color: var(--yhn-text-sub); }
     .yhn-badge.online { background: rgba(22, 163, 74, 0.15); color: #16a34a; }
-    .yhn-floor { font-size: 11.5px; padding: 1px 7px; border-radius: 10px; background: var(--yhn-floor-bg); color: var(--yhn-text-sub); font-variant-numeric: tabular-nums; }
+    .yhn-floor { font-size: 11.5px; padding: 1px 7px; border-radius: 10px; background: var(--yhn-floor-bg); color: var(--yhn-text-sub); font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
     .yhn-clickable { cursor: pointer; }
     .yhn-expand-tag {
       cursor: pointer; color: var(--yhn-primary); font-weight: 600; font-size: 12px;
@@ -4086,29 +4086,45 @@
     /* 移动端专属常显一键回复 + 更多(···)按钮，桌面端隐藏 */
     .yhn-mb-reply-btn, .yhn-mb-more-btn { display: none; }
 
-    /* 触屏设备：常显“回复”一键直达 + “···”展开次级操作（隐藏/上下文/+标签），保持单行清爽 */
+    /* 触屏设备：常显“回复”一键直达 + “···”以悬浮气泡展开次级操作，绝不撑开或折行导致楼中楼连线分离 */
     @media (hover: none), (max-width: 768px) {
-      .yhn-author-tools { display: none; opacity: 1; }
+      .yhn-author-right { position: relative; gap: 4px; }
+      .yhn-author-tools {
+        display: none;
+        opacity: 1;
+        position: absolute;
+        top: calc(100% + 4px);
+        right: 0;
+        z-index: 40;
+        background: var(--yhn-card);
+        border: 1px solid var(--yhn-border);
+        border-radius: 8px;
+        box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
+        padding: 4px 6px;
+        gap: 4px;
+        white-space: nowrap;
+      }
       .yhn-tool-reply-pc { display: none; }
       .yhn-add-tag { display: none; opacity: 1; }
       .yhn-mb-reply-btn {
         display: inline-flex;
         align-items: center;
-        padding: 1px 7px;
+        padding: 1px 6px;
         border-radius: 999px;
-        font-size: 11.5px;
+        font-size: 11px;
         font-weight: 500;
         color: var(--yhn-primary);
         background: rgba(37, 99, 235, 0.08);
         cursor: pointer;
         user-select: none;
         white-space: nowrap;
+        flex-shrink: 0;
       }
       .yhn-mb-more-btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        padding: 0 5px;
+        padding: 0 4px;
         border-radius: 6px;
         font-size: 13px;
         font-weight: 700;
@@ -4116,9 +4132,9 @@
         cursor: pointer;
         user-select: none;
         line-height: 1.4;
+        flex-shrink: 0;
       }
       .yhn-comment.is-tools-open > .yhn-author .yhn-author-tools { display: flex; }
-      .yhn-comment.is-tools-open > .yhn-author .yhn-add-tag { display: inline-block; }
     }
 
     /* 移动端等比缩放适配：保持与桌面端完全一致的卡片弹框视觉与交互逻辑，仅做防溢出与小屏缩放 */
@@ -4148,13 +4164,15 @@
       .yhn-toolbar { padding: 8px 12px; gap: 6px; }
       .yhn-cell { padding: 10px 14px; flex-wrap: wrap; gap: 8px; }
       .yhn-comment.yhn-level-0 { padding: 12px 14px; }
-      .yhn-author { flex-wrap: nowrap; gap: 6px; }
-      .yhn-author-left { flex: 1; min-width: 0; flex-wrap: nowrap; overflow: hidden; }
-      .yhn-username { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 44vw; }
+      .yhn-author { flex-wrap: nowrap; gap: 4px; }
+      .yhn-author-left { flex: 1; min-width: 0; flex-wrap: nowrap; overflow: hidden; gap: 4px; }
+      .yhn-username { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 2.5em; flex-shrink: 1; }
       .yhn-uid { display: none; }
-      .yhn-date { white-space: nowrap; flex-shrink: 0; }
-      .yhn-comment.is-tools-open > .yhn-author { flex-wrap: wrap; row-gap: 4px; }
-      .yhn-comment.is-tools-open > .yhn-author .yhn-author-right { margin-left: auto; }
+      .yhn-date { white-space: nowrap; flex-shrink: 2; overflow: hidden; text-overflow: ellipsis; font-size: 11px !important; }
+      /* 深层嵌套楼层隐藏时间，确保昵称、楼主徽章与右侧操作按钮绝不挤压变形 */
+      .yhn-comment[data-depth="2"] > .yhn-author .yhn-date,
+      .yhn-comment[data-depth="3"] > .yhn-author .yhn-date,
+      .yhn-comment[data-depth="4"] > .yhn-author .yhn-date { display: none; }
       .yhn-expand-line { width: 14px; }
       .yhn-expand-line::after { left: 5px; }
       .yhn-tg-album { max-width: 100%; }
