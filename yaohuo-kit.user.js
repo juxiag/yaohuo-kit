@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.11.0
+// @version      1.11.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.0';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.1';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
 
   const STORAGE_KEYS = {
@@ -622,6 +622,18 @@
 
     parseRepliesFromDoc(doc, opUid) {
       const items = [];
+      const calcSigFromNode = (el) => {
+        if (!el) return '';
+        const text = (el.textContent || '')
+          .toLowerCase()
+          .replace(/\s+/g, '')
+          .replace(/[！!。.~～,，…、？?·\-_=+]+$/g, '');
+        const imgs = Array.from(el.querySelectorAll('img'))
+          .map((im) => (im.getAttribute('src') || '').trim())
+          .filter(Boolean);
+        if (!text && !imgs.length) return '';
+        return `${text}||${imgs.join(',')}`;
+      };
       doc.querySelectorAll('div.forum-post').forEach((node) => {
         const floorAttr = node.getAttribute('data-floor');
         const floorNumEl = node.querySelector('.floor-number');
@@ -654,19 +666,6 @@
         let dupSig = '';
         let replyFloor = -1;
         let replyUsers = [];
-
-        const calcSigFromNode = (el) => {
-          if (!el) return '';
-          const text = (el.textContent || '')
-            .toLowerCase()
-            .replace(/\s+/g, '')
-            .replace(/[！!。.~～,，…、？?·\-_=+]+$/g, '');
-          const imgs = Array.from(el.querySelectorAll('img'))
-            .map((im) => (im.getAttribute('src') || '').trim())
-            .filter(Boolean);
-          if (!text && !imgs.length) return '';
-          return `${text}||${imgs.join(',')}`;
-        };
 
         if (contentEl) {
           const cClone = contentEl.cloneNode(true);
@@ -727,15 +726,17 @@
         });
       });
 
-      // 兼容妖火旧版/经典/极简皮肤（.reline / .list-reply 等非 .forum-post 结构）
+      // 兼容妖火旧版/经典回帖模式（div.reline.list-reply 结构：.floornumber / .renick / .reother / .retext / .retime）
       if (items.length === 0) {
-        const legacyNodes = doc.querySelectorAll('div.reline, div.list-reply, div.listdata.reline');
+        const legacyNodes = doc.querySelectorAll('div.reline, div.list-reply');
         let fallbackIdx = 0;
         legacyNodes.forEach((node) => {
           fallbackIdx++;
           const rawText = node.textContent || '';
-          const replyLink = node.querySelector('a[href*="book_re.aspx"][href*="reply="]');
+          const floorNumEl = node.querySelector('.floornumber');
+          const replyLink = node.querySelector('a.replyicon, a[href*="book_re.aspx"][href*="reply="]');
           const floorMatch =
+            (floorNumEl && floorNumEl.textContent.trim() ? [null, floorNumEl.textContent.trim()] : null) ||
             (node.getAttribute('data-floor') ? [null, node.getAttribute('data-floor')] : null) ||
             (replyLink ? (replyLink.getAttribute('href') || '').match(/[?&]reply=(\d+)/i) : null) ||
             rawText.match(/\[(\d+)\s*楼\]/) ||
@@ -743,49 +744,82 @@
           const floor = floorMatch ? Number(floorMatch[1]) : fallbackIdx;
           if (!floor) return;
 
-          const nickLink = node.querySelector('a[href*="userinfo.aspx?touserid="], a[href*="mainuserid="]');
-          const username = nickLink ? nickLink.textContent.trim() : '妖友';
+          const nickLink = node.querySelector('.renick a, a[href*="userinfo.aspx?touserid="], a[href*="mainuserid="]');
+          const nickSpan = node.querySelector('.renick');
+          const username = nickLink
+            ? nickLink.textContent.trim()
+            : (nickSpan ? nickSpan.textContent.trim() : '妖友');
           let uid = '';
           if (nickLink) {
             const um = (nickLink.getAttribute('href') || '').match(/(?:touserid|mainuserid)=(\d+)/i);
             if (um) uid = um[1];
           }
+          const timeEl = node.querySelector('.retime');
           const dateMatch = rawText.match(/(\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2})/);
-          const date = dateMatch ? dateMatch[1] : '';
+          const date = timeEl ? timeEl.textContent.trim() : (dateMatch ? dateMatch[1] : '');
 
           let replyFloor = -1;
-          const toFloorLink = node.querySelector('a[href*="tofloor="]');
-          if (toFloorLink) {
-            const tfm = (toFloorLink.getAttribute('href') || '').match(/tofloor=(\d+)/i);
-            if (tfm) replyFloor = Number(tfm[1]);
+          const replyUsers = [];
+          const reotherEl = node.querySelector('.reother');
+          if (reotherEl) {
+            const qn = (reotherEl.getAttribute('data-qn') || '').trim();
+            if (qn) replyUsers.push(qn);
+            const toFloorLink = reotherEl.querySelector('a[href*="tofloor="]');
+            if (toFloorLink) {
+              const tfm = (toFloorLink.getAttribute('href') || '').match(/tofloor=(\d+)/i);
+              if (tfm) replyFloor = Number(tfm[1]);
+            } else {
+              const rfm = reotherEl.textContent.match(/(\d+)\s*楼/);
+              if (rfm) replyFloor = Number(rfm[1]);
+            }
           } else {
-            const rfm = rawText.match(/回复\s*(\d+)\s*楼/);
-            if (rfm) replyFloor = Number(rfm[1]);
+            const toFloorLink = node.querySelector('a[href*="tofloor="]');
+            if (toFloorLink) {
+              const tfm = (toFloorLink.getAttribute('href') || '').match(/tofloor=(\d+)/i);
+              if (tfm) replyFloor = Number(tfm[1]);
+            }
           }
 
-          const cClone = node.cloneNode(true);
-          cClone.querySelectorAll('a[href*="book_re.aspx"], a[href*="SendMoney"], a[href*="userinfo.aspx"], a[href*="mainuserid="], .reheader, .re_top, .reply-quote-chat').forEach((el) => el.remove());
-          checkPhotoLink2Img(cClone);
-          cClone.querySelectorAll('img').forEach((im) => {
-            if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
-            if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
-          });
-          // 清理旧版行首常见的 [1楼] / (时间) 杂项文本
-          let contentHtml = cClone.innerHTML
-            .replace(/^\s*(?:\[\d+楼\]|\d+楼|\[\s*回\s*\]|\[\s*礼\s*\]|\[\s*删\s*\]|\[[^\]]{1,4}\]|\s)+/g, '')
-            .replace(/\(\s*\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?\s*\)/g, '')
-            .replace(/\(\s*\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}\s*\)/g, '')
-            .trim();
-          if (!contentHtml) contentHtml = node.innerHTML;
-
-          const sigText = (cClone.textContent || '')
-            .toLowerCase()
-            .replace(/\s+/g, '')
-            .replace(/[！!。.~～,，…、？?·\-_=+]+$/g, '');
-          const sigImgs = Array.from(cClone.querySelectorAll('img'))
-            .map((im) => (im.getAttribute('src') || '').trim())
-            .filter(Boolean);
-          const dupSig = (!sigText && !sigImgs.length) ? '' : `${sigText}||${sigImgs.join(',')}`;
+          let hideCallHtml = '';
+          let fullReplyHtml = '';
+          let dupSig = '';
+          const retextEl = node.querySelector('.retext');
+          if (retextEl) {
+            const rClone = retextEl.cloneNode(true);
+            checkPhotoLink2Img(rClone);
+            rClone.querySelectorAll('img').forEach((im) => {
+              if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
+              if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
+            });
+            hideCallHtml = rClone.innerHTML.trim();
+            dupSig = calcSigFromNode(rClone);
+            if (reotherEl) {
+              const qn = (reotherEl.getAttribute('data-qn') || '').trim();
+              const qt = (reotherEl.getAttribute('data-qt') || '').trim();
+              const quoteBlock = (qn || qt)
+                ? `<div class="reply-quote"><span class="reply-quote-nick">${escHtml(qn || (replyFloor > 0 ? replyFloor + '楼' : ''))}</span><span class="reply-quote-colon">:</span><span class="reply-quote-text">${escHtml(qt)}</span></div>`
+                : '';
+              const callPrefix = replyFloor > 0 ? `<span class="replay-other">回复${replyFloor}楼</span><span class="recolon">:</span>` : '';
+              fullReplyHtml = `${quoteBlock}${callPrefix}${hideCallHtml}`;
+            } else {
+              fullReplyHtml = hideCallHtml;
+            }
+          } else {
+            const cClone = node.cloneNode(true);
+            cClone.querySelectorAll('.floornumber, .replyicon, .renick, .reother, .recolon, .view-reply-time, .redate, .retime, a[href*="book_re.aspx"], a[href*="SendMoney"], a[href*="userinfo.aspx"]').forEach((el) => el.remove());
+            checkPhotoLink2Img(cClone);
+            cClone.querySelectorAll('img').forEach((im) => {
+              if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
+              if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
+            });
+            hideCallHtml = cClone.innerHTML
+              .replace(/^\s*(?:\[\s*\d*\s*楼?\s*\]|\[\s*\]|\(\s*:?\s*|:\s*)+/g, '')
+              .replace(/\(\s*\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?\s*\)\s*$/g, '')
+              .replace(/\(\s*\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}\s*\)\s*$/g, '')
+              .trim() || node.innerHTML;
+            fullReplyHtml = hideCallHtml;
+            dupSig = calcSigFromNode(cClone);
+          }
 
           items.push({
             id: node.getAttribute('data-reply-id') || `legacy_${floor}`,
@@ -798,9 +832,9 @@
             level: 0,
             replyCount: 0,
             replyFloor,
-            replyUsers: [],
-            reply_content: contentHtml,
-            hideCallUserReplyContent: contentHtml,
+            replyUsers,
+            reply_content: fullReplyHtml || hideCallHtml,
+            hideCallUserReplyContent: hideCallHtml || fullReplyHtml,
             _dupSig: dupSig,
             children: []
           });
