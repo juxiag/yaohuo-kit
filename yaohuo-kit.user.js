@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.9.1
+// @version      1.9.2
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit彩虹树/精致卡片/极简阅读）、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格折叠、代码一键复制、上下文对话（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = '1.9.1';
+  const SCRIPT_VERSION = '1.9.2';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
 
   const STORAGE_KEYS = {
@@ -1363,15 +1363,24 @@
     mount.appendChild(sticky);
     syncNativeReplyTargetInputs(sticky);
 
-    // 监听独立页原版表单提交（兼容 AJAX 局部回帖时自动刷新楼中楼列表）
+    // 监听独立页原版表单提交（兼容同步提交、点击提交与 AJAX 局部回帖）
     const form = sticky.querySelector('form[name="f"]');
     if (form && !form.__yhnSubmitBound) {
       form.__yhnSubmitBound = true;
-      form.addEventListener('submit', () => {
-        setTimeout(() => {
-          if (state.showDetail && state.isStandalone) refreshLatestReplies(true);
-        }, 900);
+      const triggerPoll = () => schedulePostReplyRefresh();
+      form.addEventListener('submit', triggerPoll, true);
+      const submitBtn = form.querySelector('.reply-submit-btn, input[type="submit"], button[type="submit"]');
+      if (submitBtn) submitBtn.addEventListener('click', triggerPoll, true);
+    }
+    const origView = document.querySelector('.viewContent');
+    if (origView && !origView.__yhnReplyObs) {
+      origView.__yhnReplyObs = true;
+      const mo = new MutationObserver((muts) => {
+        if (!state.showDetail || !state.isStandalone) return;
+        const hasNewPost = muts.some((m) => Array.from(m.addedNodes).some((n) => n.nodeType === 1 && (n.classList.contains('forum-post') || n.querySelector?.('.forum-post'))));
+        if (hasNewPost) refreshLatestReplies(true);
       });
+      mo.observe(origView, { childList: true, subtree: true });
     }
   }
 
@@ -1437,29 +1446,57 @@
     return `${location.origin}/bbs/book_re.aspx?siteid=${siteid}&classid=${classid}&id=${p.id}&ot=0`;
   }
 
-  async function refreshLatestReplies(highlightNewest = false) {
+  let replyRefreshTimers = [];
+  function schedulePostReplyRefresh() {
+    replyRefreshTimers.forEach((t) => clearTimeout(t));
+    replyRefreshTimers = [];
+    const baseMaxFloor = state.post.replyList.length ? Math.max(...state.post.replyList.map((r) => r.floor)) : 0;
+    let found = false;
+    [700, 1800, 3200].forEach((delay) => {
+      const tid = setTimeout(async () => {
+        if (found || !state.showDetail) return;
+        const ok = await refreshLatestReplies(true, baseMaxFloor);
+        if (ok) {
+          found = true;
+          replyRefreshTimers.forEach((t) => clearTimeout(t));
+          replyRefreshTimers = [];
+        }
+      }, delay);
+      replyRefreshTimers.push(tid);
+    });
+  }
+
+  async function refreshLatestReplies(highlightNewest = false, expectedBaseFloor = null) {
     const p = state.post;
-    if (!p || !p.id) return;
-    const prevMaxFloor = p.replyList.length ? Math.max(...p.replyList.map((r) => r.floor)) : 0;
+    if (!p || !p.id) return false;
+    const prevMaxFloor = expectedBaseFloor !== null
+      ? expectedBaseFloor
+      : (p.replyList.length ? Math.max(...p.replyList.map((r) => r.floor)) : 0);
     try {
-      const url = (p.href || `${location.origin}/bbs-${p.id}.html`);
-      const sep = url.includes('?') ? '&' : '?';
-      const res = await fetch(`${url}${sep}_yhn_ts=${Date.now()}`, { credentials: 'same-origin', cache: 'no-store' });
-      if (!res.ok) return;
+      // 直接请求动态 book_re.aspx 第 1 页（绕过 .html 静态缓存，确保立刻拿到自己刚发的回复）
+      const url = p.classid
+        ? `${location.origin}/bbs/book_re.aspx?action=class&siteid=${p.siteid || '1000'}&classid=${p.classid}&id=${p.id}&ot=0&page=1&_yhn_ts=${Date.now()}`
+        : `${p.href || `${location.origin}/bbs-${p.id}.html`}${(p.href || '').includes('?') ? '&' : '?'}_yhn_ts=${Date.now()}`;
+      const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok) return false;
       const doc = parseHtmlToDoc(await res.text());
-      const freshPage1 = YaohuoParser.parsePostDocument(doc, p);
-      // 合并最新第 1 页回复与已加载的旧页回复，并重新构建楼中楼树
+      const freshPage1 = YaohuoParser.parseRepliesFromDoc(doc, p.member.uid);
+      if (!freshPage1.length) return false;
       const merged = freshPage1.concat(p.replyList);
       YaohuoParser.buildReplyTrees(p, merged);
-      renderPostDetail();
-      if (highlightNewest) {
-        const newMaxFloor = p.replyList.length ? Math.max(...p.replyList.map((r) => r.floor)) : 0;
-        if (newMaxFloor > prevMaxFloor) {
+      p.totalReplies = Math.max(p.totalReplies, p.replyList.length);
+      const newMaxFloor = p.replyList.length ? Math.max(...p.replyList.map((r) => r.floor)) : 0;
+      if (newMaxFloor > prevMaxFloor) {
+        state.replyTarget = null;
+        renderPostDetail();
+        if (highlightNewest) {
           showToast(`回复成功！已刷新 #${newMaxFloor} 楼`, 'success');
-          setTimeout(() => jumpToFloor(newMaxFloor), 120);
+          setTimeout(() => jumpToFloor(newMaxFloor), 140);
         }
+        return true;
       }
     } catch (e) {}
+    return false;
   }
 
   function styleReplyIframeDoc(iframe) {
@@ -1476,7 +1513,6 @@
         state.iframeSubmitted = false;
         state.replyTarget = null;
         if (isSuccessPage) {
-          // 自动重载回干净的原版回复框，方便继续回复
           const cleanUrl = getReplyIframeUrl();
           state.replyIframeUrl = cleanUrl;
           iframe.src = cleanUrl;
@@ -1491,18 +1527,12 @@
         form.__yhnBound = true;
         const markSubmitted = () => {
           state.iframeSubmitted = true;
-          // 兼容妖火 AJAX 回帖不刷新 iframe 的情况，延迟兜底刷新一次
-          setTimeout(() => {
-            if (state.iframeSubmitted && state.showDetail) {
-              state.iframeSubmitted = false;
-              refreshLatestReplies(true);
-            }
-          }, 1400);
+          schedulePostReplyRefresh();
         };
         form.addEventListener('submit', markSubmitted, true);
         const submitBtn = form.querySelector('.reply-submit-btn, input[type="submit"], button[type="submit"]');
         if (submitBtn) {
-          submitBtn.addEventListener('click', () => { state.iframeSubmitted = true; }, true);
+          submitBtn.addEventListener('click', markSubmitted, true);
         }
       }
 
@@ -3085,14 +3115,24 @@
       background: var(--yhn-card-alt);
     }
     .yhn-tg-grid.cols-2 .yhn-tg-tile { aspect-ratio: 4 / 3; }
-    /* 竖长截图（如手机长图）在宽度足够时自动一行并排展示，保留更高可见比例且不裁死 */
-    .yhn-tg-album.is-portrait .yhn-tg-grid.cols-2 .yhn-tg-tile {
-      aspect-ratio: 3 / 4;
-      max-height: 440px;
+    /* 竖长截图（如手机长图）在宽度足够时自动一行并排且完整显示全图，无需点击展开 */
+    .yhn-tg-album.is-portrait .yhn-tg-grid {
+      align-items: start;
+      background: transparent;
+      gap: 8px;
+      padding: 6px;
     }
-    .yhn-tg-album.is-portrait .yhn-tg-grid.cols-3 .yhn-tg-tile {
-      aspect-ratio: 2 / 3;
-      max-height: 360px;
+    .yhn-tg-album.is-portrait .yhn-tg-tile {
+      aspect-ratio: auto !important;
+      max-height: none !important;
+      height: auto !important;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .yhn-tg-album.is-portrait .yhn-tg-tile img.yhn-tg-img {
+      width: 100% !important;
+      height: auto !important;
+      object-fit: contain !important;
     }
     .yhn-tg-tile img.yhn-tg-img {
       display: block !important;
