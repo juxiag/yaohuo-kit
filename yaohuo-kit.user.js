@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.8.3
+// @version      1.8.4
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit彩虹树/精致卡片/极简阅读）、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格折叠、代码一键复制、上下文对话（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -843,12 +843,6 @@
             <div class="yhn-expand-line" data-toggle-collapse="${c.floor}" title="点击折叠/展开此楼"></div>
             <div class="yhn-comment-main">
               <div class="yhn-html-wrap"><div class="yhn-html-body">${html}</div></div>
-              <div class="yhn-rd-actions">
-                ${state.user.isLogin ? `<span class="yhn-rd-act" data-reply-floor="${c.floor}">💬 回复</span>` : ''}
-                ${c.replyFloor > 0 ? `<span class="yhn-rd-act" data-context-floor="${c.floor}">🔗 上下文</span>` : ''}
-                <span class="yhn-rd-act" data-hide-floor="${c.floor}">隐藏</span>
-                ${state.config.openTag ? `<span class="yhn-rd-act" data-add-tag-key="${escHtml(tagKey)}" data-add-tag-name="${escHtml(c.username)}">+标签</span>` : ''}
-              </div>
               ${childrenHtml}
             </div>
           </div>
@@ -1660,7 +1654,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.8.3 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.8.4 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>弹框快速看帖，支持悬浮预加载、渐进秒开与 ESC / 返回键关闭</li>
@@ -3208,7 +3202,7 @@
     .yhn-about li { margin: 6px 0; }
 
     /* Reddit 专属元素默认隐藏（仅在 Reddit 风格显示，零额外网络请求） */
-    .yhn-rd-dot, .yhn-rd-actions, .yhn-rd-plus { display: none; }
+    .yhn-rd-dot, .yhn-rd-plus { display: none; }
 
     /* ==================== 风格 2：新版 Reddit (Shreddit) 圆弧支线对话树风格 ==================== */
     #yh-next-app.yhn-style-reddit {
@@ -3255,7 +3249,6 @@
       user-select: none;
     }
     #yh-next-app.yhn-style-reddit .yhn-author { margin-bottom: 2px; }
-    #yh-next-app.yhn-style-reddit .yhn-author-tools { display: none !important; }
     #yh-next-app.yhn-style-reddit .yhn-username { font-size: 13px; font-weight: 700; color: var(--yhn-nick); }
     #yh-next-app.yhn-style-reddit .yhn-username.is-op { color: var(--yhn-nick-op); }
     #yh-next-app.yhn-style-reddit .yhn-date { color: var(--yhn-date-rd); font-size: 12px; }
@@ -3322,29 +3315,6 @@
       background: var(--yhn-card);
       pointer-events: none;
       z-index: 1;
-    }
-    /* 正文下方 Reddit 风格轻量操作栏 */
-    #yh-next-app.yhn-style-reddit .yhn-rd-actions {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 4px;
-      margin-top: 4px;
-      margin-bottom: 2px;
-    }
-    #yh-next-app.yhn-style-reddit .yhn-rd-act {
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--yhn-text-sub);
-      padding: 3px 8px;
-      border-radius: 14px;
-      cursor: pointer;
-      user-select: none;
-      transition: background 0.15s, color 0.15s;
-    }
-    #yh-next-app.yhn-style-reddit .yhn-rd-act:hover {
-      background: var(--yhn-card-alt);
-      color: var(--yhn-text);
     }
     #yh-next-app.yhn-style-reddit .yhn-rd-plus { display: inline; font-weight: 700; }
     #yh-next-app.yhn-style-reddit .yhn-expand-tag {
@@ -3580,7 +3550,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.8.3 已成功加载');
+    console.log('[YaohuoKit] v1.8.4 已成功加载');
   }
 
   if (document.readyState === 'loading') {
