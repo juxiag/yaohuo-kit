@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.10.5
+// @version      1.10.6
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.10.5';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.10.6';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
 
   const STORAGE_KEYS = {
@@ -371,7 +371,7 @@
       if (hiddenCount > 0) {
         const footer = document.createElement('div');
         footer.className = 'yhn-tg-footer';
-        footer.innerHTML = `<span class="yhn-tg-count">🖼️ 共 ${total} 张图片<span class="yhn-tg-pc-tip">（已折叠 ${hiddenCount} 张）</span><span class="yhn-tg-mb-tip"> · 左右滑动浏览</span></span><span class="yhn-tg-toggle" data-tg-toggle="1">展开全部 ▾</span>`;
+        footer.innerHTML = `<span class="yhn-tg-count">🖼️ 共 ${total} 张图片（已折叠 ${hiddenCount} 张）</span><span class="yhn-tg-toggle" data-tg-toggle="1">展开全部 ▾</span>`;
         album.appendChild(footer);
       }
       return album;
@@ -1022,8 +1022,10 @@
             <div class="yhn-author-tools">
               <span class="yhn-tool" data-hide-floor="${c.floor}">隐藏</span>
               ${c.replyFloor > 0 ? `<span class="yhn-tool" data-context-floor="${c.floor}">上下文</span>` : ''}
-              ${state.user.isLogin ? `<span class="yhn-tool" data-reply-floor="${c.floor}">回复</span>` : ''}
+              ${state.user.isLogin ? `<span class="yhn-tool yhn-tool-reply-pc" data-reply-floor="${c.floor}">回复</span>` : ''}
             </div>
+            ${state.user.isLogin ? `<span class="yhn-mb-reply-btn" data-reply-floor="${c.floor}" title="回复此楼">回复</span>` : ''}
+            <span class="yhn-mb-more-btn" data-toggle-tools="1" title="更多操作">···</span>
             <span class="yhn-floor">#${c.floor}</span>
           </div>
         </div>
@@ -2759,16 +2761,12 @@
     const countEl = album.querySelector('.yhn-tg-count');
     const toggleEl = album.querySelector('.yhn-tg-toggle');
     if (countEl) {
-      if (collapsed) {
-        countEl.innerHTML = hidden > 0
-          ? `🖼️ 共 ${total} 张图片<span class="yhn-tg-pc-tip">（已折叠 ${hidden} 张）</span><span class="yhn-tg-mb-tip"> · 左右滑动浏览</span>`
-          : `🖼️ 共 ${total} 张图片<span class="yhn-tg-mb-tip"> · 左右滑动浏览</span>`;
-      } else {
-        countEl.textContent = `🖼️ 共 ${total} 张图片（已全部展开）`;
-      }
+      countEl.textContent = collapsed
+        ? `🖼️ 共 ${total} 张图片（已折叠 ${hidden} 张）`
+        : `🖼️ 共 ${total} 张图片（已全部展开）`;
     }
     if (toggleEl) {
-      toggleEl.textContent = collapsed ? (hidden > 0 ? '展开全部 ▾' : '网格展开 ▾') : '收起图片 ▴';
+      toggleEl.textContent = collapsed ? '展开全部 ▾' : '收起图片 ▴';
     }
   }
 
@@ -2829,6 +2827,18 @@
           openImagePreview(target.src, allImgs, idx);
         } else {
           openImagePreview(target.src);
+        }
+        return;
+      }
+
+      // 移动端「···」按钮：一键展开/收起该楼次级操作（隐藏/上下文/+标签）
+      if (target.closest('[data-toggle-tools]')) {
+        stopEvent(e);
+        const commentEl = target.closest('.yhn-comment');
+        if (commentEl) {
+          const wasOpen = commentEl.classList.contains('is-tools-open');
+          modalOverlay.querySelectorAll('.yhn-comment.is-tools-open').forEach((el) => el.classList.remove('is-tools-open'));
+          if (!wasOpen) commentEl.classList.add('is-tools-open');
         }
         return;
       }
@@ -3277,6 +3287,8 @@
       --yhn-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
     }
     body.yhn-hide-origin-post > *:not(#yh-next-app):not(#emoticon-container):not(.emoticon-popup) { display: none !important; }
+    /* 已处于独立楼中楼视图时隐藏冗余的“楼中楼视图”按钮，避免与悬浮工具栏重叠 */
+    body.yhn-hide-origin-post .yhn-fab.primary { display: none !important; }
 
     .yhn-fab-group {
       position: fixed; right: 16px; bottom: 20px; z-index: 99990;
@@ -4071,10 +4083,40 @@
     .yhn-save-item b { font-size: 13.5px; color: var(--yhn-text); }
     .yhn-save-item span { font-size: 11.5px; color: var(--yhn-text-sub); line-height: 1.4; }
 
-    /* 触屏设备点击楼层头部展开操作项，平时保持与桌面端一致的单行清爽 */
+    /* 移动端专属常显一键回复 + 更多(···)按钮，桌面端隐藏 */
+    .yhn-mb-reply-btn, .yhn-mb-more-btn { display: none; }
+
+    /* 触屏设备：常显“回复”一键直达 + “···”展开次级操作（隐藏/上下文/+标签），保持单行清爽 */
     @media (hover: none), (max-width: 768px) {
       .yhn-author-tools { display: none; opacity: 1; }
+      .yhn-tool-reply-pc { display: none; }
       .yhn-add-tag { display: none; opacity: 1; }
+      .yhn-mb-reply-btn {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--yhn-primary);
+        background: rgba(37, 99, 235, 0.08);
+        cursor: pointer;
+        user-select: none;
+        white-space: nowrap;
+      }
+      .yhn-mb-more-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 5px;
+        border-radius: 6px;
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--yhn-text-muted);
+        cursor: pointer;
+        user-select: none;
+        line-height: 1.4;
+      }
       .yhn-comment.is-tools-open > .yhn-author .yhn-author-tools { display: flex; }
       .yhn-comment.is-tools-open > .yhn-author .yhn-add-tag { display: inline-block; }
     }
@@ -4116,34 +4158,11 @@
       .yhn-expand-line { width: 14px; }
       .yhn-expand-line::after { left: 5px; }
       .yhn-tg-album { max-width: 100%; }
-      /* 移动端折叠相册支持手指直接左右滑动浏览全部图片，点击“网格展开”可切为多行网格 */
-      .yhn-tg-album.is-swipeable.is-collapsed .yhn-tg-grid {
-        display: flex !important;
-        flex-wrap: nowrap !important;
-        overflow-x: auto;
-        scroll-snap-type: x mandatory;
-        -webkit-overflow-scrolling: touch;
-        gap: 6px;
-        padding: 6px;
-        background: var(--yhn-card-alt);
-        scrollbar-width: none;
+      /* 独立页刷新进入楼中楼时，将设置按钮上移避开底部悬浮工具条，彻底消除重叠 */
+      body.yhn-hide-origin-post .yhn-fab-group {
+        right: 12px;
+        bottom: calc(64px + env(safe-area-inset-bottom, 0px));
       }
-      .yhn-tg-album.is-swipeable.is-collapsed .yhn-tg-grid::-webkit-scrollbar { display: none; }
-      .yhn-tg-album.is-swipeable.is-collapsed .yhn-tg-tile {
-        flex: 0 0 62%;
-        scroll-snap-align: start;
-        border-radius: 8px;
-        aspect-ratio: 4 / 3;
-      }
-      .yhn-tg-album.is-swipeable.is-collapsed.is-portrait .yhn-tg-tile {
-        flex: 0 0 58%;
-      }
-      .yhn-tg-album.is-swipeable.is-collapsed .yhn-tg-extra { display: block !important; }
-      .yhn-tg-album.is-swipeable.is-collapsed .yhn-tg-more-mask { display: none !important; }
-      .yhn-tg-footer-compact { display: flex; }
-      .yhn-tg-pc-tip { display: none; }
-      .yhn-tg-mb-tip { display: inline; }
-      .yhn-tg-mb-only { display: inline; }
       /* 保留与桌面端一致的悬浮工具栏，小屏自动收拢为右下角紧凑浮条 */
       .yhn-side-actions {
         position: fixed;
