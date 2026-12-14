@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.7.3
+// @version      1.8.0
 // @author       juxiag
-// @description  妖火网轻量增强脚本：PC/移动端全适配、弹框看帖、楼中楼嵌套回复、100%原版回复框美化接入、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格自动折叠与灯箱切图、代码一键复制、上下文对话、划词Base64解码、用户标签（零外部CDN依赖，绝不自动回复）
+// @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit彩虹树/精致卡片/极简阅读）、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格折叠、代码一键复制、上下文对话（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
 // @icon         https://yaohuo.me/favicon.ico
 // @homepage     https://github.com/juxiag/yaohuo-kit
@@ -119,6 +119,7 @@
       customBgColor: '',
       maxAutoFetchPages: 8,
       takeOverInbox: true,
+      uiStyle: 'default', // default | reddit | card | minimal
       themeMode: 'auto' // auto | light | dark
     };
   }
@@ -735,10 +736,15 @@
     if (!appRoot) return;
     const dark = isDarkMode(state.config.themeMode);
     appRoot.classList.toggle('yhn-dark', dark);
+    ['default', 'reddit', 'card', 'minimal'].forEach((s) => {
+      appRoot.classList.toggle(`yhn-style-${s}`, (state.config.uiStyle || 'default') === s);
+    });
     if (state.config.customBgColor) {
       document.body.style.backgroundColor = state.config.customBgColor;
     }
-    document.body.classList.toggle('yhn-simple-mode', state.config.viewType === 'simple');
+    if (state.replyIframeEl) {
+      styleReplyIframeDoc(state.replyIframeEl);
+    }
   }
 
   // ==================== 帖子详情渲染 ====================
@@ -795,11 +801,14 @@
       ? `<div class="yhn-children">${c.children.map(renderCommentNode).join('')}</div>`
       : '';
 
+    const depth = Math.min(c.level || 0, 5);
+    const childCount = c.replyCount || (c.children ? c.children.length : 0);
+
     return `
-      <div class="yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : ''}" data-floor="${c.floor}">
+      <div class="yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : 'yhn-level-sub'} ${c.isOp ? 'is-op-comment' : ''}" data-floor="${c.floor}" data-depth="${depth}">
         <div class="yhn-author">
           <div class="yhn-author-left">
-            ${collapsed ? `<span class="yhn-expand-tag" data-toggle-collapse="${c.floor}" title="展开">▸</span>` : ''}
+            ${collapsed ? `<span class="yhn-expand-tag" data-toggle-collapse="${c.floor}" title="展开">▸${childCount ? ` 展开(${childCount + 1})` : ''}</span>` : ''}
             <a class="yhn-username ${c.isOp ? 'is-op' : ''}" href="${c.uid ? '/bbs/userinfo.aspx?touserid=' + escHtml(c.uid) : 'javascript:void(0)'}" target="_blank">${escHtml(c.username)}</a>
             ${c.uid ? `<span class="yhn-uid">#${escHtml(c.uid)}</span>` : ''}
             ${c.isOp ? `<span class="yhn-badge op">楼主</span>` : ''}
@@ -1562,7 +1571,26 @@
         ` : ''}
       `;
     } else if (t === 1) {
+      const styleDescMap = {
+        default: '经典默认：保留原版柔和钢蓝与清爽单色引导线',
+        reddit: 'Reddit 风格：彩虹层级引导竖线 + 紧凑社区对话树 + 橙红点缀',
+        card: '精致卡片：每条主楼独立微浮卡片，子回复柔和内嵌，层次分明',
+        minimal: '极简阅读：去边框大留白与轻虚线引导，长时间刷帖更护眼'
+      };
+      const curStyle = c.uiStyle || 'default';
       bodyHtml = `
+        <div class="yhn-row">
+          <div>
+            <div>楼中楼视觉风格</div>
+            <div class="yhn-row-desc">${styleDescMap[curStyle] || styleDescMap.default}</div>
+          </div>
+          <div class="yhn-radio-group">
+            <span class="${curStyle === 'default' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="default">经典默认</span>
+            <span class="${curStyle === 'reddit' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="reddit">Reddit</span>
+            <span class="${curStyle === 'card' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="card">精致卡片</span>
+            <span class="${curStyle === 'minimal' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="minimal">极简阅读</span>
+          </div>
+        </div>
         <div class="yhn-row">
           <span>默认回复展示方式</span>
           <select class="yhn-input" data-cfg-select="commentDisplayType">
@@ -1613,7 +1641,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.7.3 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.8.0 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>弹框快速看帖，支持悬浮预加载、渐进秒开与 ESC / 返回键关闭</li>
@@ -2892,7 +2920,10 @@
     .yhn-badge.online { background: rgba(22, 163, 74, 0.15); color: #16a34a; }
     .yhn-floor { font-size: 11.5px; padding: 1px 7px; border-radius: 10px; background: var(--yhn-floor-bg); color: var(--yhn-text-sub); font-variant-numeric: tabular-nums; }
     .yhn-clickable { cursor: pointer; }
-    .yhn-expand-tag { cursor: pointer; color: var(--yhn-primary); font-weight: bold; }
+    .yhn-expand-tag {
+      cursor: pointer; color: var(--yhn-primary); font-weight: 600; font-size: 12px;
+      padding: 0 6px; border-radius: 4px; background: rgba(37, 99, 235, 0.1);
+    }
     .yhn-comment-body { display: flex; margin-top: 2px; }
     .yhn-expand-line { width: 18px; flex-shrink: 0; cursor: pointer; position: relative; }
     .yhn-expand-line::after {
@@ -3156,6 +3187,138 @@
     .yhn-about ul { padding-left: 18px; margin: 8px 0; }
     .yhn-about li { margin: 6px 0; }
 
+    /* ==================== 风格 2：Reddit 社区彩虹对话树风格 ==================== */
+    #yh-next-app.yhn-style-reddit {
+      --yhn-primary: #ff4500;
+      --yhn-nick: #0079d3;
+      --yhn-nick-op: #0079d3;
+      --yhn-guide: #edeff1;
+    }
+    #yh-next-app.yhn-style-reddit.yhn-dark {
+      --yhn-bg: #0b1416;
+      --yhn-card: #131c21;
+      --yhn-card-alt: #1a262d;
+      --yhn-border: #25333b;
+      --yhn-primary: #ff5414;
+      --yhn-nick: #4fbcff;
+      --yhn-nick-op: #4fbcff;
+      --yhn-guide: #2b3a42;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-box {
+      border-radius: 12px;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-0 {
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--yhn-border);
+    }
+    #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-sub {
+      padding: 6px 0 2px;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-badge.op {
+      background: #0079d3;
+      color: #fff;
+      border-radius: 10px;
+      padding: 1px 7px;
+      font-size: 10.5px;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-floor {
+      border-radius: 12px;
+      font-weight: 600;
+    }
+    /* Reddit 特色：按嵌套深度自动变色的彩虹竖线 */
+    #yh-next-app.yhn-style-reddit .yhn-expand-line { width: 20px; }
+    #yh-next-app.yhn-style-reddit .yhn-expand-line::after { width: 2px; left: 7px; opacity: 0.72; }
+    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="0"] > .yhn-comment-body > .yhn-expand-line::after { background: #ff4500; }
+    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="1"] > .yhn-comment-body > .yhn-expand-line::after { background: #0079d3; }
+    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="2"] > .yhn-comment-body > .yhn-expand-line::after { background: #46d160; }
+    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="3"] > .yhn-comment-body > .yhn-expand-line::after { background: #8b5cf6; }
+    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="4"] > .yhn-comment-body > .yhn-expand-line::after,
+    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="5"] > .yhn-comment-body > .yhn-expand-line::after { background: #f59e0b; }
+    #yh-next-app.yhn-style-reddit .yhn-expand-line:hover::after { width: 3px; opacity: 1; }
+    #yh-next-app.yhn-style-reddit .yhn-display-type .yhn-dt-btn.active {
+      background: #ff4500;
+      color: #fff;
+    }
+
+    /* ==================== 风格 3：精致独立卡片楼中楼 ==================== */
+    #yh-next-app.yhn-style-card .yhn-comment-box {
+      background: transparent;
+      border: none;
+      box-shadow: none;
+    }
+    #yh-next-app.yhn-style-card .yhn-comment-box > .yhn-cell {
+      background: var(--yhn-card);
+      border: 1px solid var(--yhn-border);
+      border-radius: 10px;
+      margin-bottom: 10px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+    }
+    #yh-next-app.yhn-style-card .yhn-comments {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #yh-next-app.yhn-style-card .yhn-comment.yhn-level-0 {
+      background: var(--yhn-card);
+      border: 1px solid var(--yhn-border);
+      border-radius: 10px;
+      padding: 14px 18px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+    }
+    #yh-next-app.yhn-style-card .yhn-comment.yhn-level-0.is-op-comment {
+      border-left: 3px solid var(--yhn-primary);
+    }
+    #yh-next-app.yhn-style-card .yhn-comment.yhn-level-sub {
+      background: var(--yhn-card-alt);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 8px;
+      border: 1px solid var(--yhn-border);
+    }
+    #yh-next-app.yhn-style-card .yhn-comment.yhn-level-sub > .yhn-comment-body > .yhn-expand-line {
+      width: 10px;
+    }
+    #yh-next-app.yhn-style-card .yhn-comment.yhn-level-sub > .yhn-comment-body > .yhn-expand-line::after {
+      opacity: 0.45;
+    }
+    #yh-next-app.yhn-style-card .yhn-load-more-bar {
+      margin-top: 10px;
+      background: var(--yhn-card);
+      border-radius: 10px;
+      border: 1px solid var(--yhn-border);
+    }
+
+    /* ==================== 风格 4：极简护眼阅读风格 ==================== */
+    #yh-next-app.yhn-style-minimal .yhn-box {
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
+      border-color: transparent;
+    }
+    #yh-next-app.yhn-style-minimal .yhn-comment.yhn-level-0 {
+      padding: 16px 24px;
+      border-bottom: 1px dashed var(--yhn-border);
+    }
+    #yh-next-app.yhn-style-minimal .yhn-comment-main {
+      font-size: 15px;
+      line-height: 1.85;
+      letter-spacing: 0.02em;
+    }
+    #yh-next-app.yhn-style-minimal .yhn-expand-line::after {
+      width: 0;
+      border-left: 1px dashed var(--yhn-guide);
+      background: transparent;
+    }
+    #yh-next-app.yhn-style-minimal .yhn-expand-line:hover::after {
+      border-left: 2px solid var(--yhn-primary);
+    }
+    #yh-next-app.yhn-style-minimal .yhn-floor {
+      background: transparent;
+      padding: 0 4px;
+      font-size: 11px;
+    }
+    #yh-next-app.yhn-style-minimal .yhn-comment.yhn-level-0:hover {
+      background: transparent;
+    }
+
     /* 保存帖子弹窗 */
     .yhn-save-card { width: min(440px, 94vw); }
     .yhn-save-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; color: var(--yhn-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3299,7 +3462,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.7.3 已成功加载');
+    console.log('[YaohuoKit] v1.8.0 已成功加载');
   }
 
   if (document.readyState === 'loading') {
