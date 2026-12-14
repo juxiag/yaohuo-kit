@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.6.3
+// @version      1.7.0
 // @author       juxiag
 // @description  妖火网轻量增强脚本：PC/移动端全适配、弹框看帖、楼中楼嵌套回复、100%原版回复框美化接入、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格自动折叠与灯箱切图、代码一键复制、上下文对话、列表预览、划词Base64解码、用户标签（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -691,7 +691,10 @@
     showDetail: false,
     isStandalone: false,
     detailLoading: false,
+    bgFetchingPages: false,
     loadingMore: false,
+    prefetchCache: new Map(), // url -> Promise<string> 悬浮预加载缓存
+    openSeq: 0, // 防止快速切换帖子时旧请求回写
     showRelation: false,
     relationTarget: null,
     isSticky: false,
@@ -946,7 +949,9 @@
             <div class="yhn-cell yhn-flex-between">
               <div>
                 <b>${p.totalReplies || p.replyCount}</b> 条回复
-                ${p.replyCount < p.totalReplies ? `<span class="yhn-sub-hint">（已加载 ${p.replyCount} 条，第 ${p.loadedPages}/${p.totalPages} 页）</span>` : ''}
+                ${state.bgFetchingPages
+                  ? `<span class="yhn-sub-hint">（正在后台补全其余楼层...）</span>`
+                  : (p.replyCount < p.totalReplies ? `<span class="yhn-sub-hint">（已加载 ${p.replyCount} 条，第 ${p.loadedPages}/${p.totalPages} 页）</span>` : '')}
               </div>
               ${state.config.showToolbar ? `
                 <div class="yhn-display-type">
@@ -1057,12 +1062,34 @@
     }
   }
 
-  // ==================== 帖子加载与操作 ====================
-  async function openPostDetail(id, href, title = '', fromCurrentDoc = false) {
-    const post = getDefaultPost({ id, href: href || `${location.origin}/bbs-${id}.html`, title });
+  function fetchHtmlWithPrefetch(url, bypassPrefetch = false) {
+    if (!bypassPrefetch && state.prefetchCache.has(url)) {
+      const p = state.prefetchCache.get(url);
+      state.prefetchCache.delete(url);
+      return p;
+    }
+    return fetch(url, { credentials: 'same-origin' }).then((res) => {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    });
+  }
+
+  // ==================== 帖子加载与操作（渐进秒开 + 后台并发补全分页） ====================
+  async function openPostDetail(id, href, title = '', fromCurrentDoc = false, isRefresh = false) {
+    const seq = ++state.openSeq;
+    const targetHref = href || `${location.origin}/bbs-${id}.html`;
+    const cached = !isRefresh ? state.cache[id] : null;
+    const post = getDefaultPost({
+      id,
+      href: targetHref,
+      title: (cached && cached.title) || title,
+      contentHtml: (cached && cached.contentHtml) || ''
+    });
+
     state.post = post;
     state.showDetail = true;
-    state.detailLoading = !fromCurrentDoc;
+    state.detailLoading = !fromCurrentDoc && !cached;
+    state.bgFetchingPages = false;
     state.showRelation = false;
     state.collapsedFloors.clear();
     state.hiddenFloors.clear();
@@ -1073,17 +1100,32 @@
     if (!state.isStandalone && post.href && (!window.history.state || !window.history.state.yhnModal)) {
       window.history.pushState({ yhnModal: true }, '', post.href);
     }
+
+    // 独立帖子页直接解析当前文档，0 延迟秒开
+    if (fromCurrentDoc) {
+      let allReplies = YaohuoParser.parsePostDocument(document, post);
+      post.loadedPages = 1;
+      if (post.actions.replyForm || post.actions.favForm) state.user.isLogin = true;
+      post.nextPageToLoad = 2;
+      post.hasMorePages = post.totalPages > 1;
+      YaohuoParser.buildReplyTrees(post, allReplies);
+      state.detailLoading = false;
+      renderPostDetail();
+      if (post.totalPages > 1 && post.classid) {
+        fetchRemainingPagesInBackground(post, seq);
+      }
+      return;
+    }
+
+    // 弹框模式：有缓存立刻先显示正文，无缓存才显示轻量 loading
     renderPostDetail();
 
     try {
-      let doc = document;
-      if (!fromCurrentDoc) {
-        const res = await fetch(post.href, { credentials: 'same-origin' });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        doc = parseHtmlToDoc(await res.text());
-      }
+      const html = await fetchHtmlWithPrefetch(post.href, isRefresh);
+      if (seq !== state.openSeq || !state.showDetail) return;
 
-      let allReplies = YaohuoParser.parsePostDocument(doc, post);
+      const doc = parseHtmlToDoc(html);
+      const page1Replies = YaohuoParser.parsePostDocument(doc, post);
       post.loadedPages = 1;
       if (post.actions.replyForm || post.actions.favForm) {
         state.user.isLogin = true;
@@ -1094,25 +1136,62 @@
         savePostCache(state.cache);
       }
 
-      const maxPages = Math.min(post.totalPages || 1, Math.max(1, Number(state.config.maxAutoFetchPages) || 4));
-      if (maxPages > 1 && post.classid) {
-        for (let p = 2; p <= maxPages; p++) {
-          await sleep(220);
-          const { replies, totalPages } = await YaohuoParser.fetchReplyPage(post, p);
-          post.totalPages = totalPages;
-          allReplies = allReplies.concat(replies);
-          post.loadedPages = p;
-        }
-      }
+      post.nextPageToLoad = 2;
+      post.hasMorePages = post.totalPages > 1;
+      YaohuoParser.buildReplyTrees(post, page1Replies);
 
-      post.nextPageToLoad = post.loadedPages + 1;
-      post.hasMorePages = post.loadedPages < post.totalPages;
-      YaohuoParser.buildReplyTrees(post, allReplies);
-    } catch (err) {
-      showToast('帖子加载失败：' + err.message, 'error');
-    } finally {
+      // 关键优化：第 1 页到达后立刻结束 loading 并渲染，不再傻等后续分页！
       state.detailLoading = false;
       renderPostDetail();
+
+      // 后续分页在后台低并发静默补全，补完自动归巢嵌套
+      if (post.totalPages > 1 && post.classid) {
+        fetchRemainingPagesInBackground(post, seq);
+      }
+    } catch (err) {
+      if (seq !== state.openSeq) return;
+      state.detailLoading = false;
+      showToast('帖子加载失败：' + err.message, 'error');
+      renderPostDetail();
+    }
+  }
+
+  async function fetchRemainingPagesInBackground(post, seq) {
+    const maxPages = Math.min(post.totalPages || 1, Math.max(1, Number(state.config.maxAutoFetchPages) || 8));
+    if (maxPages <= 1) return;
+
+    state.bgFetchingPages = true;
+    const hintEl = modalOverlay.querySelector('.yhn-comment-box .yhn-cell > div:first-child');
+    if (hintEl) {
+      const oldSub = hintEl.querySelector('.yhn-sub-hint');
+      if (oldSub) oldSub.textContent = '（正在后台补全其余楼层...）';
+    }
+
+    const pages = [];
+    for (let p = 2; p <= maxPages; p++) pages.push(p);
+
+    const BATCH = 3; // 3 并发快速拉取，兼顾速度与礼貌防风控
+    let merged = post.replyList.slice();
+    try {
+      for (let i = 0; i < pages.length; i += BATCH) {
+        if (seq !== state.openSeq || !state.showDetail) return;
+        const chunk = pages.slice(i, i + BATCH);
+        const results = await Promise.all(chunk.map((p) => YaohuoParser.fetchReplyPage(post, p).catch(() => ({ replies: [], totalPages: post.totalPages }))));
+        if (seq !== state.openSeq || !state.showDetail) return;
+        results.forEach((r) => {
+          post.totalPages = Math.max(post.totalPages, r.totalPages || 1);
+          merged = merged.concat(r.replies || []);
+        });
+        post.loadedPages = Math.max(post.loadedPages, chunk[chunk.length - 1]);
+      }
+      post.nextPageToLoad = post.loadedPages + 1;
+      post.hasMorePages = post.loadedPages < post.totalPages;
+      YaohuoParser.buildReplyTrees(post, merged);
+    } finally {
+      if (seq === state.openSeq) {
+        state.bgFetchingPages = false;
+        if (state.showDetail) renderPostDetail();
+      }
     }
   }
 
@@ -1511,7 +1590,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.6.3 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.7.0 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -2307,7 +2386,7 @@
       if (btn.dataset.exitStandalone) return exitStandalonePost();
       if (btn.dataset.openNewtab) return gmOpenInTab(state.post.href || `${location.origin}/bbs-${state.post.id}.html`, state.config.newTabOpenActive);
       if (btn.dataset.openSave) return openSaveModal();
-      if (btn.dataset.refreshPost) return openPostDetail(state.post.id, state.post.href, state.post.title, false);
+      if (btn.dataset.refreshPost) return openPostDetail(state.post.id, state.post.href, state.post.title, false, true);
       if (btn.dataset.scrollTop) {
         if (state.isStandalone) window.scrollTo({ top: 0, behavior: 'smooth' });
         else modalOverlay.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2540,6 +2619,26 @@
       if (img) img.style.transform = `scale(${previewState.scale})`;
     }, { passive: false });
 
+    // 鼠标悬浮帖子链接 140ms 自动静默预拉取，点击时几乎 0 延迟秒开
+    let hoverTimer = null;
+    document.addEventListener('mouseover', (e) => {
+      if (!state.config.clickPostItemOpenDetail || state.pageInfo.pageType === PageType.Post) return;
+      const a = e.target.closest ? e.target.closest('a') : null;
+      if (!a || a.closest('#yh-next-app')) return;
+      const topic = parseTopicLink(a);
+      if (!topic || state.prefetchCache.has(topic.href)) return;
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => {
+        if (state.prefetchCache.size > 12) {
+          const firstKey = state.prefetchCache.keys().next().value;
+          state.prefetchCache.delete(firstKey);
+        }
+        const req = fetch(topic.href, { credentials: 'same-origin' }).then((r) => (r.ok ? r.text() : Promise.reject()));
+        req.catch(() => state.prefetchCache.delete(topic.href));
+        state.prefetchCache.set(topic.href, req);
+      }, 140);
+    }, true);
+
     // 全局点击拦截（帖子弹框、信箱弹框、隐藏 Base64 提示）
     document.addEventListener('click', (e) => {
       if (b64Box.style.display !== 'none' && !b64Box.contains(e.target)) {
@@ -2636,7 +2735,7 @@
       --yhn-quote-bg: #1e2835;
       --yhn-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
     }
-    body.yhn-hide-origin-post > *:not(#yh-next-app) { display: none !important; }
+    body.yhn-hide-origin-post > *:not(#yh-next-app):not(#emoticon-container):not(.emoticon-popup) { display: none !important; }
 
     .yhn-preview-btn {
       display: inline-block; margin-left: 8px; padding: 1px 7px; font-size: 12px;
@@ -2665,10 +2764,25 @@
     .yhn-fab.primary { background: var(--yhn-primary); color: #fff; border-color: transparent; }
 
     .yhn-post-detail {
-      position: fixed; inset: 0; z-index: 100010; background: rgba(20, 24, 30, 0.72);
+      position: fixed; inset: 0; z-index: 100010;
+      background: radial-gradient(circle at 50% 18%, rgba(37, 99, 235, 0.14), rgba(15, 23, 42, 0.48) 70%);
+      backdrop-filter: blur(10px) saturate(140%);
+      -webkit-backdrop-filter: blur(10px) saturate(140%);
       overflow-y: auto; display: none; justify-content: center; padding: 24px 16px 80px; box-sizing: border-box;
+      animation: yhn-fade-in 0.16s ease-out;
     }
-    .yhn-post-detail.yhn-standalone { position: static; background: var(--yhn-bg); min-height: 100vh; }
+    #yh-next-app.yhn-dark .yhn-post-detail {
+      background: radial-gradient(circle at 50% 18%, rgba(56, 139, 253, 0.12), rgba(4, 8, 15, 0.72) 70%);
+    }
+    .yhn-post-detail.yhn-standalone {
+      position: static;
+      background: var(--yhn-bg) !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      min-height: 100vh;
+      animation: none;
+    }
+    @keyframes yhn-fade-in { from { opacity: 0; } to { opacity: 1; } }
     .yhn-main { position: relative; display: flex; align-items: flex-start; gap: 16px; max-width: 100%; }
     .yhn-main-wrap { width: min(820px, 92vw); display: flex; flex-direction: column; gap: 14px; }
     .yhn-box {
@@ -2932,13 +3046,14 @@
       overflow: hidden;
       transition: height 0.15s ease;
     }
-    .yhn-native-mounted { position: static !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; background: transparent !important; overflow: visible !important; }
-    .yhn-native-mounted .ubb-box.reply { border-radius: 8px !important; border: 1px solid var(--yhn-border) !important; background: var(--yhn-card) !important; }
-    .yhn-native-mounted .ubb-bar { background: var(--yhn-card-alt) !important; border-bottom: 1px solid var(--yhn-border) !important; }
-    .yhn-native-mounted .ubb-wys { color: var(--yhn-text) !important; pointer-events: auto !important; user-select: text !important; min-height: 96px !important; }
-    .yhn-native-mounted .reply-submit-btn { background: var(--yhn-primary) !important; color: #fff !important; border: none !important; border-radius: 6px !important; padding: 6px 16px !important; }
+    .yhn-native-mounted {
+      position: static !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important;
+      background: transparent !important; overflow: visible !important; border: none !important;
+    }
+    .yhn-native-mounted .reply-order-slot { display: none !important; }
+    .yhn-native-mounted .ubb-wys { pointer-events: auto !important; user-select: text !important; }
     .yhn-native-mounted .ubb-pop { z-index: 100150 !important; }
-    #emoticon-container { z-index: 100200 !important; }
+    #emoticon-container, .emoticon-popup { z-index: 100200 !important; }
 
     .yhn-relation-panel {
       position: sticky; top: 20px; width: 340px; max-height: 82vh; display: flex; flex-direction: column;
@@ -2986,8 +3101,12 @@
     }
 
     .yhn-modal-mask {
-      position: fixed; inset: 0; z-index: 100040; background: rgba(0, 0, 0, 0.5);
+      position: fixed; inset: 0; z-index: 100040;
+      background: rgba(15, 23, 42, 0.42);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
       display: none; align-items: center; justify-content: center; padding: 16px;
+      animation: yhn-fade-in 0.14s ease-out;
     }
     .yhn-setting-box, .yhn-inbox-box {
       width: min(640px, 95vw); max-height: 82vh; background: var(--yhn-card); color: var(--yhn-text);
@@ -3227,11 +3346,12 @@
     }
 
     if (state.pageInfo.pageType === PageType.Post && state.config.autoOpenDetail) {
-      enterStandalonePost();
+      // 等待妖火原版 UbbToolbar.js 初始化完成再挂载原版回复框，避免独立页回复框异常
+      setTimeout(enterStandalonePost, 150);
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.6.3 已成功加载');
+    console.log('[YaohuoKit] v1.7.0 已成功加载');
   }
 
   if (document.readyState === 'loading') {
