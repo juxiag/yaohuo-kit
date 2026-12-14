@@ -8,6 +8,22 @@
 
 👉 **[点击安装 yaohuo-kit.user.js](https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js)**
 
+## 效果展示
+
+### 楼中楼展示
+
+![楼中楼对话树展示 1](docs/images/nested-replies-1.png)
+
+![楼中楼对话树展示 2](docs/images/nested-replies-2.png)
+
+### 重复回复折叠展示
+
+![重复与复读回复智能折叠展示](docs/images/duplicate-collapse.png)
+
+### 类 Telegram 图片折叠展示
+
+![类 Telegram 多图宫格折叠展示](docs/images/tg-image-grid.jpg)
+
 ## 核心功能
 
 - **弹框看帖**：在首页与帖子列表点击帖子直接以弹框打开，支持 `ESC`、点击两侧空白处及浏览器返回键关闭。
