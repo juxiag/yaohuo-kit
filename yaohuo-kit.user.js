@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.5.3
+// @version      1.6.0
 // @author       juxiag
-// @description  妖火网轻量增强脚本：弹框看帖、楼中楼嵌套回复、100%原版回复框（含完整UBB与表情包）美化接入、类TG多图宫格自动折叠与灯箱切图、视觉色阶优化、上下文对话、列表预览、划词Base64解码、用户标签、楼层跳转、信箱弹框（零外部CDN依赖，绝不自动回复）
+// @description  妖火网轻量增强脚本：PC/移动端全适配、弹框看帖、楼中楼嵌套回复、100%原版回复框美化接入、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格自动折叠与灯箱切图、代码一键复制、上下文对话、列表预览、划词Base64解码、用户标签（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
 // @icon         https://yaohuo.me/favicon.ico
 // @homepage     https://github.com/juxiag/yaohuo-kit
@@ -16,6 +16,8 @@
 // @grant        GM_addStyle
 // @grant        GM_openInTab
 // @grant        GM_registerMenuCommand
+// @grant        GM_xmlhttpRequest
+// @connect      *
 // @run-at       document-end
 // ==/UserScript==
 
@@ -704,7 +706,7 @@
   };
 
   // ==================== UI 根容器 ====================
-  let appRoot, modalOverlay, settingOverlay, inboxOverlay, tagOverlay, previewOverlay, toastBox, b64Box;
+  let appRoot, modalOverlay, settingOverlay, inboxOverlay, tagOverlay, saveOverlay, previewOverlay, toastBox, b64Box;
 
   function showToast(text, type = 'info') {
     if (!toastBox) return;
@@ -896,6 +898,15 @@
     if (!state.isStandalone) document.body.style.overflow = 'hidden';
 
     modalOverlay.innerHTML = `
+      <div class="yhn-mobile-bar">
+        <span class="yhn-mb-btn" ${state.isStandalone ? 'data-exit-standalone="1"' : 'data-close-modal="1"'}>← 返回</span>
+        <span class="yhn-mb-title">${escHtml(p.title || '加载中...')}</span>
+        <div class="yhn-mb-actions">
+          <span class="yhn-mb-btn" data-open-save="1" title="保存帖子">💾</span>
+          <span class="yhn-mb-btn" data-refresh-post="1" title="刷新">↻</span>
+          ${!state.isStandalone ? `<span class="yhn-mb-btn" data-open-newtab="1" title="原帖打开">↗</span>` : ''}
+        </div>
+      </div>
       <div class="yhn-main">
         <div class="yhn-main-wrap" style="${state.config.postWidth ? 'width:' + escHtml(state.config.postWidth) : ''}">
           <!-- 帖子主卡片 -->
@@ -933,6 +944,7 @@
               ${p.actions.favForm ? `<span class="yhn-tool" data-toggle-fav="1">${p.isFavorite ? '★ 取消收藏' : '☆ 收藏'}</span>` : ''}
               ${p.actions.rewardUrl ? `<a class="yhn-tool" href="${escHtml(p.actions.rewardUrl)}" target="_blank">💰 打赏</a>` : ''}
               <span class="yhn-tool" data-copy-link="1">🔗 复制链接</span>
+              <span class="yhn-tool" data-open-save="1">💾 保存帖子</span>
               ${p.actions.reportUrl ? `<a class="yhn-tool" href="${escHtml(p.actions.reportUrl)}" target="_blank">⚠️ 举报</a>` : ''}
               ${p.actions.allRepliesUrl ? `<a class="yhn-tool" href="${escHtml(p.actions.allRepliesUrl)}" target="_blank">📄 原版全部回复</a>` : ''}
             </div>
@@ -1508,7 +1520,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.5.3 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.6.0 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -1582,6 +1594,433 @@
       showToast('加载信箱失败', 'error');
       inboxOverlay.style.display = 'none';
     }
+  }
+
+  // ==================== 保存帖子（Markdown / PDF / HTML / 长图 PNG） ====================
+  function sanitizeFilename(name) {
+    return String(name || 'yaohuo-post')
+      .replace(/[\\/:*?"<>|\r\n]+/g, '_')
+      .trim()
+      .slice(0, 60) || 'yaohuo-post';
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      a.remove();
+      URL.revokeObjectURL(url);
+    }, 1000);
+  }
+
+  function htmlToMarkdown(html) {
+    if (!html) return '';
+    const doc = parseHtmlToDoc(`<div>${html}</div>`);
+    const root = doc.body.firstChild;
+
+    const walk = (node) => {
+      if (node.nodeType === 3) {
+        return node.textContent;
+      }
+      if (node.nodeType !== 1) return '';
+      const tag = node.tagName.toUpperCase();
+
+      if (node.classList.contains('CopyButton') || node.classList.contains('reply-quote-chat')) return '';
+      if (tag === 'BR') return '\n';
+      if (tag === 'HR') return '\n---\n';
+
+      if (tag === 'PRE') {
+        const codeEl = node.querySelector('code') || node;
+        const codeText = codeEl.textContent.replace(/\n$/, '');
+        return `\n\`\`\`\n${codeText}\n\`\`\`\n\n`;
+      }
+      if (tag === 'CODE') {
+        return '`' + node.textContent + '`';
+      }
+      if (tag === 'IMG') {
+        const src = node.getAttribute('src') || '';
+        if (!src) return '';
+        const absUrl = new URL(src, location.origin).href;
+        const alt = node.getAttribute('alt') || '图片';
+        return `![${alt}](${absUrl})`;
+      }
+      if (tag === 'A') {
+        const href = node.getAttribute('href') || '';
+        const inner = Array.from(node.childNodes).map(walk).join('').trim();
+        if (!href || href.startsWith('javascript:')) return inner;
+        const absUrl = new URL(href, location.origin).href;
+        return inner ? `[${inner}](${absUrl})` : absUrl;
+      }
+      if (tag === 'STRONG' || tag === 'B') {
+        const inner = Array.from(node.childNodes).map(walk).join('').trim();
+        return inner ? `**${inner}**` : '';
+      }
+      if (tag === 'EM' || tag === 'I') {
+        const inner = Array.from(node.childNodes).map(walk).join('').trim();
+        if (node.classList.contains('rq-ph')) return `[${inner}] `;
+        return inner ? `*${inner}*` : '';
+      }
+      if (tag === 'BLOCKQUOTE' || node.classList.contains('reply-quote')) {
+        const inner = Array.from(node.childNodes).map(walk).join('').trim().replace(/\n/g, '\n> ');
+        return inner ? `\n> ${inner}\n\n` : '';
+      }
+      if (/^H[1-6]$/.test(tag)) {
+        const lv = Number(tag[1]);
+        const inner = Array.from(node.childNodes).map(walk).join('').trim();
+        return `\n${'#'.repeat(lv)} ${inner}\n\n`;
+      }
+      if (tag === 'LI') {
+        const inner = Array.from(node.childNodes).map(walk).join('').trim();
+        return `- ${inner}\n`;
+      }
+
+      const inner = Array.from(node.childNodes).map(walk).join('');
+      if (['P', 'DIV', 'SECTION', 'UL', 'OL'].includes(tag)) {
+        return inner.trim() ? `${inner.trim()}\n\n` : '';
+      }
+      return inner;
+    };
+
+    return walk(root).replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function exportPostAsMarkdown(includeReplies) {
+    const p = state.post;
+    const lines = [
+      `# ${p.title || '妖火帖子'}`,
+      '',
+      `- **板块**：${p.node.title || '妖火论坛'}`,
+      `- **楼主**：${p.member.username || '未知'}${p.member.uid ? ` (ID:${p.member.uid})` : ''}`,
+      `- **时间**：${p.createDate || '未知'}`,
+      `- **阅读**：${p.clickCount || 0}  |  **回复**：${p.totalReplies || p.replyCount}`,
+      `- **原帖链接**：${p.href || `${location.origin}/bbs-${p.id}.html`}`,
+      '',
+      '---',
+      '',
+      htmlToMarkdown(p.contentHtml) || '（无正文内容）',
+      ''
+    ];
+
+    if (includeReplies && p.replyList.length) {
+      lines.push('---', '', `## 回复列表（共 ${p.replyList.length} 条已加载）`, '');
+      p.replyList.forEach((r) => {
+        const opMark = r.isOp ? ' [楼主]' : '';
+        const refMark = r.replyFloor > 0 ? `（回复 #${r.replyFloor}楼）` : '';
+        lines.push(`### #${r.floor}楼 ${r.username}${r.uid ? ` (#${r.uid})` : ''}${opMark} · ${r.date}${refMark}`);
+        lines.push('');
+        lines.push(htmlToMarkdown(r.hideCallUserReplyContent || r.reply_content) || '（空）');
+        lines.push('');
+      });
+    }
+
+    const md = lines.join('\n');
+    const filename = `${sanitizeFilename(p.title)}_bbs-${p.id}.md`;
+    downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), filename);
+    showToast(`已导出 Markdown：${filename}`, 'success');
+  }
+
+  function buildPrintableHtml(includeReplies, forPrint = false) {
+    const p = state.post;
+    const repliesHtml = (includeReplies && p.replyList.length)
+      ? `<section class="replies"><h2>回复列表（共 ${p.replyList.length} 条）</h2>${p.replyList.map((r) => `
+          <article class="reply">
+            <div class="reply-head">
+              <span class="nick ${r.isOp ? 'op' : ''}">${escHtml(r.username)}</span>
+              ${r.uid ? `<span class="meta">#${escHtml(r.uid)}</span>` : ''}
+              ${r.isOp ? `<span class="badge">楼主</span>` : ''}
+              <span class="meta">${escHtml(r.date)}</span>
+              <span class="floor">#${r.floor}楼</span>
+            </div>
+            <div class="reply-body">${r.reply_content}</div>
+          </article>
+        `).join('')}</section>`
+      : '';
+
+    return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="referrer" content="no-referrer" />
+<title>${escHtml(p.title || '妖火帖子')}</title>
+<style>
+  @page { margin: 14mm; }
+  body {
+    max-width: 820px; margin: 0 auto; padding: 24px 18px 48px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14.5px; line-height: 1.75; color: #1e293b; background: #fff;
+  }
+  h1 { font-size: 22px; margin: 0 0 10px; line-height: 1.4; }
+  .post-meta { font-size: 13px; color: #64748b; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0; margin-bottom: 18px; }
+  .post-meta a { color: #2563eb; text-decoration: none; }
+  .post-body img, .reply-body img { max-width: 100%; height: auto; border-radius: 5px; }
+  .post-body img.ubbemoji, .reply-body img.ubbemoji { display: inline; vertical-align: middle; }
+  pre.CodeContainer, pre {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 12px;
+    overflow-x: auto; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-all;
+    break-inside: avoid;
+  }
+  .CopyButton, .reply-quote-chat { display: none !important; }
+  .replies { margin-top: 28px; border-top: 2px solid #e2e8f0; padding-top: 14px; }
+  .replies h2 { font-size: 16px; margin: 0 0 12px; color: #334155; }
+  .reply { padding: 12px 0; border-bottom: 1px solid #f1f5f9; break-inside: avoid; }
+  .reply-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 4px; }
+  .nick { font-weight: 600; color: #2b6cb0; }
+  .nick.op { color: #1d4ed8; }
+  .meta { font-size: 12px; color: #94a3b8; }
+  .badge { font-size: 11px; padding: 0 5px; border-radius: 4px; background: rgba(37,99,235,0.12); color: #2563eb; font-weight: 600; }
+  .floor { margin-left: auto; font-size: 12px; color: #64748b; background: #f1f5f9; padding: 1px 7px; border-radius: 10px; }
+  .reply-quote { background: #f8fafc; border-left: 3px solid #2563eb; padding: 5px 10px; margin: 0 0 6px; font-size: 12.5px; color: #64748b; }
+  .rq-ph { font-style: normal; font-size: 11px; padding: 0 4px; margin-right: 4px; border-radius: 3px; background: rgba(37,99,235,0.1); color: #2563eb; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>${escHtml(p.title || '妖火帖子')}</h1>
+    <div class="post-meta">
+      板块：${escHtml(p.node.title || '妖火论坛')} · 楼主：<b>${escHtml(p.member.username || '未知')}</b>${p.member.uid ? ` (ID:${escHtml(p.member.uid)})` : ''} · ${escHtml(p.createDate || '')} · 阅 ${p.clickCount || 0} · <a href="${escHtml(p.href || `${location.origin}/bbs-${p.id}.html`)}" target="_blank">原帖链接</a>
+    </div>
+  </header>
+  <main class="post-body">${p.contentHtml || ''}</main>
+  ${repliesHtml}
+  ${forPrint ? `<script>window.addEventListener('load', () => { setTimeout(() => window.print(), 350); });</script>` : ''}
+</body>
+</html>`;
+  }
+
+  function exportPostAsHtml(includeReplies) {
+    const html = buildPrintableHtml(includeReplies, false);
+    const filename = `${sanitizeFilename(state.post.title)}_bbs-${state.post.id}.html`;
+    downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), filename);
+    showToast(`已导出离线网页：${filename}`, 'success');
+  }
+
+  function exportPostAsPdf(includeReplies) {
+    const html = buildPrintableHtml(includeReplies, true);
+    const win = window.open('', '_blank');
+    if (!win) {
+      return showToast('浏览器拦截了打印窗口，请允许弹窗后重试', 'warning');
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    showToast('已打开打印预览，请选择「另存为 PDF」', 'success');
+  }
+
+  function fetchImageAsBitmap(url) {
+    return new Promise((resolve) => {
+      const absUrl = new URL(url, location.origin).href;
+      const loadFromBlob = (blob) => {
+        const objUrl = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => { URL.revokeObjectURL(objUrl); resolve(img); };
+        img.onerror = () => { URL.revokeObjectURL(objUrl); resolve(null); };
+        img.src = objUrl;
+      };
+      if (typeof GM_xmlhttpRequest === 'function') {
+        GM_xmlhttpRequest({
+          method: 'GET',
+          url: absUrl,
+          responseType: 'blob',
+          headers: { Referer: '' },
+          onload: (res) => {
+            if (res.status >= 200 && res.status < 300 && res.response) loadFromBlob(res.response);
+            else resolve(null);
+          },
+          onerror: () => resolve(null)
+        });
+      } else {
+        fetch(absUrl).then((r) => r.ok ? r.blob() : null).then((b) => b ? loadFromBlob(b) : resolve(null)).catch(() => resolve(null));
+      }
+    });
+  }
+
+  async function exportPostAsImage(includeReplies) {
+    showToast('正在生成高清长图，请稍候...', 'info');
+    const p = state.post;
+    const width = 820;
+    const padX = 36;
+    const contentW = width - padX * 2;
+    const dpr = Math.min(window.devicePixelRatio || 2, 2);
+
+    // 临时 canvas 用于测量文本换行
+    const measureCanvas = document.createElement('canvas');
+    const mCtx = measureCanvas.getContext('2d');
+
+    const wrapLines = (text, font, maxW) => {
+      mCtx.font = font;
+      const out = [];
+      String(text || '').split('\n').forEach((para) => {
+        if (!para) { out.push(''); return; }
+        let line = '';
+        for (const ch of Array.from(para)) {
+          if (mCtx.measureText(line + ch).width > maxW && line) {
+            out.push(line);
+            line = ch;
+          } else {
+            line += ch;
+          }
+        }
+        if (line) out.push(line);
+      });
+      return out;
+    };
+
+    const blocks = [];
+    let y = 36;
+
+    // 标题
+    const titleFont = 'bold 24px "PingFang SC","Microsoft YaHei",sans-serif';
+    const titleLines = wrapLines(p.title || '妖火帖子', titleFont, contentW);
+    blocks.push({ type: 'text', lines: titleLines, font: titleFont, color: '#0f172a', lh: 34, y });
+    y += titleLines.length * 34 + 10;
+
+    // 元信息
+    const metaFont = '13px "PingFang SC","Microsoft YaHei",sans-serif';
+    const metaStr = `${p.node.title || '妖火论坛'} · 楼主：${p.member.username || '未知'}${p.member.uid ? ` (#${p.member.uid})` : ''} · ${p.createDate || ''} · ${p.clickCount || 0}阅`;
+    const metaLines = wrapLines(metaStr, metaFont, contentW);
+    blocks.push({ type: 'text', lines: metaLines, font: metaFont, color: '#64748b', lh: 20, y });
+    y += metaLines.length * 20 + 16;
+    blocks.push({ type: 'hr', y });
+    y += 18;
+
+    // 解析正文文本与图片（最多嵌入 10 张正文图避免 canvas 超限）
+    const bodyDoc = parseHtmlToDoc(`<div>${p.contentHtml || ''}</div>`);
+    bodyDoc.querySelectorAll('.CopyButton').forEach((el) => el.remove());
+    const bodyFont = '15px "PingFang SC","Microsoft YaHei",sans-serif';
+    const bodyText = (bodyDoc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+    if (bodyText) {
+      const bLines = wrapLines(bodyText, bodyFont, contentW);
+      blocks.push({ type: 'text', lines: bLines, font: bodyFont, color: '#1e293b', lh: 26, y });
+      y += bLines.length * 26 + 14;
+    }
+
+    const imgEls = Array.from(bodyDoc.querySelectorAll('img')).filter((im) => isContentImage(im)).slice(0, 10);
+    for (const im of imgEls) {
+      const src = im.getAttribute('src');
+      if (!src) continue;
+      const bmp = await fetchImageAsBitmap(src);
+      if (bmp && bmp.width > 0 && bmp.height > 0) {
+        const scale = Math.min(1, contentW / bmp.width, 460 / bmp.height);
+        const dw = Math.round(bmp.width * scale);
+        const dh = Math.round(bmp.height * scale);
+        blocks.push({ type: 'img', img: bmp, x: padX, y, w: dw, h: dh });
+        y += dh + 14;
+      }
+    }
+
+    // 回复区（最多绘制前 30 条避免超出浏览器 Canvas 最大高度限制）
+    if (includeReplies && p.replyList.length) {
+      const maxReplies = Math.min(p.replyList.length, 30);
+      y += 8;
+      blocks.push({ type: 'hr', y });
+      y += 20;
+      const secFont = 'bold 16px "PingFang SC","Microsoft YaHei",sans-serif';
+      blocks.push({ type: 'text', lines: [`回复精选（展示 ${maxReplies}/${p.replyList.length} 条）`], font: secFont, color: '#334155', lh: 24, y });
+      y += 32;
+
+      const nickFont = 'bold 13px "PingFang SC","Microsoft YaHei",sans-serif';
+      const repFont = '14px "PingFang SC","Microsoft YaHei",sans-serif';
+      for (let i = 0; i < maxReplies; i++) {
+        const r = p.replyList[i];
+        const head = `#${r.floor}楼 ${r.username}${r.isOp ? ' [楼主]' : ''} · ${r.date}`;
+        blocks.push({ type: 'text', lines: [head], font: nickFont, color: r.isOp ? '#1d4ed8' : '#2b6cb0', lh: 20, y });
+        y += 22;
+        const rDoc = parseHtmlToDoc(`<div>${r.hideCallUserReplyContent || r.reply_content || ''}</div>`);
+        const rText = (rDoc.body.textContent || '').trim() || '[图片/表情]';
+        const rLines = wrapLines(rText, repFont, contentW - 12);
+        blocks.push({ type: 'text', lines: rLines, font: repFont, color: '#1e293b', lh: 23, y, indent: 12 });
+        y += rLines.length * 23 + 14;
+        if (y > 12000) break;
+      }
+    }
+
+    // 底部水印
+    y += 8;
+    blocks.push({ type: 'hr', y });
+    y += 18;
+    blocks.push({ type: 'text', lines: [`保存自妖火网 · ${p.href || `${location.origin}/bbs-${p.id}.html`}`], font: metaFont, color: '#94a3b8', lh: 18, y });
+    y += 34;
+
+    const finalH = Math.min(y, 14000);
+    const canvas = document.createElement('canvas');
+    canvas.width = width * dpr;
+    canvas.height = finalH * dpr;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+
+    // 白底
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, finalH);
+
+    blocks.forEach((b) => {
+      if (b.type === 'hr') {
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padX, b.y);
+        ctx.lineTo(width - padX, b.y);
+        ctx.stroke();
+      } else if (b.type === 'text') {
+        ctx.font = b.font;
+        ctx.fillStyle = b.color;
+        ctx.textBaseline = 'top';
+        const x = padX + (b.indent || 0);
+        b.lines.forEach((line, idx) => {
+          ctx.fillText(line, x, b.y + idx * b.lh);
+        });
+      } else if (b.type === 'img') {
+        ctx.drawImage(b.img, b.x, b.y, b.w, b.h);
+      }
+    });
+
+    canvas.toBlob((blob) => {
+      if (!blob) return showToast('长图生成失败，请改用 PDF 或 Markdown 导出', 'error');
+      const filename = `${sanitizeFilename(p.title)}_bbs-${p.id}.png`;
+      downloadBlob(blob, filename);
+      showToast(`已保存长图：${filename}`, 'success');
+    }, 'image/png');
+  }
+
+  function openSaveModal() {
+    const p = state.post;
+    if (!p || !p.id) return showToast('当前没有可保存的帖子', 'warning');
+    saveOverlay.style.display = 'flex';
+    saveOverlay.innerHTML = `
+      <div class="yhn-confirm-card yhn-save-card">
+        <div class="yhn-setting-head" style="padding:0 0 12px;margin-bottom:12px">
+          <span>💾 保存帖子</span>
+          <span class="yhn-close-x" data-close-save="1">✕</span>
+        </div>
+        <div class="yhn-save-title">${escHtml(p.title || '妖火帖子')}</div>
+        <label class="yhn-save-opt">
+          <input type="checkbox" class="yhn-save-with-replies" checked />
+          <span>同时包含已加载的回复（当前 ${p.replyList.length}/${p.totalReplies || p.replyList.length} 条）</span>
+        </label>
+        <div class="yhn-save-grid">
+          <button type="button" class="yhn-save-item" data-export-fmt="md">
+            <b>📝 Markdown (.md)</b>
+            <span>适合 Obsidian / Notion / 笔记归档</span>
+          </button>
+          <button type="button" class="yhn-save-item" data-export-fmt="pdf">
+            <b>📄 导出 PDF</b>
+            <span>高清排版、文字可选、图片零跨域</span>
+          </button>
+          <button type="button" class="yhn-save-item" data-export-fmt="html">
+            <b>🌐 离线网页 (.html)</b>
+            <span>单文件归档，保留完整样式与代码块</span>
+          </button>
+          <button type="button" class="yhn-save-item" data-export-fmt="png">
+            <b>🖼️ 分享长图 (.png)</b>
+            <span>生成高清卡片长图，方便转发留档</span>
+          </button>
+        </div>
+      </div>
+    `;
   }
 
   // ==================== 添加用户标签弹窗 ====================
@@ -1857,7 +2296,7 @@
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key]');
+      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         return;
@@ -1866,6 +2305,7 @@
       if (btn.dataset.closeModal) return closePostDetail();
       if (btn.dataset.exitStandalone) return exitStandalonePost();
       if (btn.dataset.openNewtab) return gmOpenInTab(state.post.href || `${location.origin}/bbs-${state.post.id}.html`, state.config.newTabOpenActive);
+      if (btn.dataset.openSave) return openSaveModal();
       if (btn.dataset.refreshPost) return openPostDetail(state.post.id, state.post.href, state.post.title, false);
       if (btn.dataset.scrollTop) {
         if (state.isStandalone) window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2064,6 +2504,23 @@
       }
     });
 
+    saveOverlay.addEventListener('click', (e) => {
+      if (e.target === saveOverlay || e.target.closest('[data-close-save]')) {
+        saveOverlay.style.display = 'none';
+        return;
+      }
+      const fmtBtn = e.target.closest('[data-export-fmt]');
+      if (fmtBtn) {
+        const fmt = fmtBtn.dataset.exportFmt;
+        const withReplies = !!(saveOverlay.querySelector('.yhn-save-with-replies') && saveOverlay.querySelector('.yhn-save-with-replies').checked);
+        saveOverlay.style.display = 'none';
+        if (fmt === 'md') exportPostAsMarkdown(withReplies);
+        else if (fmt === 'pdf') exportPostAsPdf(withReplies);
+        else if (fmt === 'html') exportPostAsHtml(withReplies);
+        else if (fmt === 'png') exportPostAsImage(withReplies);
+      }
+    });
+
     previewOverlay.addEventListener('click', (e) => {
       const nav = e.target.closest('[data-preview-step]');
       if (nav) {
@@ -2121,6 +2578,7 @@
       }
       if (e.key !== 'Escape') return;
       if (settingOverlay.style.display !== 'none') renderSettingModal(false);
+      else if (saveOverlay.style.display !== 'none') saveOverlay.style.display = 'none';
       else if (inboxOverlay.style.display !== 'none') inboxOverlay.style.display = 'none';
       else if (tagOverlay.style.display !== 'none') tagOverlay.style.display = 'none';
       else if (state.showRelation) { state.showRelation = false; renderPostDetail(); }
@@ -2623,9 +3081,111 @@
     .yhn-about ul { padding-left: 18px; margin: 8px 0; }
     .yhn-about li { margin: 6px 0; }
 
+    /* 保存帖子弹窗 */
+    .yhn-save-card { width: min(440px, 94vw); }
+    .yhn-save-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; color: var(--yhn-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .yhn-save-opt { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--yhn-text-sub); margin-bottom: 12px; cursor: pointer; }
+    .yhn-save-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .yhn-save-item {
+      display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+      padding: 10px 12px; border-radius: 8px; border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt); color: var(--yhn-text); cursor: pointer; text-align: left;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .yhn-save-item:hover { border-color: var(--yhn-primary); background: var(--yhn-card); }
+    .yhn-save-item b { font-size: 13.5px; color: var(--yhn-text); }
+    .yhn-save-item span { font-size: 11.5px; color: var(--yhn-text-sub); line-height: 1.4; }
+
+    /* 移动端顶部固定栏（桌面端隐藏） */
+    .yhn-mobile-bar { display: none; }
+
+    /* 触屏设备始终显示楼层操作栏（移动端无 hover） */
+    @media (hover: none) {
+      .yhn-author-tools { opacity: 1 !important; }
+      .yhn-add-tag { opacity: 1 !important; }
+    }
+
+    /* 移动端全面响应式适配 */
     @media (max-width: 768px) {
+      .yhn-post-detail {
+        padding: 0 0 72px 0;
+        flex-direction: column;
+        align-items: stretch;
+        background: var(--yhn-bg);
+        -webkit-overflow-scrolling: touch;
+      }
+      .yhn-mobile-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        position: sticky;
+        top: 0;
+        z-index: 100025;
+        height: 46px;
+        padding: 0 12px;
+        background: var(--yhn-card);
+        border-bottom: 1px solid var(--yhn-border);
+        box-shadow: 0 1px 6px rgba(0, 0, 0, 0.06);
+        flex-shrink: 0;
+      }
+      .yhn-mb-title {
+        flex: 1;
+        min-width: 0;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--yhn-text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        text-align: center;
+      }
+      .yhn-mb-actions { display: flex; align-items: center; gap: 4px; }
+      .yhn-mb-btn {
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 13px;
+        color: var(--yhn-primary);
+        background: var(--yhn-card-alt);
+        cursor: pointer;
+        user-select: none;
+        white-space: nowrap;
+      }
+      .yhn-main { width: 100%; display: block; }
+      .yhn-main-wrap { width: 100% !important; gap: 8px; }
+      .yhn-box { border-radius: 0; border-left: none; border-right: none; box-shadow: none; }
+      .yhn-post-header { padding: 12px 14px 10px; }
+      .yhn-post-title { font-size: 17px; margin: 6px 0; }
+      .yhn-post-body { padding: 14px; font-size: 14.5px; }
+      .yhn-toolbar { padding: 8px 10px; gap: 4px; font-size: 12.5px; }
+      .yhn-tool { padding: 4px 6px; }
+      .yhn-cell { padding: 10px 12px; flex-wrap: wrap; gap: 8px; }
+      .yhn-display-type { font-size: 12px; }
+      .yhn-dt-btn { padding: 3px 8px; }
+      .yhn-comment.yhn-level-0 { padding: 11px 12px; }
+      .yhn-author { flex-wrap: wrap; row-gap: 4px; }
+      .yhn-author-tools { opacity: 1 !important; gap: 4px; }
+      .yhn-expand-line { width: 12px; }
+      .yhn-expand-line::after { left: 4px; }
+      .yhn-children { padding-left: 2px; }
+      .yhn-comment-main { font-size: 14px; }
+      .yhn-tg-album { max-width: 100%; }
       .yhn-side-actions { display: none; }
-      .yhn-relation-panel { position: fixed; inset: 10% 4%; width: auto; z-index: 100030; }
+      .yhn-relation-panel { position: fixed; inset: 8% 3%; width: auto; max-height: 84vh; z-index: 100030; }
+      .yhn-setting-body { flex-direction: column; min-height: 60vh; }
+      .yhn-setting-tabs {
+        width: 100%; flex-direction: row; overflow-x: auto;
+        border-right: none; border-bottom: 1px solid var(--yhn-border); padding: 8px;
+      }
+      .yhn-tab { white-space: nowrap; padding: 6px 12px; font-size: 13px; }
+      .yhn-setting-content { padding: 10px 14px; }
+      .yhn-row { flex-wrap: wrap; gap: 8px; padding: 10px 0; font-size: 13.5px; }
+      .yhn-save-grid { grid-template-columns: 1fr; }
+      .yhn-fab-group { right: 10px; bottom: 14px; gap: 6px; }
+      .yhn-fab { padding: 6px 10px; font-size: 12px; }
+      .yhn-preview-nav { width: 38px; height: 54px; font-size: 28px; }
+      .yhn-preview-nav.prev { left: 8px; }
+      .yhn-preview-nav.next { right: 8px; }
     }
   `);
 
@@ -2665,6 +3225,9 @@
     tagOverlay = document.createElement('div');
     tagOverlay.className = 'yhn-modal-mask';
 
+    saveOverlay = document.createElement('div');
+    saveOverlay.className = 'yhn-modal-mask';
+
     previewOverlay = document.createElement('div');
     previewOverlay.className = 'yhn-preview-modal';
 
@@ -2674,7 +3237,7 @@
     toastBox = document.createElement('div');
     toastBox.className = 'yhn-msgs';
 
-    appRoot.append(fabGroup, modalOverlay, settingOverlay, inboxOverlay, tagOverlay, previewOverlay, b64Box, toastBox);
+    appRoot.append(fabGroup, modalOverlay, settingOverlay, inboxOverlay, tagOverlay, saveOverlay, previewOverlay, b64Box, toastBox);
     document.body.appendChild(appRoot);
 
     applyThemeAndStyle();
@@ -2692,7 +3255,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.5.3 已成功加载');
+    console.log('[YaohuoKit] v1.6.0 已成功加载');
   }
 
   if (document.readyState === 'loading') {
