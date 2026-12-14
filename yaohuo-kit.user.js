@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.5.1
+// @version      1.5.2
 // @author       juxiag
 // @description  妖火网轻量增强脚本：弹框看帖、楼中楼嵌套回复、100%原版回复框（含完整UBB与表情包）美化接入、类TG多图宫格自动折叠与灯箱切图、视觉色阶优化、上下文对话、列表预览、划词Base64解码、用户标签、楼层跳转、信箱弹框（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -1335,21 +1335,31 @@
           color: ${dark ? '#79c0ff' : '#2563eb'} !important;
           font-size: 13px !important;
         }
-        .ubb-pop, #emoticon-container { z-index: 99999 !important; }
+        .ubb-pop, #emoticon-container, .emoticon-popup {
+          position: relative !important;
+          top: auto !important;
+          left: auto !important;
+          right: auto !important;
+          bottom: auto !important;
+          transform: none !important;
+          width: 100% !important;
+          max-width: 100% !important;
+          max-height: none !important;
+          margin: 6px 0 !important;
+          box-sizing: border-box !important;
+          z-index: 99999 !important;
+        }
+        .ubb-pop .ubb-emoji-grid, .ubb-pop .ubb-emoji-list {
+          max-height: 280px !important;
+          overflow-y: auto !important;
+        }
       `;
 
       const syncHeight = () => {
+        const bodyH = doc.body ? Math.ceil(doc.body.scrollHeight + 12) : 240;
         const sticky = doc.querySelector('.sticky');
-        let maxBottom = sticky ? Math.ceil(sticky.getBoundingClientRect().bottom + 16) : 240;
-        doc.querySelectorAll('.ubb-pop, #emoticon-container, .emoticon-popup').forEach((pop) => {
-          const cs = doc.defaultView ? doc.defaultView.getComputedStyle(pop) : null;
-          if (!cs || cs.display === 'none' || cs.visibility === 'hidden') return;
-          const rect = pop.getBoundingClientRect();
-          if (rect.height > 0) {
-            maxBottom = Math.max(maxBottom, Math.ceil(rect.bottom + 20));
-          }
-        });
-        iframe.style.height = Math.max(maxBottom, 235) + 'px';
+        const stickyH = sticky ? Math.ceil(sticky.getBoundingClientRect().height + 16) : 240;
+        iframe.style.height = Math.max(bodyH, stickyH, 230) + 'px';
       };
       syncHeight();
       setTimeout(syncHeight, 250);
@@ -1497,7 +1507,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.5.1 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.5.2 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -2592,7 +2602,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.5.1 已成功加载');
+    console.log('[YaohuoKit] v1.5.2 已成功加载');
   }
 
   if (document.readyState === 'loading') {
