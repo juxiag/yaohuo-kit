@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.6.2
+// @version      1.6.3
 // @author       juxiag
 // @description  妖火网轻量增强脚本：PC/移动端全适配、弹框看帖、楼中楼嵌套回复、100%原版回复框美化接入、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格自动折叠与灯箱切图、代码一键复制、上下文对话、列表预览、划词Base64解码、用户标签（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -1511,7 +1511,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.6.2 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.6.3 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -2290,6 +2290,16 @@
       const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
+        // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
+        const authorEl = target.closest('.yhn-author');
+        if (authorEl && !target.closest('a')) {
+          const commentEl = authorEl.closest('.yhn-comment');
+          if (commentEl) {
+            const wasOpen = commentEl.classList.contains('is-tools-open');
+            modalOverlay.querySelectorAll('.yhn-comment.is-tools-open').forEach((el) => el.classList.remove('is-tools-open'));
+            if (!wasOpen) commentEl.classList.add('is-tools-open');
+          }
+        }
         return;
       }
 
@@ -3088,10 +3098,12 @@
     .yhn-save-item b { font-size: 13.5px; color: var(--yhn-text); }
     .yhn-save-item span { font-size: 11.5px; color: var(--yhn-text-sub); line-height: 1.4; }
 
-    /* 触屏设备显示楼层操作栏（移动端无 hover） */
-    @media (hover: none) {
-      .yhn-author-tools { opacity: 1 !important; }
-      .yhn-add-tag { opacity: 1 !important; }
+    /* 触屏设备点击楼层头部展开操作项，平时保持与桌面端一致的单行清爽 */
+    @media (hover: none), (max-width: 768px) {
+      .yhn-author-tools { display: none; opacity: 1; }
+      .yhn-add-tag { display: none; opacity: 1; }
+      .yhn-comment.is-tools-open > .yhn-author .yhn-author-tools { display: flex; }
+      .yhn-comment.is-tools-open > .yhn-author .yhn-add-tag { display: inline-block; }
     }
 
     /* 移动端等比缩放适配：保持与桌面端完全一致的卡片弹框视觉与交互逻辑，仅做防溢出与小屏缩放 */
@@ -3117,8 +3129,13 @@
       .yhn-toolbar { padding: 8px 12px; gap: 6px; }
       .yhn-cell { padding: 10px 14px; flex-wrap: wrap; gap: 8px; }
       .yhn-comment.yhn-level-0 { padding: 12px 14px; }
-      .yhn-author { flex-wrap: wrap; row-gap: 4px; }
-      .yhn-author-right { margin-left: auto; }
+      .yhn-author { flex-wrap: nowrap; gap: 6px; }
+      .yhn-author-left { flex: 1; min-width: 0; flex-wrap: nowrap; overflow: hidden; }
+      .yhn-username { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 44vw; }
+      .yhn-uid { display: none; }
+      .yhn-date { white-space: nowrap; flex-shrink: 0; }
+      .yhn-comment.is-tools-open > .yhn-author { flex-wrap: wrap; row-gap: 4px; }
+      .yhn-comment.is-tools-open > .yhn-author .yhn-author-right { margin-left: auto; }
       .yhn-expand-line { width: 14px; }
       .yhn-expand-line::after { left: 5px; }
       .yhn-tg-album { max-width: 100%; }
@@ -3214,7 +3231,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.6.2 已成功加载');
+    console.log('[YaohuoKit] v1.6.3 已成功加载');
   }
 
   if (document.readyState === 'loading') {
