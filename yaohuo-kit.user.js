@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.10.3
+// @version      1.10.4
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.10.3';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.10.4';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
 
   const STORAGE_KEYS = {
@@ -312,15 +312,17 @@
     if (!container || !state.config.autoCollapseImages) return;
     const MAX_VISIBLE = 6;
 
-    const createAlbumNode = (imgEntries) => {
+    const createAlbumNode = (imgEntries, opts = {}) => {
+      const { allowPortraitAuto = true, forceFoldBar = false } = opts;
       const total = imgEntries.length;
       const hiddenCount = Math.max(0, total - MAX_VISIBLE);
-      const isPortraitGroup = imgEntries.some((it) => it.isPortrait);
+      const isPortraitGroup = allowPortraitAuto && imgEntries.some((it) => it.isPortrait);
       const gridClass = total === 2 ? 'cols-2' : (total === 4 && !isPortraitGroup ? 'cols-2' : 'cols-3');
 
       const album = document.createElement('div');
-      album.className = `yhn-tg-album ${isPortraitGroup ? 'is-portrait' : ''} ${hiddenCount > 0 ? 'is-collapsed' : ''}`;
+      album.className = `yhn-tg-album ${isPortraitGroup ? 'is-portrait' : ''} ${hiddenCount > 0 || forceFoldBar ? 'is-collapsed' : ''} ${total >= 2 ? 'is-swipeable' : ''}`;
       album.dataset.total = String(total);
+      album.dataset.albumId = `alb_${Math.random().toString(36).slice(2, 9)}`;
 
       const grid = document.createElement('div');
       grid.className = `yhn-tg-grid ${gridClass}`;
@@ -334,13 +336,17 @@
         cleanImg.src = entry.src;
         cleanImg.setAttribute('referrerpolicy', 'no-referrer');
         cleanImg.setAttribute('loading', 'lazy');
+        cleanImg.setAttribute('decoding', 'async');
         cleanImg.className = 'yhn-tg-img';
-        // 图片加载完成后如果实际是竖长图（高 > 宽 * 1.35），自动切为竖图友好比例在一行并排展示
-        cleanImg.addEventListener('load', () => {
-          if (cleanImg.naturalHeight > cleanImg.naturalWidth * 1.35) {
-            album.classList.add('is-portrait');
-          }
-        }, { once: true });
+        // 图片加载完成后如果实际是竖长图（高 > 宽 * 1.35 且不是超长拼接长图），自动切为竖图友好比例在一行并排展示
+        if (allowPortraitAuto) {
+          cleanImg.addEventListener('load', () => {
+            const ratio = cleanImg.naturalHeight / Math.max(1, cleanImg.naturalWidth);
+            if (ratio > 1.35 && ratio <= 3.2) {
+              album.classList.add('is-portrait');
+            }
+          }, { once: true });
+        }
         tile.appendChild(cleanImg);
 
         if (entry.note) {
@@ -365,7 +371,12 @@
       if (hiddenCount > 0) {
         const footer = document.createElement('div');
         footer.className = 'yhn-tg-footer';
-        footer.innerHTML = `<span class="yhn-tg-count">🖼️ 共 ${total} 张图片（已折叠 ${hiddenCount} 张）</span><span class="yhn-tg-toggle" data-tg-toggle="1">展开全部 ▾</span>`;
+        footer.innerHTML = `<span class="yhn-tg-count">🖼️ 共 ${total} 张图片<span class="yhn-tg-pc-tip">（已折叠 ${hiddenCount} 张）</span><span class="yhn-tg-mb-tip"> · 左右滑动浏览</span></span><span class="yhn-tg-toggle" data-tg-toggle="1">展开全部 ▾</span>`;
+        album.appendChild(footer);
+      } else if (forceFoldBar && total >= 2) {
+        const footer = document.createElement('div');
+        footer.className = 'yhn-tg-footer yhn-tg-footer-compact';
+        footer.innerHTML = `<span class="yhn-tg-count">🖼️ 共 ${total} 张图片<span class="yhn-tg-mb-tip"> · 左右滑动浏览</span></span><span class="yhn-tg-toggle yhn-tg-mb-only" data-tg-toggle="1">网格展开 ▾</span>`;
         album.appendChild(footer);
       }
       return album;
@@ -443,6 +454,35 @@
         nodes.forEach((n) => n.remove());
       }
     });
+
+    // 3. 处理主帖中“文字 + 图1 + 文字 + 图2 + ...”的图文穿插多图（如 bbs-1617540.html）：
+    //    原地保留轻量可点击标签「🖼️ 图N」，并将全部图片收纳到底部紧凑类 TG 相册宫格，避免长图刷屏
+    if (container.classList.contains('yhn-post-content-body')) {
+      const looseImgs = Array.from(container.querySelectorAll('img')).filter((im) => !im.closest('.yhn-tg-album') && isContentImage(im));
+      if (looseImgs.length >= 2) {
+        const entries = looseImgs.map((im, idx) => ({
+          src: im.getAttribute('src') || im.src,
+          isPortrait: false,
+          note: `图 ${idx + 1}`
+        }));
+        const album = createAlbumNode(entries, { allowPortraitAuto: false, forceFoldBar: true });
+        const albumId = album.dataset.albumId;
+        looseImgs.forEach((im, idx) => {
+          const targetNode = (im.parentElement && im.parentElement.tagName === 'A' && im.parentElement.children.length === 1)
+            ? im.parentElement
+            : im;
+          const ref = document.createElement('span');
+          ref.className = 'yhn-inline-img-ref';
+          ref.dataset.inlineAlbum = albumId;
+          ref.dataset.inlineIndex = String(idx);
+          ref.textContent = `🖼️ 图${idx + 1}`;
+          if (targetNode.parentNode) {
+            targetNode.parentNode.replaceChild(ref, targetNode);
+          }
+        });
+        container.appendChild(album);
+      }
+    }
   }
 
   function checkPhotoLink2Img(dom) {
@@ -2753,12 +2793,16 @@
     const countEl = album.querySelector('.yhn-tg-count');
     const toggleEl = album.querySelector('.yhn-tg-toggle');
     if (countEl) {
-      countEl.textContent = collapsed
-        ? `🖼️ 共 ${total} 张图片（已折叠 ${hidden} 张）`
-        : `🖼️ 共 ${total} 张图片（已全部展开）`;
+      if (collapsed) {
+        countEl.innerHTML = hidden > 0
+          ? `🖼️ 共 ${total} 张图片<span class="yhn-tg-pc-tip">（已折叠 ${hidden} 张）</span><span class="yhn-tg-mb-tip"> · 左右滑动浏览</span>`
+          : `🖼️ 共 ${total} 张图片<span class="yhn-tg-mb-tip"> · 左右滑动浏览</span>`;
+      } else {
+        countEl.textContent = `🖼️ 共 ${total} 张图片（已全部展开）`;
+      }
     }
     if (toggleEl) {
-      toggleEl.textContent = collapsed ? '展开全部 ▾' : '收起图片 ▴';
+      toggleEl.textContent = collapsed ? (hidden > 0 ? '展开全部 ▾' : '网格展开 ▾') : '收起图片 ▴';
     }
   }
 
@@ -2799,6 +2843,19 @@
             }, 1200);
           }
         });
+        return;
+      }
+
+      // 图文穿插原地占位标签「🖼️ 图N」：点击直接打开对应相册灯箱并定位到该图
+      const inlineRef = target.closest('.yhn-inline-img-ref');
+      if (inlineRef) {
+        stopEvent(e);
+        const album = modalOverlay.querySelector(`.yhn-tg-album[data-album-id="${inlineRef.dataset.inlineAlbum}"]`);
+        if (album) {
+          const allImgs = Array.from(album.querySelectorAll('img.yhn-tg-img')).map((im) => im.src);
+          const idx = Number(inlineRef.dataset.inlineIndex || 0);
+          openImagePreview(allImgs[idx] || allImgs[0], allImgs, idx);
+        }
         return;
       }
 
@@ -3093,6 +3150,62 @@
       const img = previewOverlay.querySelector('img');
       if (img) img.style.transform = `scale(${previewState.scale})`;
     }, { passive: false });
+
+    // 移动端灯箱：支持单指左右滑动切图（带跟手回弹）+ 双击放大/还原
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchDeltaX = 0;
+    let touchSwiping = false;
+    let lastTapTime = 0;
+    previewOverlay.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+      touchDeltaX = 0;
+      touchSwiping = false;
+      const img = previewOverlay.querySelector('img');
+      if (img) img.style.transition = 'none';
+    }, { passive: true });
+    previewOverlay.addEventListener('touchmove', (e) => {
+      if (e.touches.length !== 1 || previewState.list.length <= 1 || previewState.scale > 1.05) return;
+      const dx = e.touches[0].clientX - touchStartX;
+      const dy = e.touches[0].clientY - touchStartY;
+      if (!touchSwiping && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        touchSwiping = true;
+      }
+      if (touchSwiping) {
+        e.preventDefault();
+        touchDeltaX = dx;
+        const img = previewOverlay.querySelector('img');
+        if (img) img.style.transform = `translateX(${dx}px) scale(${previewState.scale})`;
+      }
+    }, { passive: false });
+    previewOverlay.addEventListener('touchend', (e) => {
+      const img = previewOverlay.querySelector('img');
+      if (img) img.style.transition = 'transform 0.18s ease';
+      if (touchSwiping) {
+        const dx = touchDeltaX;
+        touchSwiping = false;
+        touchDeltaX = 0;
+        if (Math.abs(dx) > 48) {
+          stepImagePreview(dx < 0 ? 1 : -1);
+        } else if (img) {
+          img.style.transform = `scale(${previewState.scale})`;
+        }
+        return;
+      }
+      // 双击图片切换 1x <-> 2x 缩放
+      if (e.target && e.target.tagName === 'IMG') {
+        const now = Date.now();
+        if (now - lastTapTime < 280) {
+          previewState.scale = previewState.scale > 1.2 ? 1 : 2;
+          if (img) img.style.transform = `scale(${previewState.scale})`;
+          lastTapTime = 0;
+        } else {
+          lastTapTime = now;
+        }
+      }
+    }, { passive: true });
 
     // 鼠标悬浮帖子链接 140ms 自动静默预拉取，点击时几乎 0 延迟秒开
     let hoverTimer = null;
@@ -3428,12 +3541,34 @@
       color: var(--yhn-text-sub);
       background: var(--yhn-card-alt);
     }
+    .yhn-tg-footer-compact { display: none; }
+    .yhn-tg-mb-tip, .yhn-tg-mb-only { display: none; }
     .yhn-tg-toggle {
       color: var(--yhn-primary);
       font-weight: 600;
       cursor: pointer;
       user-select: none;
     }
+    .yhn-inline-img-ref {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      margin: 0 4px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--yhn-primary);
+      background: rgba(37, 99, 235, 0.08);
+      border: 1px solid rgba(37, 99, 235, 0.2);
+      cursor: pointer;
+      vertical-align: baseline;
+      user-select: none;
+    }
+    .yhn-inline-img-ref:hover {
+      background: rgba(37, 99, 235, 0.16);
+    }
+    .yhn-html-body img.yh-zoomable { cursor: zoom-in; }
     .yhn-tg-toggle:hover { text-decoration: underline; }
     .yhn-toolbar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px;
@@ -4047,6 +4182,34 @@
       .yhn-expand-line { width: 14px; }
       .yhn-expand-line::after { left: 5px; }
       .yhn-tg-album { max-width: 100%; }
+      /* 移动端折叠相册支持手指直接左右滑动浏览全部图片，点击“网格展开”可切为多行网格 */
+      .yhn-tg-album.is-swipeable.is-collapsed .yhn-tg-grid {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        -webkit-overflow-scrolling: touch;
+        gap: 6px;
+        padding: 6px;
+        background: var(--yhn-card-alt);
+        scrollbar-width: none;
+      }
+      .yhn-tg-album.is-swipeable.is-collapsed .yhn-tg-grid::-webkit-scrollbar { display: none; }
+      .yhn-tg-album.is-swipeable.is-collapsed .yhn-tg-tile {
+        flex: 0 0 62%;
+        scroll-snap-align: start;
+        border-radius: 8px;
+        aspect-ratio: 4 / 3;
+      }
+      .yhn-tg-album.is-swipeable.is-collapsed.is-portrait .yhn-tg-tile {
+        flex: 0 0 58%;
+      }
+      .yhn-tg-album.is-swipeable.is-collapsed .yhn-tg-extra { display: block !important; }
+      .yhn-tg-album.is-swipeable.is-collapsed .yhn-tg-more-mask { display: none !important; }
+      .yhn-tg-footer-compact { display: flex; }
+      .yhn-tg-pc-tip { display: none; }
+      .yhn-tg-mb-tip { display: inline; }
+      .yhn-tg-mb-only { display: inline; }
       /* 保留与桌面端一致的悬浮工具栏，小屏自动收拢为右下角紧凑浮条 */
       .yhn-side-actions {
         position: fixed;
