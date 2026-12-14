@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.5.0
+// @version      1.5.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：弹框看帖、楼中楼嵌套回复、100%原版回复框（含完整UBB与表情包）美化接入、类TG多图宫格自动折叠与灯箱切图、视觉色阶优化、上下文对话、列表预览、划词Base64解码、用户标签、楼层跳转、信箱弹框（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -1278,7 +1278,7 @@
           margin: 0 !important;
           padding: 2px !important;
           background: transparent !important;
-          overflow-x: hidden !important;
+          overflow: hidden !important;
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important;
         }
         body > *:not(.viewContent):not(#emoticon-container),
@@ -1293,6 +1293,7 @@
           background: transparent !important;
           border: none !important;
           box-shadow: none !important;
+          overflow: visible !important;
         }
         .sticky {
           position: static !important;
@@ -1301,6 +1302,7 @@
           background: transparent !important;
           box-shadow: none !important;
           border: none !important;
+          overflow: visible !important;
         }
         .ubb-box.reply {
           border-radius: 8px !important;
@@ -1337,19 +1339,30 @@
       `;
 
       const syncHeight = () => {
-        const popOpen = !!doc.querySelector('.ubb-pop.show, #emoticon-container[style*="block"], #emoticon-container.show');
         const sticky = doc.querySelector('.sticky');
-        const baseH = sticky ? Math.ceil(sticky.getBoundingClientRect().height + 24) : 240;
-        iframe.style.height = (popOpen ? Math.max(baseH, 460) : Math.max(baseH, 235)) + 'px';
+        let maxBottom = sticky ? Math.ceil(sticky.getBoundingClientRect().bottom + 16) : 240;
+        doc.querySelectorAll('.ubb-pop, #emoticon-container, .emoticon-popup').forEach((pop) => {
+          const cs = doc.defaultView ? doc.defaultView.getComputedStyle(pop) : null;
+          if (!cs || cs.display === 'none' || cs.visibility === 'hidden') return;
+          const rect = pop.getBoundingClientRect();
+          if (rect.height > 0) {
+            maxBottom = Math.max(maxBottom, Math.ceil(rect.bottom + 20));
+          }
+        });
+        iframe.style.height = Math.max(maxBottom, 235) + 'px';
       };
       syncHeight();
       setTimeout(syncHeight, 250);
 
       if (!doc.__yhnObs) {
         doc.__yhnObs = true;
-        const mo = new MutationObserver(syncHeight);
+        const mo = new MutationObserver(() => requestAnimationFrame(syncHeight));
         mo.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
-        doc.addEventListener('click', () => setTimeout(syncHeight, 60), true);
+        doc.addEventListener('click', () => {
+          setTimeout(syncHeight, 30);
+          setTimeout(syncHeight, 150);
+        }, true);
+        doc.addEventListener('input', () => setTimeout(syncHeight, 50), true);
       }
     } catch (e) {}
   }
@@ -1484,7 +1497,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.5.0 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.5.1 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -2356,6 +2369,8 @@
       border: none;
       display: block;
       background: transparent;
+      overflow: hidden;
+      transition: height 0.15s ease;
     }
     .yhn-native-mounted { position: static !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; background: transparent !important; overflow: visible !important; }
     .yhn-native-mounted .ubb-box.reply { border-radius: 8px !important; border: 1px solid var(--yhn-border) !important; background: var(--yhn-card) !important; }
@@ -2577,7 +2592,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.5.0 已成功加载');
+    console.log('[YaohuoKit] v1.5.1 已成功加载');
   }
 
   if (document.readyState === 'loading') {
