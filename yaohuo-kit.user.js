@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.7.1
+// @version      1.7.2
 // @author       juxiag
-// @description  妖火网轻量增强脚本：PC/移动端全适配、弹框看帖、楼中楼嵌套回复、100%原版回复框美化接入、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格自动折叠与灯箱切图、代码一键复制、上下文对话、列表预览、划词Base64解码、用户标签（零外部CDN依赖，绝不自动回复）
+// @description  妖火网轻量增强脚本：PC/移动端全适配、弹框看帖、楼中楼嵌套回复、100%原版回复框美化接入、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格自动折叠与灯箱切图、代码一键复制、上下文对话、划词Base64解码、用户标签（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
 // @icon         https://yaohuo.me/favicon.ico
 // @homepage     https://github.com/juxiag/yaohuo-kit
@@ -1526,14 +1526,6 @@
     let bodyHtml = '';
     if (t === 0) {
       bodyHtml = `
-        <div class="yhn-row">
-          <span>列表展示方式</span>
-          <div class="yhn-radio-group">
-            <span class="${c.viewType === 'simple' ? 'active' : ''}" data-cfg-set="viewType" data-val="simple">简洁</span>
-            <span class="${c.viewType === 'table' ? 'active' : ''}" data-cfg-set="viewType" data-val="table">默认</span>
-            <span class="${c.viewType === 'card' ? 'active' : ''}" data-cfg-set="viewType" data-val="card">卡片</span>
-          </div>
-        </div>
         <div class="yhn-row"><span>点击帖子以弹框显示楼中楼</span>${sw('clickPostItemOpenDetail', c.clickPostItemOpenDetail)}</div>
         <div class="yhn-row"><span>新标签页打开帖子（关闭弹框时生效）</span>${sw('newTabOpen', c.newTabOpen)}</div>
         <div class="yhn-row"><span>新标签页打开时立即切换</span>${sw('newTabOpenActive', c.newTabOpenActive)}</div>
@@ -1590,10 +1582,10 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.7.1 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.7.2 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
-            <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
+            <li>弹框快速看帖，支持悬浮预加载、渐进秒开与 ESC / 返回键关闭</li>
             <li>基于妖火精确楼层引用构建楼中楼嵌套与上下文对话抽屉</li>
             <li>图片点击灯箱缩放、正文超长折叠、划词 Base64 解码、用户标签</li>
             <li><b>安全声明：</b>绝不包含任何自动回复、自动发帖或自动刷楼逻辑。</li>
@@ -2165,78 +2157,7 @@
     renderImagePreview();
   }
 
-  // ==================== 列表页 & 空间页增强 ====================
-  function enhanceTopicList() {
-    const items = document.querySelectorAll('div.listdata');
-    items.forEach((row) => {
-      if (row.dataset.yhnEnhanced) return;
-      const a = row.querySelector('a.topic-link[href^="/bbs-"], a[href*="book_view.aspx"]');
-      const parsed = parseTopicLink(a);
-      if (!parsed) return;
-      row.dataset.yhnEnhanced = '1';
-      row.classList.add('yhn-list-item');
-
-      const btn = document.createElement('span');
-      btn.className = 'yhn-preview-btn';
-      btn.textContent = '预览';
-      btn.addEventListener('click', async (e) => {
-        stopEvent(e);
-        let box = row.querySelector('.yhn-inline-preview');
-        if (box) {
-          const hidden = box.style.display === 'none';
-          box.style.display = hidden ? 'block' : 'none';
-          btn.textContent = hidden ? '收起' : '预览';
-          return;
-        }
-        btn.textContent = '加载中...';
-        try {
-          let contentHtml = state.cache[parsed.id] && state.cache[parsed.id].contentHtml;
-          if (!contentHtml) {
-            const res = await fetch(parsed.href, { credentials: 'same-origin' });
-            const doc = parseHtmlToDoc(await res.text());
-            const tmp = getDefaultPost({ id: parsed.id });
-            YaohuoParser.parsePostDocument(doc, tmp);
-            contentHtml = tmp.contentHtml || '<i>（暂无正文内容）</i>';
-            state.cache[parsed.id] = { title: tmp.title, contentHtml, ts: Date.now() };
-            savePostCache(state.cache);
-          }
-          box = document.createElement('div');
-          box.className = 'yhn-inline-preview';
-          box.innerHTML = contentHtml;
-          buildTelegramImageAlbums(box);
-          box.addEventListener('click', (ev) => {
-            if (ev.target.dataset && (ev.target.dataset.tgExpand || ev.target.dataset.tgToggle)) {
-              ev.stopPropagation();
-              const album = ev.target.closest('.yhn-tg-album');
-              if (album) toggleTelegramAlbum(album);
-              return;
-            }
-            if (ev.target.tagName !== 'A' && ev.target.tagName !== 'IMG') {
-              openPostDetail(parsed.id, parsed.href, parsed.title, false);
-            }
-          });
-          row.appendChild(box);
-          btn.textContent = '收起';
-        } catch (err) {
-          btn.textContent = '预览';
-          showToast('预览加载失败', 'error');
-        }
-      });
-      row.appendChild(btn);
-    });
-
-    if (state.config.viewType === 'card') {
-      let delay = 0;
-      items.forEach((row) => {
-        const btn = row.querySelector('.yhn-preview-btn');
-        if (btn && btn.textContent === '预览') {
-          setTimeout(() => { if (btn.textContent === '预览') btn.click(); }, delay);
-          delay += 900;
-        }
-      });
-    }
-  }
-
+  // ==================== 空间页用户标签增强 ====================
   function enhanceMemberPage() {
     if (state.pageInfo.pageType !== PageType.Member || !state.config.openTag) return;
     const card = document.querySelector('.uinfo-profile-card');
@@ -2542,13 +2463,9 @@
       if (setEl) {
         const k = setEl.dataset.cfgSet;
         const v = setEl.dataset.val;
-        if (k === 'viewType' && v === 'card' && state.config.viewType !== 'card') {
-          if (!confirm('卡片模式会低速预拉取当前列表的帖子正文并缓存到本地，可能增加请求量，确定开启吗？')) return;
-        }
         state.config[k] = v;
         saveConfig(state.config);
         applyThemeAndStyle();
-        if (k === 'viewType' && v === 'card') enhanceTopicList();
         return renderSettingModal(true);
       }
       if (e.target.closest('[data-clear-cache]')) {
@@ -2736,20 +2653,6 @@
       --yhn-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
     }
     body.yhn-hide-origin-post > *:not(#yh-next-app):not(#emoticon-container):not(.emoticon-popup) { display: none !important; }
-
-    .yhn-preview-btn {
-      display: inline-block; margin-left: 8px; padding: 1px 7px; font-size: 12px;
-      border-radius: 4px; background: rgba(51, 112, 255, 0.12); color: #3370ff;
-      cursor: pointer; user-select: none;
-    }
-    .yhn-preview-btn:hover { background: rgba(51, 112, 255, 0.22); }
-    .yhn-inline-preview {
-      margin: 8px 0 4px; padding: 10px 12px; border-radius: 8px;
-      background: rgba(127, 127, 127, 0.08); border: 1px solid rgba(127, 127, 127, 0.2);
-      max-height: 260px; overflow: auto; font-size: 13px; line-height: 1.6; cursor: pointer;
-    }
-    .yhn-inline-preview img { max-width: 100%; height: auto; }
-    body.yhn-simple-mode .listdata img[alt="附"], body.yhn-simple-mode .listdata .right { opacity: 0.55; }
 
     .yhn-fab-group {
       position: fixed; right: 16px; bottom: 20px; z-index: 99990;
@@ -3356,13 +3259,7 @@
 
     applyThemeAndStyle();
     bindEvents();
-    enhanceTopicList();
     enhanceMemberPage();
-
-    if (state.pageInfo.pageType === PageType.List) {
-      const mo = new MutationObserver(() => enhanceTopicList());
-      mo.observe(document.body, { childList: true });
-    }
 
     if (state.pageInfo.pageType === PageType.Post && state.config.autoOpenDetail) {
       // 等待妖火原版 UbbToolbar.js 初始化完成再挂载原版回复框，避免独立页回复框异常
@@ -3370,7 +3267,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.7.1 已成功加载');
+    console.log('[YaohuoKit] v1.7.2 已成功加载');
   }
 
   if (document.readyState === 'loading') {
