@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.8.0
+// @version      1.8.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit彩虹树/精致卡片/极简阅读）、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（Markdown/PDF/HTML/长图）、类TG多图宫格折叠、代码一键复制、上下文对话（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -792,6 +792,15 @@
     return `${pills}<span class="yhn-add-tag" data-add-tag-key="${escHtml(key)}" data-add-tag-name="${escHtml(name || key)}" title="给用户打标签">+标签</span>`;
   }
 
+  const RD_DOT_COLORS = ['#c26d3a', '#4f7cac', '#5b8a72', '#8c6bb1', '#b56576', '#6d8b74', '#b07d62', '#52796f'];
+
+  function getRdDotColor(seed) {
+    const s = String(seed || '0');
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+    return RD_DOT_COLORS[Math.abs(h) % RD_DOT_COLORS.length];
+  }
+
   function renderCommentNode(c) {
     const collapsed = state.collapsedFloors.has(c.floor);
     const useClean = state.config.commentDisplayType === CommentDisplayType.FloorInFloorNoCallUser && c.level > 0;
@@ -803,12 +812,15 @@
 
     const depth = Math.min(c.level || 0, 5);
     const childCount = c.replyCount || (c.children ? c.children.length : 0);
+    const firstChar = escHtml((Array.from(String(c.username || '?').trim())[0] || '?').toUpperCase());
+    const dotBg = getRdDotColor(c.uid || c.username);
 
     return `
-      <div class="yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : 'yhn-level-sub'} ${c.isOp ? 'is-op-comment' : ''}" data-floor="${c.floor}" data-depth="${depth}">
+      <div class="yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : 'yhn-level-sub'} ${c.isOp ? 'is-op-comment' : ''} ${collapsed ? 'is-collapsed' : ''}" data-floor="${c.floor}" data-depth="${depth}">
         <div class="yhn-author">
           <div class="yhn-author-left">
-            ${collapsed ? `<span class="yhn-expand-tag" data-toggle-collapse="${c.floor}" title="展开">▸${childCount ? ` 展开(${childCount + 1})` : ''}</span>` : ''}
+            <span class="yhn-rd-dot" style="background:${dotBg}" aria-hidden="true">${firstChar}</span>
+            ${collapsed ? `<span class="yhn-expand-tag" data-toggle-collapse="${c.floor}" title="展开"><span class="yhn-rd-plus">⊕</span> 展开${childCount ? ` (${childCount + 1} 条)` : ''}</span>` : ''}
             <a class="yhn-username ${c.isOp ? 'is-op' : ''}" href="${c.uid ? '/bbs/userinfo.aspx?touserid=' + escHtml(c.uid) : 'javascript:void(0)'}" target="_blank">${escHtml(c.username)}</a>
             ${c.uid ? `<span class="yhn-uid">#${escHtml(c.uid)}</span>` : ''}
             ${c.isOp ? `<span class="yhn-badge op">楼主</span>` : ''}
@@ -827,9 +839,17 @@
         </div>
         ${!collapsed ? `
           <div class="yhn-comment-body">
-            <div class="yhn-expand-line" data-toggle-collapse="${c.floor}" title="点击折叠/展开此楼"></div>
+            <div class="yhn-expand-line" data-toggle-collapse="${c.floor}" title="点击折叠/展开此楼">
+              <span class="yhn-rd-minus" title="折叠此分支">−</span>
+            </div>
             <div class="yhn-comment-main">
               <div class="yhn-html-wrap"><div class="yhn-html-body">${html}</div></div>
+              <div class="yhn-rd-actions">
+                ${state.user.isLogin ? `<span class="yhn-rd-act" data-reply-floor="${c.floor}">💬 回复</span>` : ''}
+                ${c.replyFloor > 0 ? `<span class="yhn-rd-act" data-context-floor="${c.floor}">🔗 上下文</span>` : ''}
+                <span class="yhn-rd-act" data-hide-floor="${c.floor}">隐藏</span>
+                ${state.config.openTag ? `<span class="yhn-rd-act" data-add-tag-key="${escHtml(tagKey)}" data-add-tag-name="${escHtml(c.username)}">+标签</span>` : ''}
+              </div>
               ${childrenHtml}
             </div>
           </div>
@@ -1641,7 +1661,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.8.0 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.8.1 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>弹框快速看帖，支持悬浮预加载、渐进秒开与 ESC / 返回键关闭</li>
@@ -3187,12 +3207,18 @@
     .yhn-about ul { padding-left: 18px; margin: 8px 0; }
     .yhn-about li { margin: 6px 0; }
 
-    /* ==================== 风格 2：Reddit 社区彩虹对话树风格 ==================== */
+    /* Reddit 专属元素默认隐藏（仅在 Reddit 风格显示，零额外网络请求） */
+    .yhn-rd-dot, .yhn-rd-minus, .yhn-rd-actions, .yhn-rd-plus { display: none; }
+
+    /* ==================== 风格 2：新版 Reddit (Shreddit) 圆弧支线对话树风格 ==================== */
     #yh-next-app.yhn-style-reddit {
-      --yhn-primary: #ff4500;
-      --yhn-nick: #0079d3;
+      --yhn-primary: #d93a00;
+      --yhn-nick: #1c1917;
       --yhn-nick-op: #0079d3;
-      --yhn-guide: #edeff1;
+      --yhn-date-rd: #b45309;
+      --yhn-rd-line: #d6c2b8;
+      --yhn-rd-line-deep: #e8d5cc;
+      --yhn-rd-line-hover: #7c2d12;
     }
     #yh-next-app.yhn-style-reddit.yhn-dark {
       --yhn-bg: #0b1416;
@@ -3200,43 +3226,160 @@
       --yhn-card-alt: #1a262d;
       --yhn-border: #25333b;
       --yhn-primary: #ff5414;
-      --yhn-nick: #4fbcff;
+      --yhn-nick: #e6edf3;
       --yhn-nick-op: #4fbcff;
-      --yhn-guide: #2b3a42;
+      --yhn-date-rd: #d99b66;
+      --yhn-rd-line: #3b4b54;
+      --yhn-rd-line-deep: #2b3942;
+      --yhn-rd-line-hover: #ff6b35;
     }
-    #yh-next-app.yhn-style-reddit .yhn-box {
-      border-radius: 12px;
-    }
+    #yh-next-app.yhn-style-reddit .yhn-box { border-radius: 12px; }
     #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-0 {
-      padding: 12px 18px;
+      padding: 14px 18px;
       border-bottom: 1px solid var(--yhn-border);
     }
+    #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-0:hover { background: transparent; }
     #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-sub {
-      padding: 6px 0 2px;
+      position: relative;
+      padding: 10px 0 0 0;
     }
-    #yh-next-app.yhn-style-reddit .yhn-badge.op {
-      background: #0079d3;
+    /* 纯本地圆点首字标识（零爬取，还原 Reddit 头像节点与支线衔接感） */
+    #yh-next-app.yhn-style-reddit .yhn-rd-dot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
       color: #fff;
-      border-radius: 10px;
-      padding: 1px 7px;
-      font-size: 10.5px;
+      font-size: 12px;
+      font-weight: 700;
+      flex-shrink: 0;
+      margin-right: 2px;
+      user-select: none;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-author { margin-bottom: 2px; }
+    #yh-next-app.yhn-style-reddit .yhn-author-tools { display: none !important; }
+    #yh-next-app.yhn-style-reddit .yhn-username { font-size: 13px; font-weight: 700; color: var(--yhn-nick); }
+    #yh-next-app.yhn-style-reddit .yhn-username.is-op { color: var(--yhn-nick-op); }
+    #yh-next-app.yhn-style-reddit .yhn-date { color: var(--yhn-date-rd); font-size: 12px; }
+    #yh-next-app.yhn-style-reddit .yhn-date::before { content: "• "; opacity: 0.7; }
+    #yh-next-app.yhn-style-reddit .yhn-badge.op {
+      background: #0079d3; color: #fff; border-radius: 10px; padding: 1px 7px; font-size: 10.5px;
     }
     #yh-next-app.yhn-style-reddit .yhn-floor {
-      border-radius: 12px;
-      font-weight: 600;
+      background: transparent; color: var(--yhn-text-muted); font-size: 11.5px; padding: 0 2px;
     }
-    /* Reddit 特色：按嵌套深度自动变色的彩虹竖线 */
-    #yh-next-app.yhn-style-reddit .yhn-expand-line { width: 20px; }
-    #yh-next-app.yhn-style-reddit .yhn-expand-line::after { width: 2px; left: 7px; opacity: 0.72; }
-    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="0"] > .yhn-comment-body > .yhn-expand-line::after { background: #ff4500; }
-    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="1"] > .yhn-comment-body > .yhn-expand-line::after { background: #0079d3; }
-    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="2"] > .yhn-comment-body > .yhn-expand-line::after { background: #46d160; }
-    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="3"] > .yhn-comment-body > .yhn-expand-line::after { background: #8b5cf6; }
-    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="4"] > .yhn-comment-body > .yhn-expand-line::after,
-    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="5"] > .yhn-comment-body > .yhn-expand-line::after { background: #f59e0b; }
-    #yh-next-app.yhn-style-reddit .yhn-expand-line:hover::after { width: 3px; opacity: 1; }
+    /* 左侧主干竖线 + 圆形 ⊖ 折叠按钮 */
+    #yh-next-app.yhn-style-reddit .yhn-comment-body { margin-top: 0; }
+    #yh-next-app.yhn-style-reddit .yhn-expand-line {
+      width: 28px;
+      flex-shrink: 0;
+      position: relative;
+      cursor: pointer;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-expand-line::after {
+      content: "";
+      position: absolute;
+      left: 11px;
+      top: 0;
+      bottom: 0;
+      width: 1.5px;
+      border-radius: 0;
+      background: var(--yhn-rd-line);
+      transition: background 0.15s;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="1"] > .yhn-comment-body > .yhn-expand-line::after,
+    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="2"] > .yhn-comment-body > .yhn-expand-line::after,
+    #yh-next-app.yhn-style-reddit .yhn-comment[data-depth="3"] > .yhn-comment-body > .yhn-expand-line::after {
+      background: var(--yhn-rd-line-deep);
+    }
+    #yh-next-app.yhn-style-reddit .yhn-expand-line:hover::after { background: var(--yhn-rd-line-hover) !important; }
+    #yh-next-app.yhn-style-reddit .yhn-rd-minus {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      position: sticky;
+      top: 12px;
+      margin-top: 18px;
+      margin-left: 4px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--yhn-card);
+      border: 1.5px solid var(--yhn-rd-line-hover);
+      color: var(--yhn-rd-line-hover);
+      font-size: 13px;
+      line-height: 1;
+      font-weight: 700;
+      z-index: 2;
+      transition: transform 0.12s, background 0.15s;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-expand-line:hover .yhn-rd-minus {
+      background: var(--yhn-rd-line-hover);
+      color: #fff;
+    }
+    /* 核心：子回复左侧圆弧 L 形连接线 ╰─，精准从父干竖线弯入子楼圆点 */
+    #yh-next-app.yhn-style-reddit .yhn-children {
+      margin-top: 2px;
+      padding-left: 0;
+      position: relative;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub::before {
+      content: "";
+      position: absolute;
+      left: -17px;
+      top: -6px;
+      width: 17px;
+      height: 29px;
+      border-left: 1.5px solid var(--yhn-rd-line);
+      border-bottom: 1.5px solid var(--yhn-rd-line);
+      border-bottom-left-radius: 12px;
+      pointer-events: none;
+    }
+    /* 最后一个子回复截断其下方多余的父级竖线延伸 */
+    #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub:last-child::after {
+      content: "";
+      position: absolute;
+      left: -18px;
+      top: 24px;
+      bottom: -4px;
+      width: 4px;
+      background: var(--yhn-card);
+      pointer-events: none;
+    }
+    /* 正文下方 Reddit 风格轻量操作栏 */
+    #yh-next-app.yhn-style-reddit .yhn-rd-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 4px;
+      margin-bottom: 2px;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-rd-act {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--yhn-text-sub);
+      padding: 3px 8px;
+      border-radius: 14px;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.15s, color 0.15s;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-rd-act:hover {
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text);
+    }
+    #yh-next-app.yhn-style-reddit .yhn-rd-plus { display: inline; font-weight: 700; }
+    #yh-next-app.yhn-style-reddit .yhn-expand-tag {
+      background: transparent;
+      color: var(--yhn-date-rd);
+      padding: 0 4px;
+      font-size: 12.5px;
+    }
     #yh-next-app.yhn-style-reddit .yhn-display-type .yhn-dt-btn.active {
-      background: #ff4500;
+      background: var(--yhn-primary);
       color: #fff;
     }
 
@@ -3462,7 +3605,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.8.0 已成功加载');
+    console.log('[YaohuoKit] v1.8.1 已成功加载');
   }
 
   if (document.readyState === 'loading') {
