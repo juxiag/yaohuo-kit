@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.5.2
+// @version      1.5.3
 // @author       juxiag
 // @description  妖火网轻量增强脚本：弹框看帖、楼中楼嵌套回复、100%原版回复框（含完整UBB与表情包）美化接入、类TG多图宫格自动折叠与灯箱切图、视觉色阶优化、上下文对话、列表预览、划词Base64解码、用户标签、楼层跳转、信箱弹框（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -279,9 +279,10 @@
 
   function isContentImage(img) {
     if (!img || img.tagName !== 'IMG') return false;
+    if (img.closest('.CopyButton, .CopyIcon')) return false;
     const src = img.getAttribute('src') || '';
     if (img.classList.contains('ubbemoji')) return false;
-    if (/(^|\/)(face|NetCSS\/Emoji|NetImages|XinZhang|bbs\/medal)\//i.test(src)) return false;
+    if (/(^|\/)(face|NetCSS\/Emoji|NetCSS\/SVG|NetImages|XinZhang|bbs\/medal)\//i.test(src)) return false;
     const w = Number(img.getAttribute('width') || 0);
     if (w > 0 && w <= 64) return false;
     return true;
@@ -1507,7 +1508,7 @@
     } else {
       bodyHtml = `
         <div class="yhn-about">
-          <h3>Yaohuo Kit v1.5.2 (妖火增强脚本)</h3>
+          <h3>Yaohuo Kit v1.5.3 (妖火增强脚本)</h3>
           <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
           <ul>
             <li>列表页「预览」与弹框快速看帖，支持 ESC / 返回键关闭</li>
@@ -1761,6 +1762,23 @@
     renderPostDetail();
   }
 
+  function copyTextSafe(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(() => copyTextFallback(text));
+    }
+    return Promise.resolve(copyTextFallback(text));
+  }
+
+  function copyTextFallback(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+  }
+
   function toggleTelegramAlbum(album) {
     if (!album) return;
     const collapsed = album.classList.toggle('is-collapsed');
@@ -1791,6 +1809,30 @@
 
       // 妖火原版回复框内部交互完全交还给原版 JS，避免脚本拦截点击/聚焦/表情弹出
       if (target.closest('#yhn-native-reply-mount')) {
+        return;
+      }
+
+      // 代码块复制按钮（适配妖火 .CodeContainer > .CopyButton）
+      const copyBtn = target.closest('.CopyButton');
+      if (copyBtn) {
+        stopEvent(e);
+        const container = copyBtn.closest('.CodeContainer') || copyBtn.closest('pre');
+        const codeEl = container && (container.querySelector('.CodeSnippet') || container.querySelector('code'));
+        const codeText = codeEl ? codeEl.textContent : '';
+        if (!codeText) return showToast('未找到可复制的代码内容', 'warning');
+        copyTextSafe(codeText).then(() => {
+          showToast('代码已复制', 'success');
+          const img = copyBtn.querySelector('img');
+          if (img) {
+            const origSrc = img.getAttribute('src') || '/NetCSS/SVG/Code/Copy.svg';
+            img.src = '/NetCSS/SVG/Code/Copied.svg';
+            img.classList.add('checkmark');
+            setTimeout(() => {
+              img.classList.remove('checkmark');
+              img.src = origSrc;
+            }, 1200);
+          }
+        });
         return;
       }
 
@@ -2194,6 +2236,54 @@
     .yhn-html-body .replay-other { font-size: 12.5px !important; color: var(--yhn-primary); margin-right: 4px; }
     .yhn-html-body .replay-other a { font-size: 12.5px !important; color: var(--yhn-primary); text-decoration: none; font-weight: 500; }
     .yhn-html-body .recolon { font-size: 12.5px; color: var(--yhn-text-muted); margin-right: 4px; }
+
+    /* 妖火代码块与复制按钮样式（兼容列表页弹框无 ALL.css 场景） */
+    .yhn-html-body pre.CodeContainer {
+      position: relative;
+      margin: 10px 0;
+      padding: 12px 42px 12px 14px;
+      border-radius: 8px;
+      background: var(--yhn-card-alt);
+      border: 1px solid var(--yhn-border);
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.6;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .yhn-html-body pre.CodeContainer code.CodeSnippet {
+      background: transparent;
+      color: var(--yhn-text);
+      white-space: pre;
+      font-family: inherit;
+    }
+    .yhn-html-body pre.CodeContainer .CopyButton {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 28px;
+      height: 28px;
+      padding: 4px;
+      border: 1px solid var(--yhn-border);
+      border-radius: 6px;
+      background: var(--yhn-card);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0.85;
+      transition: opacity 0.15s, border-color 0.15s;
+    }
+    .yhn-html-body pre.CodeContainer .CopyButton:hover {
+      opacity: 1;
+      border-color: var(--yhn-primary);
+    }
+    .yhn-html-body pre.CodeContainer .CopyButton img {
+      width: 16px !important;
+      height: 16px !important;
+      max-height: none !important;
+      cursor: pointer !important;
+      display: block;
+    }
 
     /* 类 Telegram 多图宫格自动折叠 */
     .yhn-tg-album {
@@ -2602,7 +2692,7 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    console.log('[YaohuoKit] v1.5.2 已成功加载');
+    console.log('[YaohuoKit] v1.5.3 已成功加载');
   }
 
   if (document.readyState === 'loading') {
