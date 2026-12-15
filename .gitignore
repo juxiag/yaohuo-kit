@@ -3,3 +3,4 @@ v2ex.txt
 Thumbs.db
 *.log
 node_modules/
+/yaohuo-kit.test.user.js

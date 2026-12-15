@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.11.1
+// @version      1.11.2
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,14 +48,18 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.1';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.2';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
+  const FAB_LABEL = '⚙ Yaohuo Kit';
+  const STORAGE_PREFIX = 'yaohuo-next-';
 
   const STORAGE_KEYS = {
-    CONFIG: 'yaohuo-next-config-v1',
-    TAGS: 'yaohuo-next-tags-v1',
-    CACHE: 'yaohuo-next-post-cache-v1',
-    UPDATE: 'yaohuo-next-update-v1'
+    CONFIG: STORAGE_PREFIX + 'config-v1',
+    TAGS: STORAGE_PREFIX + 'tags-v1',
+    CACHE: STORAGE_PREFIX + 'post-cache-v1',
+    UPDATE: STORAGE_PREFIX + 'update-v1',
+    UID: STORAGE_PREFIX + 'uid',
+    USERNAME: STORAGE_PREFIX + 'uname'
   };
 
   // ==================== GM 兼容包装 ====================
@@ -90,7 +94,6 @@
   };
 
   // ==================== 工具函数 ====================
-  const clone = (v) => JSON.parse(JSON.stringify(v));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const escHtml = (s) => String(s == null ? '' : s)
     .replace(/&/g, '&amp;')
@@ -170,12 +173,14 @@
     try { localStorage.setItem(STORAGE_KEYS.TAGS, JSON.stringify(clean)); } catch (e) {}
   }
 
+  const cacheCutoff = () => Date.now() - 3 * 24 * 3600 * 1000;
+
   function loadPostCache() {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.CACHE);
       if (!raw) return {};
       const parsed = JSON.parse(raw);
-      const cutoff = Date.now() - 3 * 24 * 3600 * 1000;
+      const cutoff = cacheCutoff();
       const out = {};
       Object.keys(parsed).forEach((k) => {
         if (parsed[k] && parsed[k].ts > cutoff) out[k] = parsed[k];
@@ -188,15 +193,17 @@
 
   function savePostCache(cache) {
     try {
-      const keys = Object.keys(cache);
+      const cutoff = cacheCutoff();
+      const keys = Object.keys(cache).filter((k) => {
+        if (cache[k].ts > cutoff) return true;
+        delete cache[k];
+        return false;
+      });
       if (keys.length > 120) {
-        keys.sort((a, b) => (cache[b].ts || 0) - (cache[a].ts || 0));
-        const trimmed = {};
-        keys.slice(0, 100).forEach((k) => { trimmed[k] = cache[k]; });
-        localStorage.setItem(STORAGE_KEYS.CACHE, JSON.stringify(trimmed));
-      } else {
-        localStorage.setItem(STORAGE_KEYS.CACHE, JSON.stringify(cache));
+        keys.sort((a, b) => cache[b].ts - cache[a].ts);
+        keys.slice(100).forEach((k) => delete cache[k]);
       }
+      localStorage.setItem(STORAGE_KEYS.CACHE, JSON.stringify(cache));
     } catch (e) {}
   }
 
@@ -224,7 +231,8 @@
       isFavorite: false,
       replyList: [],
       nestedReplies: [],
-      nestedRedundReplies: []
+      byFloor: new Map(),
+      completedAhead: new Set()
     }, extra);
   }
 
@@ -278,14 +286,14 @@
       user.isLogin = true;
     }
     if (user.uid) {
-      try { localStorage.setItem('yaohuo-next-uid', user.uid); } catch (e) {}
+      try { localStorage.setItem(STORAGE_KEYS.UID, user.uid); } catch (e) {}
     } else {
-      try { user.uid = localStorage.getItem('yaohuo-next-uid') || ''; } catch (e) {}
+      try { user.uid = localStorage.getItem(STORAGE_KEYS.UID) || ''; } catch (e) {}
     }
     if (user.username) {
-      try { localStorage.setItem('yaohuo-next-uname', user.username); } catch (e) {}
+      try { localStorage.setItem(STORAGE_KEYS.USERNAME, user.username); } catch (e) {}
     } else {
-      try { user.username = localStorage.getItem('yaohuo-next-uname') || ''; } catch (e) {}
+      try { user.username = localStorage.getItem(STORAGE_KEYS.USERNAME) || ''; } catch (e) {}
     }
     return user;
   }
@@ -460,7 +468,7 @@
     }
   }
 
-  function checkPhotoLink2Img(dom) {
+  function prepareImages(dom) {
     if (!dom) return;
     dom.querySelectorAll('a').forEach((a) => {
       const href = a.getAttribute('href') || '';
@@ -471,6 +479,10 @@
         a.textContent = '';
         a.appendChild(img);
       }
+    });
+    dom.querySelectorAll('img').forEach((im) => {
+      if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
+      if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
     });
   }
 
@@ -518,24 +530,10 @@
         }
 
         const bbscontent = contentBox.querySelector('.bbscontent');
-        if (bbscontent) {
-          const bodyClone = bbscontent.cloneNode(true);
-          checkPhotoLink2Img(bodyClone);
-          bodyClone.querySelectorAll('img').forEach((im) => {
-            if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
-            if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
-          });
-          post.contentHtml = bodyClone.innerHTML;
-        } else {
-          const fallbackClone = contentBox.cloneNode(true);
-          fallbackClone.querySelectorAll('.Postinfo, .paibi, .xuanshang').forEach((el) => el.remove());
-          checkPhotoLink2Img(fallbackClone);
-          fallbackClone.querySelectorAll('img').forEach((im) => {
-            if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
-            if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
-          });
-          post.contentHtml = fallbackClone.innerHTML;
-        }
+        const body = (bbscontent || contentBox).cloneNode(true);
+        if (!bbscontent) body.querySelectorAll('.Postinfo, .paibi, .xuanshang').forEach((el) => el.remove());
+        prepareImages(body);
+        post.contentHtml = body.innerHTML;
       }
 
       const opBox = doc.querySelector('div.louzhuxinxi');
@@ -671,11 +669,7 @@
           const cClone = contentEl.cloneNode(true);
           // 清理妖火原版无作用的“查看对话”按钮（本脚本已自带上下文抽屉）
           cClone.querySelectorAll('.reply-quote-chat').forEach((el) => el.remove());
-          checkPhotoLink2Img(cClone);
-          cClone.querySelectorAll('img').forEach((im) => {
-            if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
-            if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
-          });
+          prepareImages(cClone);
           replyContentHtml = cClone.innerHTML;
 
           const replayOther = contentEl.querySelector('.replay-other');
@@ -689,21 +683,14 @@
           const qNick = contentEl.querySelector('.reply-quote-nick');
           if (qNick && qNick.textContent.trim()) replyUsers.push(qNick.textContent.trim());
 
-          const retext = contentEl.querySelector('.retext');
+          const retext = cClone.querySelector('.retext');
           if (retext) {
-            const rClone = retext.cloneNode(true);
-            checkPhotoLink2Img(rClone);
-            rClone.querySelectorAll('img').forEach((im) => {
-              if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
-              if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
-            });
-            hideCallHtml = rClone.innerHTML;
-            dupSig = calcSigFromNode(rClone);
+            hideCallHtml = retext.innerHTML;
+            dupSig = calcSigFromNode(retext);
           } else {
-            const cleanClone = cClone.cloneNode(true);
-            cleanClone.querySelectorAll('.reply-quote, .replay-other, .recolon').forEach((el) => el.remove());
-            hideCallHtml = cleanClone.innerHTML.trim() || replyContentHtml;
-            dupSig = calcSigFromNode(cleanClone);
+            cClone.querySelectorAll('.reply-quote, .replay-other, .recolon').forEach((el) => el.remove());
+            hideCallHtml = cClone.innerHTML.trim() || replyContentHtml;
+            dupSig = calcSigFromNode(cClone);
           }
         }
 
@@ -786,11 +773,7 @@
           const retextEl = node.querySelector('.retext');
           if (retextEl) {
             const rClone = retextEl.cloneNode(true);
-            checkPhotoLink2Img(rClone);
-            rClone.querySelectorAll('img').forEach((im) => {
-              if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
-              if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
-            });
+            prepareImages(rClone);
             hideCallHtml = rClone.innerHTML.trim();
             dupSig = calcSigFromNode(rClone);
             if (reotherEl) {
@@ -807,11 +790,7 @@
           } else {
             const cClone = node.cloneNode(true);
             cClone.querySelectorAll('.floornumber, .replyicon, .renick, .reother, .recolon, .view-reply-time, .redate, .retime, a[href*="book_re.aspx"], a[href*="SendMoney"], a[href*="userinfo.aspx"]').forEach((el) => el.remove());
-            checkPhotoLink2Img(cClone);
-            cClone.querySelectorAll('img').forEach((im) => {
-              if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
-              if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
-            });
+            prepareImages(cClone);
             hideCallHtml = cClone.innerHTML
               .replace(/^\s*(?:\[\s*\d*\s*楼?\s*\]|\[\s*\]|\(\s*:?\s*|:\s*)+/g, '')
               .replace(/\(\s*\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?\s*\)\s*$/g, '')
@@ -846,7 +825,7 @@
     async fetchReplyPage(post, pageNo) {
       const url = `${location.origin}/bbs/book_re.aspx?action=class&siteid=${post.siteid || '1000'}&classid=${post.classid || '0'}&id=${post.id}&ot=0&page=${pageNo}`;
       const res = await fetch(url, { credentials: 'same-origin' });
-      if (!res.ok) return { replies: [], totalPages: post.totalPages };
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       const html = await res.text();
       const doc = parseHtmlToDoc(html);
       let totalPages = post.totalPages;
@@ -855,61 +834,37 @@
         const m = tip.textContent.match(/(\d+)\s*\/\s*(\d+)/);
         if (m) totalPages = Math.max(totalPages, Number(m[2]));
       }
-      return { replies: this.parseRepliesFromDoc(doc, post.member.uid), totalPages };
+      const replies = this.parseRepliesFromDoc(doc, post.member.uid);
+      if (!replies.length) throw new Error(`第 ${pageNo} 页未解析到回复`);
+      return { replies, totalPages };
     },
 
     buildReplyTrees(post, rawReplies) {
-      const mapByFloor = new Map();
-      rawReplies.forEach((r) => {
-        if (!mapByFloor.has(r.floor)) mapByFloor.set(r.floor, r);
-      });
-      const sorted = Array.from(mapByFloor.values()).sort((a, b) => a.floor - b.floor);
-      sorted.forEach((r) => {
-        if (r.replyFloor > 0 && !r.replyUsers.length) {
-          const parent = mapByFloor.get(r.replyFloor);
-          if (parent) r.replyUsers = [parent.username];
-        }
-      });
-      post.replyList = sorted;
-      post.replyCount = sorted.length;
-      post.nestedReplies = this._buildNested(clone(sorted), false);
-      post.nestedRedundReplies = this._buildNested(clone(sorted), true);
-      return post;
-    },
-
-    _buildNested(list, redundant) {
+      // 导出与平铺用原始楼层；展示树只复制结构，重复楼号保留先到的版本。
       const byFloor = new Map();
-      list.forEach((item) => {
-        item.children = [];
-        item.level = 0;
-        byFloor.set(item.floor, item);
-      });
+      for (const r of rawReplies) if (!byFloor.has(r.floor)) byFloor.set(r.floor, r);
+      const sorted = Array.from(byFloor.values()).sort((a, b) => a.floor - b.floor);
       const roots = [];
-      list.forEach((item) => {
-        const parent = (item.replyFloor > 0 && item.replyFloor < item.floor && byFloor.has(item.replyFloor))
-          ? byFloor.get(item.replyFloor)
-          : null;
+      let maxLevel = 0;
+      for (const r of sorted) {
+        const ref = r.replyFloor > 0 && byFloor.get(r.replyFloor);
+        if (ref && !r.replyUsers.length) r.replyUsers = [ref.username];
+        const parent = r.replyFloor < r.floor && ref;
+        const item = { ...r, children: [], level: parent ? parent.level + 1 : 0, replyCount: 0 };
+        byFloor.set(r.floor, item);
+        maxLevel = Math.max(maxLevel, item.level);
         if (parent) {
-          item.level = parent.level + 1;
           parent.children.push(item);
-          if (redundant) {
-            const dup = clone(item);
-            dup.children = [];
-            dup.level = 0;
-            dup.isDup = true;
-            roots.push(dup);
-          }
         } else {
           roots.push(item);
         }
-      });
-      const count = (node) => {
-        node.children.sort((a, b) => a.floor - b.floor);
-        node.replyCount = node.children.reduce((acc, c) => acc + 1 + count(c), 0);
-        return node.replyCount;
-      };
-      roots.forEach(count);
-      return roots;
+      }
+      // 父楼号严格小于子楼号，逆序时子树计数已完整。
+      for (let i = sorted.length - 1; i >= 0; i--) {
+        const item = byFloor.get(sorted[i].floor);
+        if (item.level) byFloor.get(item.replyFloor).replyCount += item.replyCount + 1;
+      }
+      return Object.assign(post, { replyList: sorted, replyCount: sorted.length, nestedReplies: roots, byFloor, maxLevel });
     }
   };
 
@@ -927,7 +882,6 @@
     bgFetchingPages: false,
     loadingMore: false,
     prefetchCache: new Map(), // url -> Promise<string> 悬浮预加载缓存
-    openSeq: 0, // 防止快速切换帖子时旧请求回写
     showRelation: false,
     relationTarget: null,
     isSticky: false,
@@ -972,22 +926,6 @@
     }
   }
 
-  // 提取回复内容的规范化签名（优先使用解析阶段预计算的 _dupSig，避免重复 DOMParser 卡顿）
-  function getReplySignature(c) {
-    if (typeof c._dupSig === 'string') return c._dupSig;
-    const html = c.hideCallUserReplyContent || c.reply_content || '';
-    const doc = parseHtmlToDoc(`<div>${html}</div>`);
-    const text = (doc.body.textContent || '')
-      .toLowerCase()
-      .replace(/\s+/g, '')
-      .replace(/[！!。.~～,，…、？?·\-_=+]+$/g, '');
-    const imgs = Array.from(doc.querySelectorAll('img'))
-      .map((im) => (im.getAttribute('src') || '').trim())
-      .filter(Boolean);
-    c._dupSig = (!text && !imgs.length) ? '' : `${text}||${imgs.join(',')}`;
-    return c._dupSig;
-  }
-
   // 智能聚合重复/复读回复（保留 OP、保留有子回复的讨论楼；同内容 ≥ 3 条时折叠归组）
   function groupDuplicateNodes(nodes) {
     state.dupCollapsedCount = 0;
@@ -995,9 +933,9 @@
 
     const sigCounts = new Map();
     nodes.forEach((n) => {
-      const hasChildren = n.children && n.children.length > 0;
+      const hasChildren = visibleChildren(n).length > 0;
       if (n.isOp || hasChildren) return;
-      const sig = getReplySignature(n);
+      const sig = n._dupSig;
       if (!sig) return;
       sigCounts.set(sig, (sigCounts.get(sig) || 0) + 1);
     });
@@ -1006,12 +944,12 @@
     const result = [];
 
     nodes.forEach((n) => {
-      const hasChildren = n.children && n.children.length > 0;
+      const hasChildren = visibleChildren(n).length > 0;
       if (n.isOp || hasChildren) {
         result.push(n);
         return;
       }
-      const sig = getReplySignature(n);
+      const sig = n._dupSig;
       if (!sig || (sigCounts.get(sig) || 0) < 3) {
         result.push(n);
         return;
@@ -1030,29 +968,27 @@
   }
 
   // ==================== 帖子详情渲染 ====================
+  const visible = (r) => !state.hiddenFloors.has(r.floor);
+  const visibleChildren = (r) => state.hiddenFloors.size ? r.children.filter(visible) : r.children;
+
   function getDisplayReplies() {
     const dt = state.config.commentDisplayType;
-    const filterHidden = (nodes) => nodes
-      .filter((n) => !state.hiddenFloors.has(n.floor))
-      .map((n) => ({ ...n, children: n.children ? filterHidden(n.children) : [] }));
-
-    let out;
+    const { replyList, nestedReplies, byFloor, member } = state.post;
+    let out = replyList;
     if (dt === CommentDisplayType.FloorInFloorNoCallUser || dt === CommentDisplayType.FloorInFloor) {
-      out = filterHidden(state.post.nestedReplies);
+      out = nestedReplies;
     } else if (dt === CommentDisplayType.FloorInFloorNested) {
-      out = filterHidden(state.post.nestedRedundReplies);
+      out = replyList.map((r) => {
+        const node = byFloor.get(r.floor);
+        return node.level ? { ...r, isDup: true } : node;
+      });
     } else if (dt === CommentDisplayType.New) {
-      out = filterHidden(clone(state.post.replyList).reverse().map((r) => ({ ...r, level: 0, children: [] })));
+      out = replyList.slice().reverse();
     } else if (dt === CommentDisplayType.OnlyOp) {
-      return filterHidden(
-        state.post.replyList
-          .filter((r) => r.isOp || (state.post.member.username && r.username === state.post.member.username))
-          .map((r) => ({ ...r, level: 0, children: [] }))
-      );
-    } else {
-      out = filterHidden(state.post.replyList.map((r) => ({ ...r, level: 0, children: [] })));
+      state.dupCollapsedCount = 0;
+      return replyList.filter((r) => visible(r) && (r.isOp || (member.username && r.username === member.username)));
     }
-    return groupDuplicateNodes(out);
+    return groupDuplicateNodes(state.hiddenFloors.size ? out.filter(visible) : out);
   }
 
   function getDisplayModeLabel(dt) {
@@ -1084,17 +1020,25 @@
   }
 
   function renderCommentNode(c) {
+    return renderComment(c, null);
+  }
+
+  function renderComment(c, view) {
     const collapsed = state.collapsedFloors.has(c.floor);
     const useClean = state.config.commentDisplayType === CommentDisplayType.FloorInFloorNoCallUser && c.level > 0;
     const html = useClean ? c.hideCallUserReplyContent : c.reply_content;
     const tagKey = c.uid || c.username;
-    const childrenHtml = (!collapsed && c.children && c.children.length)
-      ? `<div class="yhn-children">${c.children.map(renderCommentNode).join('')}</div>`
+    const children = visibleChildren(c);
+    // 分段解析深链，避免浏览器在 HTML 嵌套上限处把子楼提升为兄弟楼。
+    const childrenHtml = (!collapsed && children.length)
+      ? ((c.level + 1) % 64 === 0
+        ? `<div class="yhn-children" data-next-tree="${c.floor}"></div>`
+        : `<div class="yhn-children">${children.map(renderCommentNode).join('')}</div>`)
       : '';
 
     const depth = Math.min(c.level || 0, 5);
-    const hasChildren = !!(c.children && c.children.length);
-    const childCount = c.replyCount || (c.children ? c.children.length : 0);
+    const hasChildren = children.length > 0;
+    const childCount = c.replyCount || children.length;
     const firstChar = escHtml((Array.from(String(c.username || '?').trim())[0] || '?').toUpperCase());
     const dotBg = getRdDotColor(c.uid || c.username);
 
@@ -1102,7 +1046,7 @@
     const dupGroupKey = c._dupGroupKey || '';
     const dupExpanded = dupGroupKey && state.expandedDupGroups.has(dupGroupKey);
     let dupBarHtml = '';
-    if (dupItems.length) {
+    if (!collapsed && dupItems.length) {
       const sampleNames = Array.from(new Set(dupItems.map((d) => d.username))).slice(0, 3).join('、');
       const moreTail = dupItems.length > 3 ? ` 等 ${dupItems.length} 人` : '';
       dupBarHtml = `
@@ -1128,8 +1072,8 @@
       `;
     }
 
-    return `
-      <div class="yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : 'yhn-level-sub'} ${c.isOp ? 'is-op-comment' : ''} ${hasChildren ? 'has-children' : 'no-children'} ${collapsed ? 'is-collapsed' : ''}" data-floor="${c.floor}" data-depth="${depth}">
+    const classes = `yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : 'yhn-level-sub'} ${c.isOp ? 'is-op-comment' : ''} ${hasChildren ? 'has-children' : 'no-children'} ${collapsed ? 'is-collapsed' : ''}`;
+    const inner = `
         <div class="yhn-author">
           <div class="yhn-author-left">
             <span class="yhn-rd-dot" style="background:${dotBg}" aria-hidden="true">${firstChar}</span>
@@ -1168,35 +1112,39 @@
             </div>
           </div>
         ` : ''}
-      </div>
+      `;
+    if (view) {
+      view.className = classes;
+      view.innerHTML = inner;
+      if (!collapsed) enhanceContent(view);
+      return;
+    }
+    return `
+      <div class="${classes}" data-floor="${c.floor}" data-depth="${depth}">${inner}</div>
     `;
   }
 
   function renderRelationPanelHtml() {
     if (!state.showRelation || !state.relationTarget) return '';
-    const all = state.post.replyList;
-    const byFloor = new Map(all.map((r) => [r.floor, r]));
+    const { replyList, byFloor } = state.post;
     const chain = new Set();
-
-    let cur = state.relationTarget;
-    let guard = 0;
-    while (cur && guard < 30) {
-      chain.add(cur.floor);
-      if (cur.replyFloor > 0 && byFloor.has(cur.replyFloor)) cur = byFloor.get(cur.replyFloor);
-      else break;
-      guard++;
+    const todo = [state.relationTarget.floor];
+    // 树只收录向前引用；单独保留异常逆向边，环由集合截断。
+    const reverse = new Map();
+    for (const r of replyList) {
+      if (r.replyFloor <= r.floor) continue;
+      if (!reverse.has(r.replyFloor)) reverse.set(r.replyFloor, []);
+      reverse.get(r.replyFloor).push(r.floor);
     }
-    let added = true;
-    while (added) {
-      added = false;
-      all.forEach((r) => {
-        if (!chain.has(r.floor) && r.replyFloor > 0 && chain.has(r.replyFloor)) {
-          chain.add(r.floor);
-          added = true;
-        }
-      });
+    while (todo.length) {
+      const r = byFloor.get(todo.pop());
+      if (!r || chain.has(r.floor)) continue;
+      chain.add(r.floor);
+      if (r.replyFloor > 0) todo.push(r.replyFloor);
+      for (const child of r.children) todo.push(child.floor);
+      for (const f of reverse.get(r.floor) || []) todo.push(f);
     }
-    const list = all.filter((r) => chain.has(r.floor)).sort((a, b) => a.floor - b.floor);
+    const list = replyList.filter((r) => chain.has(r.floor));
 
     return `
       <div class="yhn-relation-panel">
@@ -1221,10 +1169,27 @@
     `;
   }
 
+  function updateRelationPanel(target = null) {
+    state.relationTarget = target;
+    state.showRelation = !!target;
+    const main = modalOverlay.firstElementChild;
+    if (!main) return;
+    const actions = main.lastElementChild;
+    const old = actions.previousElementSibling;
+    if (old?.classList.contains('yhn-relation-panel')) old.remove();
+    if (target) {
+      actions.insertAdjacentHTML('beforebegin', renderRelationPanelHtml().trim());
+      enhanceContent(actions.previousElementSibling);
+    }
+  }
+
+  let displayedRoots = [];
   function renderCommentBoxInnerHtml() {
     const p = state.post;
+    flushPages(p);
     const dt = state.config.commentDisplayType;
     const replies = getDisplayReplies();
+    displayedRoots = replies;
     const nestedActive = [
       CommentDisplayType.FloorInFloorNoCallUser,
       CommentDisplayType.FloorInFloor,
@@ -1270,7 +1235,7 @@
 
       ${p.hasMorePages && !state.detailLoading ? `
         <div class="yhn-load-more-bar">
-          <button type="button" class="yhn-btn small" data-load-more="1" ${state.loadingMore ? 'disabled' : ''}>
+          <button type="button" class="yhn-btn small" data-load-more="1" ${state.loadingMore || state.bgFetchingPages ? 'disabled' : ''}>
             ${state.loadingMore ? '加载中...' : `加载下一页（${p.nextPageToLoad}/${p.totalPages}）`}
           </button>
           <button type="button" class="yhn-btn link small" data-load-all="1" ${state.loadingMore ? 'disabled' : ''} style="margin-left:8px">
@@ -1287,11 +1252,22 @@
     const commentBox = modalOverlay.querySelector('.yhn-comment-box');
     if (!commentBox) return renderPostDetail();
     commentBox.innerHTML = renderCommentBoxInnerHtml();
-    if (state.config.autoCollapseImages) {
-      commentBox.querySelectorAll('.yhn-html-body').forEach((body) => {
-        buildTelegramImageAlbums(body);
-        body.querySelectorAll('.retext').forEach((rt) => buildTelegramImageAlbums(rt));
-      });
+    enhanceContent(commentBox);
+    if (state.showRelation) updateRelationPanel(state.relationTarget);
+  }
+
+  function updateComment(button) {
+    const current = button.closest('.yhn-comment');
+    const floor = Number(current?.dataset.floor);
+    if (!floor) return renderCommentsOnly();
+    // 冗余模式同一楼既可能是独立根，也可能在另一棵子树中。
+    const views = state.config.commentDisplayType === CommentDisplayType.FloorInFloorNested
+      ? modalOverlay.querySelectorAll(`.yhn-comment.yhn-floor-${floor}`) : [current];
+    for (const view of views) {
+      const node = view.classList.contains('yhn-level-0')
+        ? displayedRoots.find((r) => r.floor === floor) : state.post.byFloor.get(floor);
+      if (!node) return renderCommentsOnly();
+      renderComment(node, view);
     }
   }
 
@@ -1311,14 +1287,14 @@
     if (!state.bgFetchingPages) {
       mount.innerHTML = '<div class="yhn-sub-hint" style="padding:18px 0;text-align:center;">正在准备原版回复框...</div>';
       setTimeout(() => {
-        if (state.showDetail && !state.isStandalone && !state.replyIframeEl) mountNativeReplyIframe();
+        if (mount.isConnected && state.showDetail && !state.isStandalone && !state.replyIframeEl) mountNativeReplyIframe();
       }, 120);
       return;
     }
     mount.innerHTML = '<div class="yhn-sub-hint" style="padding:18px 0;text-align:center;">回复框将在浏览到底部或分页加载完成后自动就绪...</div>';
     if (typeof IntersectionObserver !== 'undefined') {
       replyIframeObserver = new IntersectionObserver((entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
+        if (mount.isConnected && entries.some((e) => e.isIntersecting)) {
           if (replyIframeObserver) {
             replyIframeObserver.disconnect();
             replyIframeObserver = null;
@@ -1330,6 +1306,56 @@
     }
   }
 
+  function replyHeading() {
+    const target = state.replyTarget;
+    return `<span>${target
+      ? `正在回复 <b>${escHtml(target.username || '')}</b> (#${target.floor}楼) <span class="yhn-link-btn" data-clear-reply-target="1" style="margin-left:8px">取消回复此楼</span>`
+      : '回复本帖（妖火原版编辑器）'}</span>
+      <div>
+        ${state.isSticky ? `<span class="yhn-link-btn" data-toggle-sticky="1" style="margin-right:12px">取消停靠</span>` : ''}
+        <span class="yhn-link-btn" data-scroll-top="1">回到顶部</span>
+      </div>`;
+  }
+
+  function updateReplyBox() {
+    const box = modalOverlay.querySelector('.yhn-reply-box');
+    if (!box) return;
+    box.classList.toggle('sticky', state.isSticky);
+    box.firstElementChild.innerHTML = replyHeading();
+    if (state.isStandalone) syncNativeReplyTargetInputs(state.nativeStickyEl);
+    else if (state.replyIframeUrl !== getReplyIframeUrl()) mountNativeReplyIframe();
+  }
+
+  function updateTags(key) {
+    modalOverlay.querySelectorAll('.yhn-add-tag').forEach((btn) => {
+      if (btn.dataset.addTagKey !== key) return;
+      while (btn.previousElementSibling?.classList.contains('yhn-user-tag')) btn.previousElementSibling.remove();
+      btn.outerHTML = renderUserTagsHtml(key, btn.dataset.addTagName);
+    });
+  }
+
+  function updateDetailOptions(key) {
+    if (!state.showDetail) return;
+    if (key === 'postWidth') modalOverlay.querySelector('.yhn-main-wrap').style.width = state.config.postWidth;
+    if (key === 'openTag') {
+      const { uid, username } = state.post.member;
+      const meta = modalOverlay.querySelector('.yhn-post-meta');
+      meta.querySelectorAll('.yhn-user-tag,.yhn-add-tag').forEach((el) => el.remove());
+      meta.insertAdjacentHTML('beforeend', renderUserTagsHtml(uid || username, username));
+    }
+    if (key === 'contentAutoCollapse' || key === 'autoCollapseImages') {
+      const body = modalOverlay.querySelector('.yhn-post-content-body');
+      if (body) {
+        const wrap = body.parentElement;
+        wrap.querySelector('.yhn-expand-btn')?.remove();
+        body.classList.remove('yhn-collapse-mask');
+        body.innerHTML = state.post.contentHtml || '<i>（暂无正文）</i>';
+        enhanceContent(wrap);
+      }
+    }
+    if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','groupDuplicateReplies','showToolbar','commentDisplayType'].includes(key)) renderCommentsOnly();
+  }
+
   function renderPostDetail() {
     if (!modalOverlay) return;
     if (replyIframeObserver) {
@@ -1337,12 +1363,9 @@
       replyIframeObserver = null;
     }
 
-    // 关键：重写 modalOverlay.innerHTML 前，先安全摘出已挂载的原版回复框 / 原版回复 iframe，防止重绘销毁或丢失用户输入
+    // 仅在切换整帖时重建外壳，阅读操作不移动原生编辑器。
     if (state.nativeStickyEl && modalOverlay.contains(state.nativeStickyEl)) {
       state.nativeStickyEl.remove();
-    }
-    if (state.replyIframeEl && modalOverlay.contains(state.replyIframeEl)) {
-      state.replyIframeEl.remove();
     }
 
     if (!state.showDetail) {
@@ -1411,17 +1434,7 @@
           <!-- 底部回复框：100% 复用妖火原版回复框（独立页直接挂载原版 DOM；弹框页同源内嵌原版回复框并美化样式，绝不自动提交） -->
           ${state.user.isLogin && p.actions.replyForm ? `
             <div class="yhn-box yhn-reply-box ${state.isSticky ? 'sticky' : ''}">
-              <div class="yhn-cell yhn-flex-between">
-                <span>
-                  ${state.replyTarget
-                    ? `正在回复 <b>${escHtml(state.replyTarget.username || '')}</b> (#${state.replyTarget.floor}楼) <span class="yhn-link-btn" data-clear-reply-target="1" style="margin-left:8px">取消回复此楼</span>`
-                    : '回复本帖（妖火原版编辑器）'}
-                </span>
-                <div>
-                  ${state.isSticky ? `<span class="yhn-link-btn" data-toggle-sticky="1" style="margin-right:12px">取消停靠</span>` : ''}
-                  <span class="yhn-link-btn" data-scroll-top="1">回到顶部</span>
-                </div>
-              </div>
+              <div class="yhn-cell yhn-flex-between">${replyHeading()}</div>
               <div class="yhn-pad" id="yhn-reply-slot">
                 <div id="yhn-native-reply-mount"></div>
               </div>
@@ -1454,9 +1467,24 @@
       }
     }
 
-    // 类 Telegram 多图宫格自动折叠（适用于正文与回复区）
+    enhanceContent(modalOverlay);
+  }
+
+  function enhanceContent(root) {
+    if (state.post.maxLevel >= 64) {
+      const pending = Array.from(root.querySelectorAll('.yhn-children[data-next-tree]'));
+      while (pending.length) {
+        const box = pending.pop();
+        const parent = state.post.byFloor.get(Number(box.dataset.nextTree));
+        delete box.dataset.nextTree;
+        if (!parent || box.closest('.yhn-html-body')) continue;
+        box.innerHTML = visibleChildren(parent).map(renderCommentNode).join('');
+        box.querySelectorAll('.yhn-children[data-next-tree]').forEach((el) => pending.push(el));
+      }
+    }
     if (state.config.autoCollapseImages) {
-      modalOverlay.querySelectorAll('.yhn-html-body').forEach((body) => {
+      root.querySelectorAll('.yhn-html-body').forEach((body) => {
+        if (!body.querySelector('img')) return;
         buildTelegramImageAlbums(body);
         body.querySelectorAll('.retext').forEach((rt) => buildTelegramImageAlbums(rt));
       });
@@ -1464,25 +1492,27 @@
 
     // 超长正文智能折叠：仅当高度 > 1500px 时才折叠到 900px（至少节省 600px，绝不只折一点点）
     if (state.config.contentAutoCollapse) {
-      modalOverlay.querySelectorAll('.yhn-html-wrap').forEach((wrap) => {
-        const body = wrap.querySelector('.yhn-html-body');
-        if (body && body.getBoundingClientRect().height > 1500) {
-          body.classList.add('yhn-collapse-mask');
-          const btn = document.createElement('div');
-          btn.className = 'yhn-expand-btn';
-          btn.textContent = '展开全文';
-          btn.onclick = (ev) => {
-            ev.stopPropagation();
-            body.classList.remove('yhn-collapse-mask');
-            btn.remove();
-          };
-          wrap.appendChild(btn);
-        }
-      });
+      const long = Array.from(root.querySelectorAll('.yhn-html-wrap > .yhn-html-body'))
+        .filter((body) => body.getBoundingClientRect().height > 1500);
+      for (const body of long) {
+        body.classList.add('yhn-collapse-mask');
+        const btn = document.createElement('div');
+        btn.className = 'yhn-expand-btn';
+        btn.textContent = '展开全文';
+        btn.onclick = (ev) => {
+          ev.stopPropagation();
+          body.classList.remove('yhn-collapse-mask');
+          btn.remove();
+        };
+        body.parentElement.appendChild(btn);
+      }
     }
   }
 
+  let hoverTimer;
   function fetchHtmlWithPrefetch(url, bypassPrefetch = false) {
+    clearTimeout(hoverTimer);
+    if (bypassPrefetch) state.prefetchCache.delete(url);
     if (!bypassPrefetch && state.prefetchCache.has(url)) {
       const p = state.prefetchCache.get(url);
       state.prefetchCache.delete(url);
@@ -1494,200 +1524,144 @@
     });
   }
 
-  // ==================== 帖子加载与操作（渐进秒开 + 后台并发补全分页） ====================
-  async function openPostDetail(id, href, title = '', fromCurrentDoc = false, isRefresh = false) {
-    const seq = ++state.openSeq;
-    const targetHref = href || `${location.origin}/bbs-${id}.html`;
-    const cached = !isRefresh ? state.cache[id] : null;
-    const post = getDefaultPost({
-      id,
-      href: targetHref,
-      title: (cached && cached.title) || title,
-      contentHtml: (cached && cached.contentHtml) || ''
-    });
+  // 一次打开只属于一个 post 对象；同帖刷新也会使旧任务失效。
+  const isCurrent = (post) => state.showDetail && state.post === post;
 
+  function resetDetailJobs() {
+    replyRefreshTimers.forEach(clearTimeout);
+    replyRefreshTimers = [];
+    state.bgFetchingPages = state.loadingMore = state.iframeSubmitted = false;
+    state.showRelation = false;
+    state.relationTarget = state.replyTarget = state.replyIframeEl = null;
+    state.replyIframeUrl = '';
+    displayedRoots = [];
+  }
+
+  async function openPostDetail(id, href, title = '', fromCurrentDoc = false, isRefresh = false) {
+    resetDetailJobs();
+    const cached = !isRefresh && state.cache[id]?.ts > cacheCutoff() ? state.cache[id] : null;
+    const post = getDefaultPost({
+      id, href: href || `${location.origin}/bbs-${id}.html`,
+      title: cached?.title || title, contentHtml: cached?.contentHtml || ''
+    });
     state.post = post;
     state.showDetail = true;
     state.detailLoading = !fromCurrentDoc && !cached;
-    state.bgFetchingPages = false;
-    state.showRelation = false;
     state.collapsedFloors.clear();
     state.hiddenFloors.clear();
     state.expandedDupGroups.clear();
-    state.replyTarget = null;
-    state.replyIframeEl = null;
-    state.replyIframeUrl = '';
-
-    if (!state.isStandalone && post.href && (!window.history.state || !window.history.state.yhnModal)) {
+    if (!state.isStandalone && !window.history.state?.yhnModal) {
       window.history.pushState({ yhnModal: true }, '', post.href);
     }
-
-    // 独立帖子页直接解析当前文档，0 延迟秒开
-    if (fromCurrentDoc) {
-      let allReplies = YaohuoParser.parsePostDocument(document, post);
-      post.loadedPages = allReplies.length > 0 ? 1 : 0;
-      if (post.actions.replyForm || post.actions.favForm) state.user.isLogin = true;
-      const needFallbackPage1 = allReplies.length === 0 && post.totalReplies > 0 && !!post.classid;
-      post.nextPageToLoad = needFallbackPage1 ? 1 : 2;
-      post.hasMorePages = needFallbackPage1 || post.totalPages > 1;
-      YaohuoParser.buildReplyTrees(post, allReplies);
-      state.detailLoading = false;
-      state.bgFetchingPages = !!(needFallbackPage1 || (post.totalPages > 1 && post.classid));
-      renderPostDetail();
-      if (state.bgFetchingPages) {
-        fetchRemainingPagesInBackground(post, seq);
-      }
-      return;
-    }
-
-    // 弹框模式：有缓存立刻先显示正文，无缓存才显示轻量 loading
-    renderPostDetail();
-
     try {
-      const html = await fetchHtmlWithPrefetch(post.href, isRefresh);
-      if (seq !== state.openSeq || !state.showDetail) return;
-
-      const doc = parseHtmlToDoc(html);
-      const page1Replies = YaohuoParser.parsePostDocument(doc, post);
-      post.loadedPages = page1Replies.length > 0 ? 1 : 0;
-      if (post.actions.replyForm || post.actions.favForm) {
-        state.user.isLogin = true;
+      let doc = document;
+      if (!fromCurrentDoc) {
+        renderPostDetail();
+        const html = await fetchHtmlWithPrefetch(post.href, isRefresh);
+        if (!isCurrent(post)) return;
+        doc = parseHtmlToDoc(html);
       }
-
-      if (post.contentHtml) {
-        state.cache[post.id] = { title: post.title, contentHtml: post.contentHtml, ts: Date.now() };
+      const replies = YaohuoParser.parsePostDocument(doc, post);
+      if (post.actions.replyForm || post.actions.favForm) state.user.isLogin = true;
+      if (!fromCurrentDoc && post.contentHtml) {
+        state.cache[id] = { title: post.title, contentHtml: post.contentHtml, ts: Date.now() };
         savePostCache(state.cache);
       }
-
-      const needFallbackPage1 = page1Replies.length === 0 && post.totalReplies > 0 && !!post.classid;
-      post.nextPageToLoad = needFallbackPage1 ? 1 : 2;
-      post.hasMorePages = needFallbackPage1 || post.totalPages > 1;
-      YaohuoParser.buildReplyTrees(post, page1Replies);
-
-      // 关键优化：第 1 页到达后立刻结束 loading 并渲染，不再傻等后续分页！
+      const missingFirst = !replies.length && post.totalReplies > 0 && !!post.classid;
+      post.loadedPages = missingFirst ? 0 : 1;
+      post.nextPageToLoad = post.loadedPages + 1;
+      post.hasMorePages = post.loadedPages < post.totalPages;
+      YaohuoParser.buildReplyTrees(post, replies);
       state.detailLoading = false;
-      state.bgFetchingPages = !!(needFallbackPage1 || (post.totalPages > 1 && post.classid));
+      state.bgFetchingPages = !!post.classid && post.hasMorePages && (missingFirst || autoLimit() > 1);
       renderPostDetail();
-
-      // 后续分页（或贴内关闭回复显示时的第 1 页兜底）在后台静默补全，补完后仅局部更新评论区
-      if (state.bgFetchingPages) {
-        fetchRemainingPagesInBackground(post, seq);
-      }
+      if (state.bgFetchingPages) return loadPages('auto');
     } catch (err) {
-      if (seq !== state.openSeq) return;
-      state.detailLoading = false;
+      if (!isCurrent(post)) return;
+      state.detailLoading = state.bgFetchingPages = false;
       showToast('帖子加载失败：' + err.message, 'error');
       renderPostDetail();
     }
   }
 
-  async function fetchRemainingPagesInBackground(post, seq) {
-    state.bgFetchingPages = true;
-    let merged = post.replyList.slice();
-    try {
-      // 兜底：若帖子页本身未输出回复（如用户妖火设置贴内显示 0 条回复或使用旧版模板），主动拉取 book_re.aspx 第 1 页
-      if (post.nextPageToLoad === 1) {
-        const r1 = await YaohuoParser.fetchReplyPage(post, 1).catch(() => ({ replies: [], totalPages: post.totalPages }));
-        if (seq !== state.openSeq || !state.showDetail) return;
-        const p1Replies = r1.replies || [];
-        merged = merged.concat(p1Replies);
-        post.totalPages = Math.max(post.totalPages || 1, r1.totalPages || 1);
-        if (post.totalReplies > p1Replies.length && p1Replies.length > 0) {
-          post.totalPages = Math.max(post.totalPages, Math.ceil(post.totalReplies / p1Replies.length));
-        }
-        post.loadedPages = 1;
-        post.nextPageToLoad = 2;
-        post.hasMorePages = post.loadedPages < post.totalPages;
-        YaohuoParser.buildReplyTrees(post, merged);
-        renderCommentsOnly();
+  const autoLimit = () => Math.max(1, Number(state.config.maxAutoFetchPages) || 8);
+
+  // 装载途中仅积累增量。显示、导出或任务结束时，合并到最新楼层，避免覆盖新内容。
+  function flushPages(post) {
+    if (!post.pendingReplies?.length) return;
+    YaohuoParser.buildReplyTrees(post, post.replyList.concat(post.pendingReplies));
+    post.pendingReplies = null;
+  }
+
+  function acceptPage(post, page, { replies, totalPages }) {
+    post.totalPages = Math.max(post.totalPages, totalPages || 1);
+    if (page === 1) post.totalPages = Math.max(post.totalPages, Math.ceil(post.totalReplies / replies.length));
+    if (!post.pendingReplies) post.pendingReplies = [];
+    for (const r of replies) post.pendingReplies.push(r);
+    // 只推进连续成功的页码；乱序成功的页跨过缺口后立即释放。
+    post.completedAhead.add(page);
+    while (post.completedAhead.delete(post.nextPageToLoad)) post.nextPageToLoad++;
+    post.loadedPages = post.nextPageToLoad - 1;
+    post.hasMorePages = post.loadedPages < post.totalPages;
+  }
+
+  async function loadPages(mode) {
+    const post = state.post;
+    const auto = mode === 'auto';
+    if (!isCurrent(post) || state.loadingMore || !post.hasMorePages) return;
+    if (!auto && state.bgFetchingPages) {
+      if (mode === 'all') post.loadAllAfterAuto = true;
+      return;
+    }
+    if (!auto) {
+      state.loadingMore = true;
+      const bar = modalOverlay.querySelector('.yhn-load-more-bar');
+      if (bar) {
+        bar.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        bar.firstElementChild.textContent = '加载中...';
       }
-
-      const maxPages = Math.min(post.totalPages || 1, Math.max(1, Number(state.config.maxAutoFetchPages) || 8));
-      if (maxPages > 1) {
-        const pages = [];
-        for (let p = Math.max(2, post.nextPageToLoad); p <= maxPages; p++) pages.push(p);
-
-        const BATCH = 2; // 2 并发拉取，降低 ASP.NET 会话锁排队抖动并防风控
-        for (let i = 0; i < pages.length; i += BATCH) {
-          if (seq !== state.openSeq || !state.showDetail) return;
-          const chunk = pages.slice(i, i + BATCH);
-          const results = await Promise.all(chunk.map((p) => YaohuoParser.fetchReplyPage(post, p).catch(() => ({ replies: [], totalPages: post.totalPages }))));
-          if (seq !== state.openSeq || !state.showDetail) return;
-          results.forEach((r) => {
-            post.totalPages = Math.max(post.totalPages, r.totalPages || 1);
-            merged = merged.concat(r.replies || []);
-          });
-          post.loadedPages = Math.max(post.loadedPages, chunk[chunk.length - 1]);
-        }
-        post.nextPageToLoad = post.loadedPages + 1;
-        post.hasMorePages = post.loadedPages < post.totalPages;
-        YaohuoParser.buildReplyTrees(post, merged);
+    }
+    const limit = autoLimit();
+    let cursor = post.nextPageToLoad;
+    let failed = false;
+    try {
+      while (isCurrent(post) && post.hasMorePages) {
+        const page = auto ? cursor : post.nextPageToLoad;
+        if (auto && page > Math.min(limit, post.totalPages)) break;
+        const batch = [page];
+        if (auto && page > 1 && page < Math.min(limit, post.totalPages)) batch.push(page + 1);
+        cursor += batch.length;
+        const results = await Promise.allSettled(batch.map((n) => YaohuoParser.fetchReplyPage(post, n)));
+        if (!isCurrent(post)) return;
+        results.forEach((result, i) => {
+          if (result.status === 'fulfilled') acceptPage(post, batch[i], result.value);
+          else failed = true;
+        });
+        if (mode === 'next' || (failed && (!auto || page === 1))) break;
+        if (auto && page === 1 && post.hasMorePages && limit > 1) renderCommentsOnly();
+        if (!auto && post.hasMorePages) await sleep(220);
       }
     } finally {
-      if (seq === state.openSeq) {
-        state.bgFetchingPages = false;
-        if (state.showDetail) {
-          renderCommentsOnly();
-          if (!state.isStandalone && state.user.isLogin && state.post.actions.replyForm && !state.replyIframeEl) {
-            mountNativeReplyIframe();
-          }
+      if (isCurrent(post)) {
+        state.bgFetchingPages = state.loadingMore = false;
+        renderCommentsOnly();
+        if (auto && !state.isStandalone && state.user.isLogin && post.actions.replyForm && !state.replyIframeEl) {
+          mountNativeReplyIframe();
         }
       }
     }
+    if (!isCurrent(post)) return;
+    if (auto && post.loadAllAfterAuto && post.hasMorePages) return loadPages('all');
+    if (failed) showToast(`第 ${post.nextPageToLoad} 页加载失败，可点击加载下一页重试`, 'error');
+    else if (mode === 'all') showToast(`已加载全部 ${post.totalPages} 页回复`, 'success');
   }
 
   function closePostDetail(fromHistory = false) {
     if (state.isStandalone || !state.showDetail) return;
     state.showDetail = false;
-    state.showRelation = false;
+    resetDetailJobs();
     renderPostDetail();
-    if (!fromHistory && window.history.state && window.history.state.yhnModal) {
-      window.history.back();
-    }
-  }
-
-  async function loadMoreReplies() {
-    if (state.loadingMore || !state.post.hasMorePages) return;
-    state.loadingMore = true;
-    renderCommentsOnly();
-    try {
-      const p = state.post.nextPageToLoad;
-      const { replies, totalPages } = await YaohuoParser.fetchReplyPage(state.post, p);
-      state.post.totalPages = totalPages;
-      state.post.loadedPages = p;
-      state.post.nextPageToLoad = p + 1;
-      state.post.hasMorePages = p < totalPages;
-      YaohuoParser.buildReplyTrees(state.post, state.post.replyList.concat(replies));
-    } catch (e) {
-      showToast('加载更多回复失败', 'error');
-    } finally {
-      state.loadingMore = false;
-      renderCommentsOnly();
-    }
-  }
-
-  async function loadAllRemainingReplies() {
-    if (state.loadingMore || !state.post.hasMorePages) return;
-    state.loadingMore = true;
-    renderCommentsOnly();
-    try {
-      while (state.post.hasMorePages) {
-        const p = state.post.nextPageToLoad;
-        const { replies, totalPages } = await YaohuoParser.fetchReplyPage(state.post, p);
-        state.post.totalPages = totalPages;
-        state.post.loadedPages = p;
-        state.post.nextPageToLoad = p + 1;
-        state.post.hasMorePages = p < totalPages;
-        YaohuoParser.buildReplyTrees(state.post, state.post.replyList.concat(replies));
-        if (state.post.hasMorePages) await sleep(220);
-      }
-      showToast(`已加载全部 ${state.post.totalPages} 页回复`, 'success');
-    } catch (e) {
-      showToast('加载剩余回复失败', 'error');
-    } finally {
-      state.loadingMore = false;
-      renderCommentsOnly();
-    }
+    if (!fromHistory && window.history.state?.yhnModal) window.history.back();
   }
 
   function getNativeStickyBox() {
@@ -1716,7 +1690,7 @@
   }
 
   function handleNativeReplyPostedEvent(ev) {
-    if (!state.showDetail) return;
+    if (!state.showDetail || ev.currentTarget !== (state.isStandalone ? document : state.replyIframeEl?.contentDocument)) return;
     const payload = ev && ev.detail && ev.detail.payload;
     const replyHtml = payload && payload.reply && payload.reply.html;
     state.iframeSubmitted = false;
@@ -1733,11 +1707,12 @@
         const merged = parsed.concat(p.replyList);
         YaohuoParser.buildReplyTrees(p, merged);
         p.totalReplies = Math.max(p.totalReplies + newItems.length, p.replyList.length);
-        renderPostDetail();
+        renderCommentsOnly();
+        updateReplyBox();
         const newestFloor = parsed[0].floor;
         const rewardMsg = (payload.toast || payload.message || '').replace(/<[^>]+>/g, '').trim();
         showToast(rewardMsg ? `回复成功（#${newestFloor}楼）：${rewardMsg}` : `回复成功！已刷新 #${newestFloor} 楼`, 'success');
-        setTimeout(() => jumpToFloor(newestFloor), 120);
+        setTimeout(() => isCurrent(p) && jumpToFloor(newestFloor), 120);
         return;
       }
     }
@@ -1762,6 +1737,7 @@
   }
 
   function scrollToAndFocusReplyBox() {
+    const post = state.post;
     if (!state.isStandalone && state.user.isLogin && state.post.actions.replyForm) {
       mountNativeReplyIframe();
     }
@@ -1770,6 +1746,7 @@
       box.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
     setTimeout(() => {
+      if (!isCurrent(post)) return;
       if (state.isStandalone) {
         const input = modalOverlay.querySelector('#yhn-native-reply-mount .ubb-wys, #yhn-native-reply-mount textarea');
         if (input) input.focus();
@@ -1818,15 +1795,16 @@
 
   let replyRefreshTimers = [];
   function schedulePostReplyRefresh() {
+    const post = state.post;
     replyRefreshTimers.forEach((t) => clearTimeout(t));
     replyRefreshTimers = [];
     const baseMaxFloor = state.post.replyList.length ? Math.max(...state.post.replyList.map((r) => r.floor)) : 0;
     let found = false;
     [700, 1800, 3200].forEach((delay) => {
       const tid = setTimeout(async () => {
-        if (found || !state.showDetail) return;
+        if (found || !isCurrent(post)) return;
         const ok = await refreshLatestReplies(true, baseMaxFloor);
-        if (ok) {
+        if (ok && isCurrent(post)) {
           found = true;
           replyRefreshTimers.forEach((t) => clearTimeout(t));
           replyRefreshTimers = [];
@@ -1850,6 +1828,7 @@
       const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
       if (!res.ok) return false;
       const doc = parseHtmlToDoc(await res.text());
+      if (!isCurrent(p)) return false;
       const freshPage1 = YaohuoParser.parseRepliesFromDoc(doc, p.member.uid);
       if (!freshPage1.length) return false;
       const merged = freshPage1.concat(p.replyList);
@@ -1858,10 +1837,11 @@
       const newMaxFloor = p.replyList.length ? Math.max(...p.replyList.map((r) => r.floor)) : 0;
       if (newMaxFloor > prevMaxFloor) {
         state.replyTarget = null;
-        renderPostDetail();
+        renderCommentsOnly();
+        updateReplyBox();
         if (highlightNewest) {
           showToast(`回复成功！已刷新 #${newMaxFloor} 楼`, 'success');
-          setTimeout(() => jumpToFloor(newMaxFloor), 140);
+          setTimeout(() => isCurrent(p) && jumpToFloor(newMaxFloor), 140);
         }
         return true;
       }
@@ -1870,6 +1850,7 @@
   }
 
   function styleReplyIframeDoc(iframe) {
+    if (iframe !== state.replyIframeEl || !iframe.isConnected) return;
     try {
       const doc = iframe.contentDocument;
       if (!doc || !doc.body) return;
@@ -2019,6 +2000,7 @@
     const mount = document.getElementById('yhn-native-reply-mount');
     if (!mount) return;
     const url = getReplyIframeUrl();
+    if (state.replyIframeUrl === url && state.replyIframeEl?.parentNode === mount) return;
     if (!state.replyIframeEl || state.replyIframeUrl !== url) {
       const iframe = document.createElement('iframe');
       iframe.className = 'yhn-reply-iframe';
@@ -2033,19 +2015,26 @@
     mount.appendChild(state.replyIframeEl);
   }
 
-  function jumpToFloor(floorVal) {
+  function jumpToFloor(floorVal, relationPanel = null) {
     const list = state.post.replyList;
     if (!list.length) return showToast('暂无回复可跳转', 'warning');
     let target = Number(floorVal);
     if (!target || isNaN(target)) target = list[list.length - 1].floor;
     const el = modalOverlay.querySelector(`.yhn-floor-${target}`);
     if (!el) return showToast(`未在已加载回复中找到 #${target} 楼`, 'warning');
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    let anchor = el;
+    if (relationPanel && getComputedStyle(relationPanel).position === 'fixed') {
+      updateRelationPanel();
+      // 父楼包含整棵回复树，居中楼头才能看到目标正文。
+      anchor = el.querySelector('.yhn-author') || el;
+    }
+    anchor.scrollIntoView({ behavior: 'smooth', block: 'center' });
     el.classList.add('yhn-ding');
     setTimeout(() => el.classList.remove('yhn-ding'), 2000);
   }
 
   async function toggleFavorite() {
+    const post = state.post;
     const favForm = state.post.actions && state.post.actions.favForm;
     if (!favForm) return showToast('未找到收藏表单', 'warning');
     try {
@@ -2056,11 +2045,13 @@
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: params.toString()
       });
+      if (!isCurrent(post)) return;
       state.post.isFavorite = !state.post.isFavorite;
       showToast(state.post.isFavorite ? '已收藏' : '已取消收藏', 'success');
-      renderPostDetail();
+      const btn = modalOverlay.querySelector('[data-toggle-fav]');
+      if (btn) btn.textContent = post.isFavorite ? '★ 取消收藏' : '☆ 收藏';
     } catch (e) {
-      showToast('收藏操作失败', 'error');
+      if (isCurrent(post)) showToast('收藏操作失败', 'error');
     }
   }
 
@@ -2177,7 +2168,9 @@
       `;
     } else {
       const u = state.updateInfo;
-      const updateStatusHtml = u
+      const updateStatusHtml = !RAW_SCRIPT_URL
+        ? '<div class="yhn-update-banner">本地测试版，更新已关闭</div>'
+        : u
         ? (u.hasUpdate
             ? `<div class="yhn-update-banner has-new"><span>🎉 发现新版本 <b>v${escHtml(u.latest)}</b>（当前 v${SCRIPT_VERSION}）</span><button type="button" class="yhn-btn small" data-install-update="1">一键更新</button></div>`
             : `<div class="yhn-update-banner"><span>✅ 当前已是最新版本 v${SCRIPT_VERSION}</span><button type="button" class="yhn-btn link small" data-check-update="1">重新检查</button></div>`)
@@ -2355,6 +2348,7 @@
 
   function exportPostAsMarkdown(includeReplies) {
     const p = state.post;
+    flushPages(p);
     const lines = [
       `# ${p.title || '妖火帖子'}`,
       '',
@@ -2390,6 +2384,7 @@
 
   function buildPrintableHtml(includeReplies, forPrint = false) {
     const p = state.post;
+    flushPages(p);
     const repliesHtml = (includeReplies && p.replyList.length)
       ? `<section class="replies"><h2>回复列表（共 ${p.replyList.length} 条）</h2>${p.replyList.map((r) => `
           <article class="reply">
@@ -2507,6 +2502,7 @@
   async function exportPostAsImage(includeReplies) {
     showToast('正在生成高清长图，请稍候...', 'info');
     const p = state.post;
+    flushPages(p);
     const width = 820;
     const padX = 36;
     const contentW = width - padX * 2;
@@ -2653,6 +2649,7 @@
 
   function openSaveModal() {
     const p = state.post;
+    flushPages(p);
     if (!p || !p.id) return showToast('当前没有可保存的帖子', 'warning');
     saveOverlay.style.display = 'flex';
     saveOverlay.innerHTML = `
@@ -2707,10 +2704,11 @@
     if (!btn) return;
     const hasNew = !!(state.updateInfo && state.updateInfo.hasUpdate);
     btn.classList.toggle('has-update', hasNew);
-    btn.textContent = hasNew ? `⚙ Yaohuo Kit · 有更新` : '⚙ Yaohuo Kit';
+    btn.textContent = hasNew ? `${FAB_LABEL} · 有更新` : FAB_LABEL;
   }
 
   function checkForUpdates(manual = false) {
+    if (!RAW_SCRIPT_URL) return;
     const CACHE_TTL = 12 * 3600 * 1000;
     if (!manual) {
       try {
@@ -2733,7 +2731,7 @@
     }
 
     const handleText = (text) => {
-      const m = String(text || '').match(/@version\s+([\d.]+)/);
+      const m = String(text || '').match(/^\/\/\s+@version\s+(\d+\.\d+\.\d+)[ \t]*\r?$/m);
       if (!m) {
         if (manual) showToast('检查更新失败：未解析到版本号', 'error');
         return;
@@ -2798,7 +2796,7 @@
       state.tags[key] = arr;
       saveTags(state.tags);
       tagOverlay.style.display = 'none';
-      if (state.showDetail) renderPostDetail();
+      if (state.showDetail) updateTags(key);
       enhanceMemberPage();
       showToast('标签已添加', 'success');
     };
@@ -2875,7 +2873,7 @@
     restoreNativeReplyBox();
     state.isStandalone = false;
     state.showDetail = false;
-    state.replyTarget = null;
+    resetDetailJobs();
     document.body.classList.remove('yhn-hide-origin-post');
     renderPostDetail();
   }
@@ -3023,7 +3021,7 @@
       }
       if (btn.dataset.toggleSticky) {
         state.isSticky = !state.isSticky;
-        return renderPostDetail();
+        return updateReplyBox();
       }
       if (btn.dataset.focusReply) {
         return scrollToAndFocusReplyBox();
@@ -3034,8 +3032,8 @@
         if (navigator.clipboard) navigator.clipboard.writeText(url);
         return showToast('帖子链接已复制', 'success');
       }
-      if (btn.dataset.loadMore) return loadMoreReplies();
-      if (btn.dataset.loadAll) return loadAllRemainingReplies();
+      if (btn.dataset.loadMore) return loadPages('next');
+      if (btn.dataset.loadAll) return loadPages('all');
       if (btn.dataset.toggleDtMenu) {
         const menu = btn.parentElement.querySelector('.yhn-dt-menu');
         if (menu) menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
@@ -3051,13 +3049,13 @@
         const f = Number(btn.dataset.toggleCollapse);
         if (state.collapsedFloors.has(f)) state.collapsedFloors.delete(f);
         else state.collapsedFloors.add(f);
-        return renderCommentsOnly();
+        return updateComment(btn);
       }
       if (btn.dataset.toggleDup) {
         const k = btn.dataset.toggleDup;
         if (state.expandedDupGroups.has(k)) state.expandedDupGroups.delete(k);
         else state.expandedDupGroups.add(k);
-        return renderCommentsOnly();
+        return updateComment(btn);
       }
       if (btn.dataset.toggleGroupDup) {
         state.config.groupDuplicateReplies = !state.config.groupDuplicateReplies;
@@ -3073,34 +3071,27 @@
       }
       if (btn.dataset.contextFloor) {
         const f = Number(btn.dataset.contextFloor);
-        const found = state.post.replyList.find((r) => r.floor === f);
-        if (found) {
-          state.relationTarget = found;
-          state.showRelation = true;
-          renderPostDetail();
-        }
+        const found = state.post.byFloor.get(f);
+        if (found) updateRelationPanel(found);
         return;
       }
-      if (btn.dataset.closeRelation) {
-        state.showRelation = false;
-        return renderPostDetail();
-      }
-      if (btn.dataset.jumpFloor) return jumpToFloor(btn.dataset.jumpFloor);
+      if (btn.dataset.closeRelation) return updateRelationPanel();
+      if (btn.dataset.jumpFloor) return jumpToFloor(btn.dataset.jumpFloor, btn.closest('.yhn-relation-panel'));
       if (btn.dataset.jumpInput) {
         const inp = modalOverlay.querySelector('.yhn-jump-input');
         return jumpToFloor(inp ? inp.value : '');
       }
       if (btn.dataset.replyFloor) {
         const f = Number(btn.dataset.replyFloor);
-        const found = state.post.replyList.find((r) => r.floor === f);
+        const found = state.post.byFloor.get(f);
         state.replyTarget = found ? { floor: f, username: found.username, uid: found.uid } : { floor: f, username: '', uid: '' };
-        renderPostDetail();
+        updateReplyBox();
         scrollToAndFocusReplyBox();
         return;
       }
       if (btn.dataset.clearReplyTarget) {
         state.replyTarget = null;
-        return renderPostDetail();
+        return updateReplyBox();
       }
       if (btn.dataset.addTagKey) {
         return openTagModal(btn.dataset.addTagKey, btn.dataset.addTagName);
@@ -3112,7 +3103,7 @@
           state.tags[k] = state.tags[k].filter((x) => x !== v);
           if (!state.tags[k].length) delete state.tags[k];
           saveTags(state.tags);
-          renderPostDetail();
+          updateTags(k);
         }
       }
     });
@@ -3177,7 +3168,7 @@
         state.config[k] = !state.config[k];
         saveConfig(state.config);
         applyThemeAndStyle();
-        if (state.showDetail) renderPostDetail();
+        updateDetailOptions(k);
         return renderSettingModal(true);
       }
       const setEl = e.target.closest('[data-cfg-set]');
@@ -3195,11 +3186,11 @@
         showToast('已清理本地帖子预览缓存', 'success');
         return;
       }
-      if (e.target.closest('[data-check-update]')) {
+      if (RAW_SCRIPT_URL && e.target.closest('[data-check-update]')) {
         checkForUpdates(true);
         return;
       }
-      if (e.target.closest('[data-install-update]')) {
+      if (RAW_SCRIPT_URL && e.target.closest('[data-install-update]')) {
         try { localStorage.removeItem(STORAGE_KEYS.UPDATE); } catch (err) {}
         gmOpenInTab(RAW_SCRIPT_URL, true);
       }
@@ -3209,13 +3200,13 @@
       if (e.target.dataset.cfgSelect) {
         state.config[e.target.dataset.cfgSelect] = Number(e.target.value);
         saveConfig(state.config);
-        if (state.showDetail) renderPostDetail();
+        updateDetailOptions(e.target.dataset.cfgSelect);
       } else if (e.target.dataset.cfgInput) {
         const k = e.target.dataset.cfgInput;
         state.config[k] = k === 'maxAutoFetchPages' ? Math.max(1, Number(e.target.value) || 4) : e.target.value.trim();
         saveConfig(state.config);
         applyThemeAndStyle();
-        if (state.showDetail) renderPostDetail();
+        updateDetailOptions(k);
       }
     });
 
@@ -3323,7 +3314,6 @@
     }, { passive: true });
 
     // 鼠标悬浮帖子链接 140ms 自动静默预拉取，点击时几乎 0 延迟秒开
-    let hoverTimer = null;
     document.addEventListener('mouseover', (e) => {
       if (state.config.openMode !== 'modal' || state.pageInfo.pageType === PageType.Post) return;
       const a = e.target.closest ? e.target.closest('a') : null;
@@ -3332,12 +3322,14 @@
       if (!topic || state.prefetchCache.has(topic.href)) return;
       clearTimeout(hoverTimer);
       hoverTimer = setTimeout(() => {
-        if (state.prefetchCache.size > 12) {
+        if (state.prefetchCache.size >= 12) {
           const firstKey = state.prefetchCache.keys().next().value;
           state.prefetchCache.delete(firstKey);
         }
         const req = fetch(topic.href, { credentials: 'same-origin' }).then((r) => (r.ok ? r.text() : Promise.reject()));
-        req.catch(() => state.prefetchCache.delete(topic.href));
+        req.catch(() => {
+          if (state.prefetchCache.get(topic.href) === req) state.prefetchCache.delete(topic.href);
+        });
         state.prefetchCache.set(topic.href, req);
       }, 140);
     }, true);
@@ -3384,7 +3376,7 @@
       else if (saveOverlay.style.display !== 'none') saveOverlay.style.display = 'none';
       else if (inboxOverlay.style.display !== 'none') inboxOverlay.style.display = 'none';
       else if (tagOverlay.style.display !== 'none') tagOverlay.style.display = 'none';
-      else if (state.showRelation) { state.showRelation = false; renderPostDetail(); }
+      else if (state.showRelation) updateRelationPanel();
       else if (state.showDetail && !state.isStandalone) closePostDetail();
     });
 
@@ -4367,7 +4359,7 @@
     setBtn.type = 'button';
     setBtn.id = 'yhn-setting-fab';
     setBtn.className = 'yhn-fab';
-    setBtn.textContent = '⚙ Yaohuo Kit';
+    setBtn.textContent = FAB_LABEL;
     setBtn.onclick = openSettingModal;
     fabGroup.appendChild(setBtn);
 
@@ -4395,6 +4387,11 @@
     toastBox = document.createElement('div');
     toastBox.className = 'yhn-msgs';
 
+    // Esc 按内联 display 判断弹层优先级，初始状态必须与 CSS 一致。
+    for (const layer of [settingOverlay, inboxOverlay, tagOverlay, saveOverlay, previewOverlay, b64Box]) {
+      layer.style.display = 'none';
+    }
+
     appRoot.append(fabGroup, modalOverlay, settingOverlay, inboxOverlay, tagOverlay, saveOverlay, previewOverlay, b64Box, toastBox);
     document.body.appendChild(appRoot);
 
@@ -4408,13 +4405,14 @@
     }
 
     gmRegisterMenu('脚本设置', openSettingModal);
-    gmRegisterMenu('检查更新', () => {
-      state.settingTab = 3;
-      openSettingModal();
-      checkForUpdates(true);
-    });
-    // 启动后延迟 2 秒静默检查更新（每 12 小时最多检查一次）
-    setTimeout(() => checkForUpdates(false), 2000);
+    if (RAW_SCRIPT_URL) {
+      gmRegisterMenu('检查更新', () => {
+        state.settingTab = 3;
+        openSettingModal();
+        checkForUpdates(true);
+      });
+      setTimeout(() => checkForUpdates(false), 2000);
+    }
     console.log(`[YaohuoKit] v${SCRIPT_VERSION} 已成功加载`);
   }
 
