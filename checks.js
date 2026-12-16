@@ -297,6 +297,95 @@ function images(a,b) {
   log('PASS 两套模板八图相册：顺序 / 展开状态 / 子楼恢复 / 解析一致');
 }
 
+async function articleImages(l) {
+  l.el.width = 1280;
+  const svg = (w, h) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#ddd"/></svg>`);
+  const portraitSrc = svg(600, 1200);
+  const landscapeSrc = svg(640, 400);
+  const markup = `<p>正文</p><img src="${portraitSrc}"><p>间隔</p><img src="${landscapeSrc}">`;
+  for (const autoCollapse of [true, false]) {
+    const post = setup(l, 4);
+    l.state.config.autoCollapseImages = autoCollapse;
+    post.contentHtml = markup;
+    post.endNotice = '';
+    l.renderPostDetail();
+    const imgs = Array.from(l.q('.yhn-post-content-body').querySelectorAll('img'));
+    assert(imgs.length === 2, 'two post images');
+    for (let i = 0; i < 100 && !imgs.every(im => im.complete && im.naturalWidth > 0); i++) await wait(10);
+    await wait(30);
+    assert(imgs.every(im => im.complete && im.naturalWidth > 0), 'post images loaded');
+    const [portrait, landscape] = imgs;
+    assert(portrait.classList.contains('yhn-article-img') && landscape.classList.contains('yhn-article-img'), 'article img class');
+    assert(portrait.classList.contains('yh-portrait'), 'portrait detected auto=' + autoCollapse);
+    assert(!landscape.classList.contains('yh-portrait'), 'landscape not portrait auto=' + autoCollapse);
+    const pr = portrait.getBoundingClientRect();
+    const lr = landscape.getBoundingClientRect();
+    assert(pr.width > 0 && pr.width <= 401, 'portrait width ' + pr.width + ' auto=' + autoCollapse);
+    assert(pr.height > 700, 'portrait height ' + pr.height + ' auto=' + autoCollapse);
+    assert(lr.width > 560, 'landscape width ' + lr.width + ' auto=' + autoCollapse);
+  }
+  clean(l);
+  log('PASS 主帖图片：竖图约 400 宽识别 / 横图不截断 / 关闭多图折叠仍正常');
+}
+
+function endNotice(l) {
+  const fixture = `<div id="book-view-content" class="content"><div class="bbscontent">正文</div></div><div class="tipmini">{Clover(ID1000)结束原因: 只有两条，删除提醒了  12-14 14:47}</div><div class="louzhuxinxi subtitle"></div>`;
+  const post = l.getDefaultPost({ title: '已结束帖子', id: '1617599', contentHtml: '正文' });
+  const replies = l.parser.parsePostDocument(l.parseHtmlToDoc(fixture), post);
+  l.parser.buildReplyTrees(post, replies);
+  assert(post.endNotice.includes('Clover(ID1000)') && post.endNotice.includes('只有两条，删除提醒了') && post.endNotice.includes('12-14 14:47'), 'parse end notice: ' + post.endNotice);
+  const s = l.state;
+  Object.assign(s, {
+    post, showDetail: true, isStandalone: false, showRelation: false, relationTarget: null,
+    detailLoading: false, bgFetchingPages: false, loadingMore: false,
+    replyIframeEl: null, replyIframeUrl: '', tags: {},
+    config: { ...l.getDefaultConfig() }
+  });
+  s.user.isLogin = false;
+  s.collapsedFloors.clear(); s.hiddenFloors.clear(); s.expandedDupGroups.clear();
+  l.applyThemeAndStyle();
+  l.renderPostDetail();
+  const body = l.q('.yhn-post-body');
+  const notice = body.firstElementChild;
+  assert(notice && notice.classList.contains('yhn-end-notice') && notice.getAttribute('role') === 'status', 'end notice placement');
+  assert(notice.nextElementSibling && notice.nextElementSibling.classList.contains('yhn-html-wrap'), 'end notice before content');
+  const txt = notice.textContent;
+  for (const part of ['已结束', '结束原因：', '只有两条，删除提醒了', 'Clover(ID1000)', '12-14 14:47']) {
+    assert(txt.includes(part), 'end notice text ' + part + ': ' + txt);
+  }
+  const phtml = l.buildPrintableHtml(false);
+  assert(phtml.includes('已结束') && phtml.includes('只有两条，删除提醒了') && phtml.includes('<main class="post-body"><div class="yhn-end-notice"'), 'printable end notice');
+
+  const normal = l.getDefaultPost({ title: '普通帖子', id: '1618017', contentHtml: '正文' });
+  const normalReplies = l.parser.parsePostDocument(l.parseHtmlToDoc(`<div id="book-view-content" class="content"><div class="bbscontent">正文</div></div><div class="louzhuxinxi subtitle"></div>`), normal);
+  l.parser.buildReplyTrees(normal, normalReplies);
+  assert(normal.endNotice === '', 'normal endNotice empty');
+  s.post = normal;
+  l.renderPostDetail();
+  assert(!l.q('.yhn-end-notice'), 'normal no notice');
+  assert(!l.buildPrintableHtml(false).includes('yhn-end-notice'), 'normal printable no notice');
+
+  const singleSpace = l.getDefaultPost({ title: '单空格结束提示', id: '2', contentHtml: '<p>正文</p>' });
+  singleSpace.endNotice = '{Clover(ID1000)结束原因: 只有两条，删除提醒了 12-14 14:47}';
+  l.parser.buildReplyTrees(singleSpace, []);
+  s.post = singleSpace;
+  l.renderPostDetail();
+  const ss = l.q('.yhn-end-notice');
+  assert(ss && ss.querySelector('.yhn-end-reason').textContent === '结束原因：只有两条，删除提醒了', 'single-space reason');
+  assert(ss.querySelector('.yhn-end-meta')?.textContent.includes('12-14 14:47'), 'single-space time meta');
+  assert(l.buildPrintableHtml(false).includes('.yhn-end-notice {'), 'printable notice style');
+
+  const fallback = l.getDefaultPost({ title: '其他结束提示', id: '1', contentHtml: '<p>正文</p>' });
+  fallback.endNotice = '{<img src=x onerror=alert(1)> 帖子已关闭}';
+  l.parser.buildReplyTrees(fallback, []);
+  s.post = fallback;
+  l.renderPostDetail();
+  const fb = l.q('.yhn-end-notice');
+  assert(fb && !fb.querySelector('img') && fb.textContent.includes('<img src=x onerror=alert(1)> 帖子已关闭'), 'fallback escaped');
+  clean(l);
+  log('PASS 已结束帖子提示：解析 / 正文开头渲染 / 导出 / 普通帖无变化 / 转义降级');
+}
+
 const summary=arr=>{
   const sorted=arr.slice().sort((a,b)=>a-b);
   return [.5,.95].map(p=>+sorted[Math.ceil(sorted.length*p)-1].toFixed(3));
@@ -413,6 +502,8 @@ async function main() {
   relationJumps(b);
   await behavior(a,b);
   images(a,b);
+  await articleImages(b);
+  endNotice(b);
   statusLine.textContent='模拟分页与故障回放';
   await paging(b);
   await matrix(a,b);

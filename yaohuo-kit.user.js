@@ -215,6 +215,7 @@
       href: '',
       title: '',
       contentHtml: '',
+      endNotice: '',
       paibiHtml: '',
       xuanshangHtml: '',
       createDate: '',
@@ -458,14 +459,22 @@
       }
     });
 
-    // 3. 主帖内其余穿插的正文大图（如 bbs-1617734 / bbs-1617540）：标记为独立块级杂志排版（不折叠、上紧下松留白）
-    if (container.classList.contains('yhn-post-content-body')) {
-      container.querySelectorAll('img').forEach((im) => {
-        if (!im.closest('.yhn-tg-album') && isContentImage(im)) {
-          im.classList.add('yhn-article-img');
-        }
-      });
-    }
+  }
+
+  // 主帖正文单图/穿插大图：标记独立块级排版，并在图片加载后识别竖屏图（原版前端动态加 .yh-portrait，fetch 的静态 HTML 没有）
+  function enhancePostBodyImages(container) {
+    if (!container) return;
+    container.querySelectorAll('img').forEach((im) => {
+      if (im.closest('.yhn-tg-album') || !isContentImage(im)) return;
+      im.classList.add('yhn-article-img');
+      if (im.hasAttribute('width') || im.hasAttribute('height')) return;
+      const syncPortrait = () => {
+        if (!im.naturalWidth || !im.naturalHeight) return;
+        im.classList.toggle('yh-portrait', im.naturalHeight > im.naturalWidth);
+      };
+      if (im.complete && im.naturalWidth > 0) syncPortrait();
+      else im.addEventListener('load', syncPortrait, { once: true });
+    });
   }
 
   function prepareImages(dom) {
@@ -568,6 +577,26 @@
           post.actions.favForm = { action: favForm.getAttribute('action') || '/bbs/Share.aspx', fields };
         }
       }
+
+      // 已结束帖子提示：原版在 #book-view-content 之后、.louzhuxinxi 之前输出 .tipmini
+      const endNotices = new Set();
+      const contentSiblings = contentBox && contentBox.parentNode ? Array.from(contentBox.parentNode.children) : [];
+      const contentIndex = contentSiblings.indexOf(contentBox);
+      const opIndex = opBox ? contentSiblings.indexOf(opBox) : -1;
+      doc.querySelectorAll('.tipmini').forEach((tip) => {
+        if (tip.closest('.viewContent, .recontent, .reline, .forum-post')) return;
+        const raw = (tip.textContent || '').trim();
+        if (!raw) return;
+        const isDirectBetween = contentIndex >= 0 &&
+          tip.parentNode === contentBox.parentNode &&
+          contentSiblings.indexOf(tip) > contentIndex &&
+          (opIndex < 0 || contentSiblings.indexOf(tip) < opIndex);
+        const wrapped = /^\{[\s\S]*\}$/.test(raw);
+        if (!/结束原因|已结束|结帖|锁帖|已锁|帖子已关闭/.test(raw) &&
+          !(isDirectBetween && (/结束/.test(raw) || wrapped))) return;
+        endNotices.add(raw);
+      });
+      post.endNotice = endNotices.size ? Array.from(endNotices)[0] : '';
 
       const replyForm = doc.querySelector('form[name="f"][action*="book_re.aspx"]');
       if (replyForm) {
@@ -1356,6 +1385,42 @@
     if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','groupDuplicateReplies','showToolbar','commentDisplayType'].includes(key)) renderCommentsOnly();
   }
 
+  function parseEndNotice(raw) {
+    const text = String(raw == null ? '' : raw).trim();
+    if (!text) return null;
+    let cleaned = text;
+    if (cleaned.startsWith('{') && cleaned.endsWith('}')) {
+      cleaned = cleaned.slice(1, -1).trim();
+    }
+    if (!cleaned) return null;
+    const m = cleaned.match(/^(.*?)\s*结束原因\s*[:：]\s*([\s\S]*?)(?:\s+(\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}))?$/);
+    if (m) {
+      return {
+        matched: true,
+        operator: (m[1] || '').trim(),
+        reason: (m[2] || '').trim(),
+        time: (m[3] || '').trim()
+      };
+    }
+    return { matched: false, operator: '', reason: cleaned, time: '' };
+  }
+
+  function renderEndNoticeHtml(raw) {
+    const info = parseEndNotice(raw);
+    if (!info) return '';
+    const reason = escHtml(info.reason || '');
+    const operator = info.operator ? escHtml(info.operator) : '';
+    const time = info.time ? escHtml(info.time) : '';
+    let detail;
+    if (info.matched) {
+      const meta = [operator ? `操作人：${operator}` : '', time].filter(Boolean).join(' · ');
+      detail = `<div class="yhn-end-reason">结束原因：${reason}</div>${meta ? `<div class="yhn-end-meta">${meta}</div>` : ''}`;
+    } else {
+      detail = `<div class="yhn-end-reason">${reason}</div>`;
+    }
+    return `<div class="yhn-end-notice" role="status"><span class="yhn-end-badge">已结束</span><div class="yhn-end-detail">${detail}</div></div>`;
+  }
+
   function renderPostDetail() {
     if (!modalOverlay) return;
     if (replyIframeObserver) {
@@ -1410,6 +1475,7 @@
             </div>
 
             <div class="yhn-post-body">
+              ${p.endNotice ? renderEndNoticeHtml(p.endNotice) : ''}
               ${state.detailLoading && !p.contentHtml
                 ? `<div class="yhn-center-pad"><div class="yhn-loading large"></div></div>`
                 : `<div class="yhn-html-wrap"><div class="yhn-html-body yhn-post-content-body">${p.contentHtml || '<i>（暂无正文）</i>'}</div></div>`}
@@ -1489,6 +1555,7 @@
         body.querySelectorAll('.retext').forEach((rt) => buildTelegramImageAlbums(rt));
       });
     }
+    root.querySelectorAll('.yhn-post-content-body').forEach((body) => enhancePostBodyImages(body));
 
     // 超长正文智能折叠：仅当高度 > 1500px 时才折叠到 900px（至少节省 600px，绝不只折一点点）
     if (state.config.contentAutoCollapse) {
@@ -2400,6 +2467,15 @@
         `).join('')}</section>`
       : '';
 
+    const endNoticeHtml = p.endNotice ? renderEndNoticeHtml(p.endNotice) : '';
+    const endNoticeStyle = p.endNotice ? `
+  .yhn-end-notice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; margin-bottom: 14px; border-radius: 8px; background: rgba(245,158,11,0.09); border: 1px solid rgba(245,158,11,0.30); border-left: 3px solid #d97706; color: #92400e; font-size: 13.5px; line-height: 1.55; }
+  .yhn-end-badge { flex-shrink: 0; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(217,119,6,0.16); color: #b45309; margin-top: 1px; white-space: nowrap; }
+  .yhn-end-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .yhn-end-reason { font-weight: 600; word-break: break-word; }
+  .yhn-end-meta { font-size: 12px; opacity: 0.82; word-break: break-word; }
+` : '';
+
     return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -2436,7 +2512,7 @@
   .floor { margin-left: auto; font-size: 12px; color: #64748b; background: #f1f5f9; padding: 1px 7px; border-radius: 10px; }
   .reply-quote { background: #f8fafc; border-left: 3px solid #2563eb; padding: 5px 10px; margin: 0 0 6px; font-size: 12.5px; color: #64748b; }
   .rq-ph { font-style: normal; font-size: 11px; padding: 0 4px; margin-right: 4px; border-radius: 3px; background: rgba(37,99,235,0.1); color: #2563eb; }
-</style>
+${endNoticeStyle}</style>
 </head>
 <body>
   <header>
@@ -2445,7 +2521,7 @@
       板块：${escHtml(p.node.title || '妖火论坛')} · 楼主：<b>${escHtml(p.member.username || '未知')}</b>${p.member.uid ? ` (ID:${escHtml(p.member.uid)})` : ''} · ${escHtml(p.createDate || '')} · 阅 ${p.clickCount || 0} · <a href="${escHtml(p.href || `${location.origin}/bbs-${p.id}.html`)}" target="_blank">原帖链接</a>
     </div>
   </header>
-  <main class="post-body">${p.contentHtml || ''}</main>
+  <main class="post-body">${endNoticeHtml}${p.contentHtml || ''}</main>
   ${repliesHtml}
   ${forPrint ? `<script>window.addEventListener('load', () => { setTimeout(() => window.print(), 350); });</script>` : ''}
 </body>
@@ -3497,6 +3573,57 @@
     .yhn-post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--yhn-text-sub); }
     .yhn-banner { margin-top: 10px; padding: 8px 12px; border-radius: 6px; background: var(--yhn-card-alt); font-size: 13px; }
     .yhn-post-body { padding: 18px 22px; font-size: 15px; line-height: 1.78; word-break: break-word; color: var(--yhn-text); }
+    .yhn-end-notice {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      line-height: 1.55;
+      background: rgba(245, 158, 11, 0.09);
+      border: 1px solid rgba(245, 158, 11, 0.30);
+      border-left: 3px solid #d97706;
+      color: #92400e;
+    }
+    #yh-next-app.yhn-dark .yhn-end-notice {
+      background: rgba(245, 158, 11, 0.12);
+      border-color: rgba(245, 158, 11, 0.32);
+      border-left-color: #f59e0b;
+      color: #fde68a;
+    }
+    .yhn-end-badge {
+      flex-shrink: 0;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(217, 119, 6, 0.16);
+      color: #b45309;
+      margin-top: 1px;
+      white-space: nowrap;
+    }
+    #yh-next-app.yhn-dark .yhn-end-badge {
+      background: rgba(245, 158, 11, 0.22);
+      color: #fbbf24;
+    }
+    .yhn-end-detail {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .yhn-end-reason {
+      font-weight: 600;
+      word-break: break-word;
+    }
+    .yhn-end-meta {
+      font-size: 12px;
+      opacity: 0.82;
+      word-break: break-word;
+    }
     .yhn-html-body img { max-width: 100%; height: auto; border-radius: 5px; }
     .yhn-html-body img:not([width]):not(.ubbemoji) { max-height: 440px; object-fit: contain; cursor: zoom-in; }
     .yhn-comment-main .yhn-html-body img:not([width]):not(.ubbemoji) { max-height: 280px; }
@@ -3662,7 +3789,7 @@
     /* 杂志阅读风：正文穿插非表情大图独立成行 + 上紧下松留白 + 质感边框（绝不折叠裁剪） */
     .yhn-post-content-body img.yhn-article-img {
       display: block !important;
-      max-width: min(100%, 560px) !important;
+      max-width: 100% !important;
       width: auto !important;
       height: auto !important;
       max-height: none !important;
@@ -3671,6 +3798,13 @@
       border: 1px solid var(--yhn-border) !important;
       box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08) !important;
       cursor: zoom-in !important;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .yhn-post-content-body img.yhn-article-img.yh-portrait:not([width]):not([height]) {
+        max-width: min(100%, 400px) !important;
+        width: auto !important;
+        height: auto !important;
+      }
     }
     .yhn-post-content-body a:has(> img.yhn-article-img) {
       display: block;
@@ -4272,6 +4406,7 @@
       .yhn-post-header { padding: 14px 14px 10px; }
       .yhn-post-title { font-size: 18px; }
       .yhn-post-body { padding: 14px; font-size: 14.5px; }
+      .yhn-end-notice { padding: 9px 11px; gap: 8px; font-size: 13px; }
       .yhn-toolbar { padding: 8px 12px; gap: 6px; }
       .yhn-cell { padding: 10px 14px; flex-wrap: wrap; gap: 8px; }
       .yhn-comment.yhn-level-0 { padding: 12px 14px; }
