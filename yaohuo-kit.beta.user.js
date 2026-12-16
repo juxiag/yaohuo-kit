@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.3-beta.1
+// @version      1.11.3-beta.2
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.3-beta.1';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.3-beta.2';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -61,6 +61,25 @@
     UID: STORAGE_PREFIX + 'uid',
     USERNAME: STORAGE_PREFIX + 'uname'
   };
+  const FAV_STORAGE_KEY = STORAGE_PREFIX + 'favs-v1';
+
+  function loadFavIds() {
+    try {
+      const raw = localStorage.getItem(FAV_STORAGE_KEY);
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) return new Set(arr.map(String));
+      }
+    } catch (e) {}
+    return new Set();
+  }
+
+  function saveFavIds(set) {
+    try {
+      const arr = Array.from(set).slice(-500);
+      localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(arr));
+    } catch (e) {}
+  }
 
   // ==================== GM 兼容包装 ====================
   const gmAddStyle = (css) => {
@@ -619,7 +638,12 @@
 
         const favParsed = extractFavFormFromDoc(opBox);
         if (favParsed) {
-          post.isFavorite = favParsed.isFavorite;
+          const favIds = loadFavIds();
+          post.isFavorite = favParsed.isFavorite || (!!post.id && favIds.has(String(post.id)));
+          if (favParsed.isFavorite && post.id) {
+            favIds.add(String(post.id));
+            saveFavIds(favIds);
+          }
           post.actions.favForm = favParsed.favForm;
         }
       }
@@ -1867,7 +1891,7 @@
 
             <div class="yhn-toolbar">
               ${state.user.isLogin ? `<span class="yhn-tool" data-focus-reply="1">💬 回复</span>` : ''}
-              ${p.actions.favForm ? `<span class="yhn-tool" data-toggle-fav="1">${p.isFavorite ? '★ 取消收藏' : '☆ 收藏'}</span>` : ''}
+              ${p.actions.favForm ? `<span class="yhn-tool ${p.isFavorite ? 'is-faved' : ''}" data-toggle-fav="1">${p.isFavorite ? (p.actions.favForm.canUnfav ? '★ 取消收藏' : '★ 已收藏') : '☆ 收藏'}</span>` : ''}
               ${p.actions.rewardUrl ? `<a class="yhn-tool" href="${escHtml(p.actions.rewardUrl)}" target="_blank">💰 打赏</a>` : ''}
               <span class="yhn-tool" data-copy-link="1">🔗 复制链接</span>
               <span class="yhn-tool" data-open-save="1">💾 保存帖子</span>
@@ -2508,12 +2532,15 @@
       fields[btn.name] = btn.value != null ? String(btn.value) : (btn.getAttribute('value') || '');
     }
     const btnText = btn ? (btn.textContent || btn.value || '').trim() : '收藏';
-    const isFavorite = btnText.includes('取消') || btnText.includes('已收藏');
+    const canUnfav = btnText.includes('取消');
+    const isFavorite = canUnfav || btnText.includes('已收藏');
     return {
       isFavorite,
+      canUnfav,
       favForm: {
         action: favForm.getAttribute('action') || '/bbs/Share.aspx',
         method: (favForm.getAttribute('method') || 'POST').toUpperCase(),
+        canUnfav,
         fields
       }
     };
@@ -2585,53 +2612,68 @@
     if (state.favSubmitting) return;
     state.favSubmitting = true;
     const prevFav = !!post.isFavorite;
-    const setBtnText = (txt) => {
+    const syncFavBtn = (loadingText = '') => {
       const b = modalOverlay && modalOverlay.querySelector('[data-toggle-fav]');
-      if (b) b.textContent = txt;
+      if (!b) return;
+      if (loadingText) {
+        b.textContent = loadingText;
+        return;
+      }
+      const canUnfav = !!(post.actions && post.actions.favForm && post.actions.favForm.canUnfav);
+      b.classList.toggle('is-faved', !!post.isFavorite);
+      b.textContent = post.isFavorite ? (canUnfav ? '★ 取消收藏' : '★ 已收藏') : '☆ 收藏';
     };
-    setBtnText(prevFav ? '★ 取消中...' : '☆ 收藏中...');
+    syncFavBtn(prevFav && favForm.canUnfav ? '★ 取消中...' : '☆ 收藏中...');
     try {
       let result = await submitFavFormRequest(favForm);
       if (!isCurrent(post)) return;
 
-      // 重新拉取原帖刷新真实收藏状态与新的 __CSRFToken / action
+      // 重新拉取原帖刷新最新的 __CSRFToken / action
       let fresh = await refreshPostFavForm(post);
       if (!isCurrent(post)) return;
       if (fresh) {
         post.actions.favForm = fresh.favForm;
-        post.isFavorite = fresh.isFavorite;
       }
 
-      // 若因 CSRF 令牌过期导致状态未变，用最新令牌自动重试一次
+      // 若因 CSRF 令牌过期导致未成功，用最新令牌自动重试一次
       const tokenInvalid = /令牌|token|csrf|过期|失效|非法请求/i.test(result.tipText || result.text || '');
-      if (fresh && fresh.isFavorite === prevFav && tokenInvalid) {
+      if (fresh && tokenInvalid) {
         result = await submitFavFormRequest(fresh.favForm);
         if (!isCurrent(post)) return;
         fresh = await refreshPostFavForm(post);
         if (!isCurrent(post)) return;
         if (fresh) {
           post.actions.favForm = fresh.favForm;
-          post.isFavorite = fresh.isFavorite;
         }
       }
 
       const tip = result.tipText || '';
-      const serverChanged = fresh ? (fresh.isFavorite !== prevFav) : false;
-      const tipSaysSuccess = /收藏成功|取消收藏成功|已收藏|已取消|已经收藏/.test(tip);
-      const tipSaysError = !result.ok || /失败|错误|无权|登录|令牌|非法|不存在/.test(tip);
+      const bodyText = (result.doc && result.doc.body ? result.doc.body.textContent : result.text || '').replace(/\s+/g, ' ');
+      const checkText = tip || bodyText;
+      const tipSaysUnfav = /取消收藏成功|已取消收藏/.test(checkText);
+      const tipSaysAlreadyFav = /已经收藏|已收藏过|重复收藏|收藏过/.test(checkText);
+      const tipSaysFav = /收藏成功|加入收藏成功|已收藏/.test(checkText) || tipSaysAlreadyFav;
+      const tipSaysError = !result.ok || /失败|错误|无权|请先登录|令牌|非法|不存在/.test(tip);
 
-      if (serverChanged || (tipSaysSuccess && !tipSaysError)) {
-        if (!fresh) post.isFavorite = !prevFav;
-        // 同步独立页隐藏原版 DOM 里的收藏状态
-        setBtnText(post.isFavorite ? '★ 取消收藏' : '☆ 收藏');
-        showToast(tip || (post.isFavorite ? '已收藏' : '已取消收藏'), 'success');
+      const favIds = loadFavIds();
+      if (tipSaysUnfav || (fresh && prevFav && fresh.canUnfav === false && !fresh.isFavorite && !tipSaysFav && !tipSaysError)) {
+        post.isFavorite = false;
+        if (post.id) { favIds.delete(String(post.id)); saveFavIds(favIds); }
+        syncFavBtn();
+        showToast(tip || '已取消收藏', 'success');
+      } else if ((tipSaysFav && !tipSaysError) || (fresh && fresh.isFavorite)) {
+        post.isFavorite = true;
+        if (post.id) { favIds.add(String(post.id)); saveFavIds(favIds); }
+        syncFavBtn();
+        showToast(tipSaysAlreadyFav ? '该帖已收藏' : (tip || '已收藏'), 'success');
       } else {
-        setBtnText(post.isFavorite ? '★ 取消收藏' : '☆ 收藏');
+        if (fresh && fresh.isFavorite) post.isFavorite = true;
+        syncFavBtn();
         showToast(tip ? `收藏未生效：${tip}` : '收藏未生效，请刷新后重试', 'error');
       }
     } catch (e) {
       if (isCurrent(post)) {
-        setBtnText(post.isFavorite ? '★ 取消收藏' : '☆ 收藏');
+        syncFavBtn();
         showToast('收藏操作失败：' + (e && e.message ? e.message : '网络异常'), 'error');
       }
     } finally {
@@ -4736,6 +4778,7 @@ ${endNoticeStyle}</style>
     }
     .yhn-tool { cursor: pointer; padding: 4px 8px; border-radius: 5px; color: var(--yhn-text-sub); text-decoration: none; user-select: none; }
     .yhn-tool:hover { background: var(--yhn-border); color: var(--yhn-text); }
+    .yhn-tool.is-faved { color: #d97706; font-weight: 600; }
 
     .yhn-cell { padding: 12px 18px; border-bottom: 1px solid var(--yhn-border); font-size: 14px; }
     .yhn-flex-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
