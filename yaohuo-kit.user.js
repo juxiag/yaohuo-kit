@@ -112,23 +112,25 @@
   function getDefaultConfig() {
     return {
       showToolbar: true,
-      autoOpenDetail: false,
+      autoOpenDetail: true,
       openTag: true,
       clickPostItemOpenDetail: true,
       closePostDetailBySpace: true,
       contentAutoCollapse: true,
       autoCollapseImages: true,
       groupDuplicateReplies: true,
+      collapseEatMeatReplies: true,
       openMode: 'modal', // modal | newTab | default
       commentDisplayType: CommentDisplayType.FloorInFloorNoCallUser,
       newTabOpenActive: false,
       base64: true,
       postWidth: '',
       customBgColor: '',
-      maxAutoFetchPages: 8,
+      maxAutoFetchPages: 4,
       takeOverInbox: true,
       uiStyle: 'default', // default | reddit | card | minimal
-      themeMode: 'auto' // auto | light | dark
+      themeMode: 'auto', // auto | light | dark
+      replyTimeFormat: 'relative' // exact | relative
     };
   }
 
@@ -216,6 +218,8 @@
       title: '',
       contentHtml: '',
       endNotice: '',
+      unavailableNotice: '',
+      unavailableBackUrl: '',
       paibiHtml: '',
       xuanshangHtml: '',
       createDate: '',
@@ -325,16 +329,44 @@
       const { allowPortraitAuto = true, forceFoldBar = false } = opts;
       const total = imgEntries.length;
       const hiddenCount = Math.max(0, total - MAX_VISIBLE);
-      const isPortraitGroup = allowPortraitAuto && imgEntries.some((it) => it.isPortrait);
-      const gridClass = total === 2 ? 'cols-2' : (total === 4 && !isPortraitGroup ? 'cols-2' : 'cols-3');
+      const visibleCount = Math.min(total, MAX_VISIBLE);
+      const gridClass = (total === 2 || total === 4) ? 'cols-2' : 'cols-3';
 
       const album = document.createElement('div');
-      album.className = `yhn-tg-album ${isPortraitGroup ? 'is-portrait' : ''} ${hiddenCount > 0 || forceFoldBar ? 'is-collapsed' : ''} ${total >= 2 ? 'is-swipeable' : ''}`;
+      album.className = `yhn-tg-album ${hiddenCount > 0 || forceFoldBar ? 'is-collapsed' : ''} ${total >= 2 ? 'is-swipeable' : ''}`;
       album.dataset.total = String(total);
       album.dataset.albumId = `alb_${Math.random().toString(36).slice(2, 9)}`;
 
       const grid = document.createElement('div');
       grid.className = `yhn-tg-grid ${gridClass}`;
+
+      const ratios = new Array(total).fill(null);
+      const tiles = [];
+      // 仅当所有可见图都是比例相近的普通竖图时才进入全高并排模式，避免同宽不同高出现大片留白
+      const syncAlbumPortraitMode = () => {
+        const visibleRatios = ratios.slice(0, visibleCount);
+        const allLoaded = visibleCount > 0 && visibleRatios.every((r) => typeof r === 'number');
+        let portrait = false;
+        if (allowPortraitAuto && allLoaded) {
+          const minR = Math.min(...visibleRatios);
+          const maxR = Math.max(...visibleRatios);
+          portrait = minR > 1.35 && maxR <= 3.2 && (maxR / minR) <= 1.55;
+        }
+        album.classList.toggle('is-portrait', portrait);
+        tiles.forEach((tile, idx) => {
+          const ratio = ratios[idx];
+          const wantBadge = !portrait && typeof ratio === 'number' && ratio >= 2.2;
+          const existing = tile.querySelector('.yhn-tg-long-badge');
+          if (wantBadge && !existing) {
+            const badge = document.createElement('span');
+            badge.className = 'yhn-tg-long-badge';
+            badge.textContent = '长图';
+            tile.appendChild(badge);
+          } else if (!wantBadge && existing) {
+            existing.remove();
+          }
+        });
+      };
 
       imgEntries.forEach((entry, idx) => {
         const tile = document.createElement('div');
@@ -347,16 +379,16 @@
         cleanImg.setAttribute('loading', 'lazy');
         cleanImg.setAttribute('decoding', 'async');
         cleanImg.className = 'yhn-tg-img';
-        // 图片加载完成后如果实际是竖长图（高 > 宽 * 1.35 且不是超长拼接长图），自动切为竖图友好比例在一行并排展示
-        if (allowPortraitAuto) {
-          cleanImg.addEventListener('load', () => {
-            const ratio = cleanImg.naturalHeight / Math.max(1, cleanImg.naturalWidth);
-            if (ratio > 1.35 && ratio <= 3.2) {
-              album.classList.add('is-portrait');
-            }
-          }, { once: true });
-        }
         tile.appendChild(cleanImg);
+        tiles[idx] = tile;
+        if (allowPortraitAuto) {
+          const onLoad = () => {
+            ratios[idx] = cleanImg.naturalHeight / Math.max(1, cleanImg.naturalWidth);
+            syncAlbumPortraitMode();
+          };
+          if (cleanImg.complete && cleanImg.naturalWidth > 0) onLoad();
+          else cleanImg.addEventListener('load', onLoad, { once: true });
+        }
 
         if (entry.note) {
           const cap = document.createElement('div');
@@ -511,6 +543,25 @@
       }
 
       const contentBox = doc.querySelector('#book-view-content') || doc.querySelector('div.content');
+      if (!contentBox && !doc.querySelector('.bbscontent')) {
+        const titleEl = doc.querySelector('div.title');
+        const titleText = titleEl ? titleEl.textContent.trim() : '';
+        const tipEl = doc.querySelector('.tip') || Array.from(doc.querySelectorAll('.tipmini'))
+          .find((el) => !el.closest('.viewContent, .recontent, .reline, .forum-post'));
+        const tipText = tipEl ? tipEl.textContent.trim() : '';
+        const titleHint = /温馨提示|提示信息/.test(titleText);
+        const tipHint = /已删除|没有权限|不存在|已被删除|无法查看|审核中|无权/.test(tipText);
+        if (tipEl && tipText && (titleHint || tipHint)) {
+          post.unavailableNotice = tipText;
+          const backLink = doc.querySelector('.btBox a[href*="book_list.aspx"]');
+          if (backLink) post.unavailableBackUrl = backLink.getAttribute('href') || '';
+          if (!post.title || /^(提示信息|温馨提示)(?:\s*-\s*妖火茶馆)?$/.test(post.title.trim())) {
+            post.title = '帖子已删除或无权限';
+          }
+          post.contentHtml = '';
+          return [];
+        }
+      }
       if (contentBox) {
         const paibi = contentBox.querySelector('.paibi');
         post.paibiHtml = paibi ? paibi.outerHTML : '';
@@ -592,7 +643,7 @@
           contentSiblings.indexOf(tip) > contentIndex &&
           (opIndex < 0 || contentSiblings.indexOf(tip) < opIndex);
         const wrapped = /^\{[\s\S]*\}$/.test(raw);
-        if (!/结束原因|已结束|结帖|锁帖|已锁|帖子已关闭/.test(raw) &&
+        if (!/结束原因|已结束|结帖|锁帖|已锁|帖子已关闭|修改此帖|修改了此帖|编辑此帖|已编辑|最后编辑/.test(raw) &&
           !(isDirectBetween && (/结束/.test(raw) || wrapped))) return;
         endNotices.add(raw);
       });
@@ -918,6 +969,8 @@
     hiddenFloors: new Set(),
     expandedDupGroups: new Set(),
     dupCollapsedCount: 0,
+    eatMeatItems: [],
+    eatMeatExpanded: false,
     nativeStickyEl: null,
     nativeReplyAnchor: null,
     replyIframeEl: null,
@@ -1000,9 +1053,111 @@
   const visible = (r) => !state.hiddenFloors.has(r.floor);
   const visibleChildren = (r) => state.hiddenFloors.size ? r.children.filter(visible) : r.children;
 
+  const EAT_MEAT_WORDS = new Set([
+    '吃', '吃吃', '吃吃吃', '吃了', '吃肉', '来吃肉', '先吃肉', '吃一口', '吃口肉', '吃个肉',
+    '吃到了', '吃完了', '已吃', '开吃', '吃上', '吃上了',
+    '口乞', '口乞了', '口乞肉', '口乞口乞', 'chile', '7肉', '7了', '777', '肉', '肉肉', '肉肉肉', '肉肉肉肉',
+    '干饭', '水', '水水', '水水水', '水一个', '水一下', '水贴', '水帖',
+    '领了', '已领', '谢谢老板', '感谢老板', '感谢分享', '谢谢分享', '感谢', '谢谢', '多谢', '谢了',
+    '好人一生平安', '来晚了', '没了'
+  ]);
+  const EAT_MEAT_FALLBACK_RE = /^(?:(?:吃|肉|口乞|7|水|了|来|先|干饭){1,8}|7+|(?:吃|肉|口乞|水|吃肉|来吃肉|先吃肉)+\d{1,6})$/;
+  const EAT_MEAT_PLUS_NUM_RE = /^\+\s*\d{1,6}[.。,，!！?？~～…]*$/;
+  const EAT_QUOTE_HEAD_RE = /<([a-z][a-z0-9]*)\b[^>]*\bclass\s*=\s*(?:"[^"]*\b(?:replay-other|reother)\b[^"]*"|'[^']*\b(?:replay-other|reother)\b[^']*')[^>]*>[\s\S]*?<\/\1>/gi;
+
+  function stripEatMeatQuoteHeads(html) {
+    return String(html == null ? '' : html).replace(EAT_QUOTE_HEAD_RE, '');
+  }
+
+  function decodeEatMeatEntities(text) {
+    return String(text == null ? '' : text)
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#0*39;|&apos;/gi, "'")
+      .replace(/&#x([0-9a-f]+);/gi, (m, h) => {
+        try { return String.fromCodePoint(parseInt(h, 16)); } catch (e) { return m; }
+      })
+      .replace(/&#(\d+);/g, (m, d) => {
+        try { return String.fromCodePoint(Number(d)); } catch (e) { return m; }
+      })
+      .replace(/&amp;/gi, '&');
+  }
+
+  function normalizeEatMeatText(html) {
+    let text = stripEatMeatQuoteHeads(html);
+    text = text
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<[^>]*>/g, '');
+    text = decodeEatMeatEntities(text)
+      .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+      .replace(/\u3000/g, ' ')
+      .toLowerCase();
+    return text.replace(/[\s.。,，!！?？~～…·、;；:：()（）\[\]【】_\-+\/]/g, '');
+  }
+
+  function eatMeatPlainText(html) {
+    const text = stripEatMeatQuoteHeads(html)
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<[^>]*>/g, '');
+    return decodeEatMeatEntities(text).replace(/\s+/g, ' ').trim();
+  }
+
+  function hasEatMeatContentImage(html) {
+    const re = /<img\b[^>]*>/gi;
+    let m;
+    while ((m = re.exec(html))) {
+      const tag = m[0];
+      if (/ubbemoji/i.test(tag)) continue;
+      const srcMatch = tag.match(/\b(?:data-)?src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      const src = srcMatch ? (srcMatch[1] || srcMatch[2] || srcMatch[3] || '') : '';
+      if (!src) return true;
+      if (/face\//i.test(src) || /NetCSS\/Emoji/i.test(src)) continue;
+      return true;
+    }
+    return false;
+  }
+
+  function hasEatMeatExternalLink(html) {
+    const clean = stripEatMeatQuoteHeads(html);
+    const re = /<a\b([^>]*)>/gi;
+    let m;
+    while ((m = re.exec(clean))) {
+      const attrs = m[1];
+      const hrefMatch = attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      if (!hrefMatch) continue;
+      const href = hrefMatch[1] || hrefMatch[2] || hrefMatch[3] || '';
+      if (/tofloor=/i.test(href)) continue;
+      return true;
+    }
+    return false;
+  }
+
+  function isEatMeatReply(node) {
+    if (!node) return false;
+    if (!state.config.collapseEatMeatReplies) return false;
+    if (!state.post.paibiHtml) return false;
+    const dt = state.config.commentDisplayType;
+    if (dt === CommentDisplayType.OnlyOp || dt === CommentDisplayType.Origin) return false;
+    if (node.isOp) return false;
+    if (visibleChildren(node).length > 0) return false;
+    const rawHtml = String(node.hideCallUserReplyContent || node.reply_content || '');
+    if (hasEatMeatContentImage(rawHtml)) return false;
+    if (hasEatMeatExternalLink(rawHtml)) return false;
+    const plain = eatMeatPlainText(rawHtml).replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+    if (EAT_MEAT_PLUS_NUM_RE.test(plain)) return true;
+    const norm = normalizeEatMeatText(rawHtml);
+    if (!norm || norm.length > 12) return false;
+    return EAT_MEAT_WORDS.has(norm) || EAT_MEAT_FALLBACK_RE.test(norm);
+  }
+
   function getDisplayReplies() {
     const dt = state.config.commentDisplayType;
     const { replyList, nestedReplies, byFloor, member } = state.post;
+    state.eatMeatItems = [];
     let out = replyList;
     if (dt === CommentDisplayType.FloorInFloorNoCallUser || dt === CommentDisplayType.FloorInFloor) {
       out = nestedReplies;
@@ -1017,7 +1172,19 @@
       state.dupCollapsedCount = 0;
       return replyList.filter((r) => visible(r) && (r.isOp || (member.username && r.username === member.username)));
     }
-    return groupDuplicateNodes(state.hiddenFloors.size ? out.filter(visible) : out);
+    out = state.hiddenFloors.size ? out.filter(visible) : out;
+    if (dt !== CommentDisplayType.OnlyOp && dt !== CommentDisplayType.Origin &&
+      state.config.collapseEatMeatReplies && state.post.paibiHtml) {
+      const eatMeatItems = [];
+      const normalItems = [];
+      out.forEach((n) => {
+        if (isEatMeatReply(n)) eatMeatItems.push(n);
+        else normalItems.push(n);
+      });
+      state.eatMeatItems = eatMeatItems;
+      out = normalItems;
+    }
+    return groupDuplicateNodes(out);
   }
 
   function getDisplayModeLabel(dt) {
@@ -1046,6 +1213,65 @@
     let h = 0;
     for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
     return RD_DOT_COLORS[Math.abs(h) % RD_DOT_COLORS.length];
+  }
+
+  function parseYaohuoDate(raw, now = new Date()) {
+    const text = String(raw == null ? '' : raw).trim();
+    if (!text) return null;
+    const base = now instanceof Date ? now : new Date(now);
+    if (isNaN(base.getTime())) return null;
+    const nowMs = base.getTime();
+    const mk = (y, m, d, hh = 0, mm = 0, ss = 0) => {
+      const dt = new Date(y, m - 1, d, hh, mm, ss);
+      return isNaN(dt.getTime()) ? null : dt;
+    };
+    let m;
+    if ((m = text.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/))) {
+      return mk(+m[1], +m[2], +m[3], +m[4], +m[5], +(m[6] || 0));
+    }
+    if ((m = text.match(/^(\d{1,2})[-\/](\d{1,2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/))) {
+      let dt = mk(base.getFullYear(), +m[1], +m[2], +m[3], +m[4], +(m[5] || 0));
+      if (dt && dt.getTime() - nowMs > 24 * 3600 * 1000) {
+        dt = mk(base.getFullYear() - 1, +m[1], +m[2], +m[3], +m[4], +(m[5] || 0));
+      }
+      return dt;
+    }
+    if ((m = text.match(/^(今天|昨天|前天)\s*(\d{1,2}):(\d{2})(?::(\d{2}))?$/))) {
+      const offset = m[1] === '今天' ? 0 : (m[1] === '昨天' ? 1 : 2);
+      const day = new Date(base.getFullYear(), base.getMonth(), base.getDate() - offset);
+      return mk(day.getFullYear(), day.getMonth() + 1, day.getDate(), +m[2], +m[3], +(m[4] || 0));
+    }
+    if ((m = text.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/))) {
+      const dt = mk(base.getFullYear(), base.getMonth() + 1, base.getDate(), +m[1], +m[2], +(m[3] || 0));
+      if (dt && dt.getTime() - nowMs > 24 * 3600 * 1000) dt.setDate(dt.getDate() - 1);
+      return dt;
+    }
+    return null;
+  }
+
+  function formatReplyDate(raw, mode = state.config.replyTimeFormat, now = new Date()) {
+    const text = String(raw == null ? '' : raw).trim();
+    if (!text) return raw == null ? '' : raw;
+    if (mode !== 'relative') return raw;
+    if (/刚刚|分钟前|小时前|天前|个月前|年前/.test(text)) return text;
+    const dt = parseYaohuoDate(text, now);
+    if (!dt) return raw;
+    const base = now instanceof Date ? now : new Date(now);
+    const diffSec = Math.floor((base.getTime() - dt.getTime()) / 1000);
+    if (diffSec < 0) return diffSec > -120 ? '刚刚' : raw;
+    if (diffSec < 60) return '刚刚';
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}分钟前`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}小时前`;
+    if (diffSec < 30 * 86400) return `${Math.floor(diffSec / 86400)}天前`;
+    if (diffSec < 365 * 86400) return `${Math.floor(diffSec / (30 * 86400))}个月前`;
+    return `${Math.floor(diffSec / (365 * 86400))}年前`;
+  }
+
+  function renderReplyDateHtml(raw, cls = 'yhn-date') {
+    const text = formatReplyDate(raw);
+    const title = state.config.replyTimeFormat === 'relative' && text !== raw && raw != null
+      ? ` title="${escHtml(raw)}"` : '';
+    return `<span class="${cls}"${title}>${escHtml(text)}</span>`;
   }
 
   function renderCommentNode(c) {
@@ -1090,7 +1316,7 @@
               ${dupItems.map((d) => `
                 <div class="yhn-dup-row yhn-floor-${d.floor}">
                   <a class="yhn-username" href="${d.uid ? '/bbs/userinfo.aspx?touserid=' + escHtml(d.uid) : 'javascript:void(0)'}" target="_blank">${escHtml(d.username)}</a>
-                  <span class="yhn-date">${escHtml(d.date)}</span>
+                  ${renderReplyDateHtml(d.date)}
                   <span class="yhn-floor">#${d.floor}</span>
                   ${state.user.isLogin ? `<span class="yhn-tool yhn-dup-reply" data-reply-floor="${d.floor}">回复</span>` : ''}
                 </div>
@@ -1111,13 +1337,11 @@
             ${c.uid ? `<span class="yhn-uid">#${escHtml(c.uid)}</span>` : ''}
             ${c.isOp ? `<span class="yhn-badge op">楼主</span>` : ''}
             ${c.isDup ? `<span class="yhn-badge dup">DUP</span>` : ''}
-            <span class="yhn-date">${escHtml(c.date)}</span>
+            ${renderReplyDateHtml(c.date)}
             ${renderUserTagsHtml(tagKey, c.username)}
           </div>
           <div class="yhn-author-right">
             <div class="yhn-author-tools">
-              <span class="yhn-tool" data-hide-floor="${c.floor}">隐藏</span>
-              ${c.replyFloor > 0 ? `<span class="yhn-tool" data-context-floor="${c.floor}">上下文</span>` : ''}
               ${state.user.isLogin ? `<span class="yhn-tool" data-reply-floor="${c.floor}">回复</span>` : ''}
             </div>
             <span class="yhn-floor">#${c.floor}</span>
@@ -1129,11 +1353,9 @@
             <div class="yhn-comment-main">
               <div class="yhn-html-wrap"><div class="yhn-html-body">${html}</div></div>
               <div class="yhn-mb-meta-bar">
-                <span class="yhn-mb-date">${escHtml(c.date)}</span>
+                ${renderReplyDateHtml(c.date, 'yhn-mb-date')}
                 <span class="yhn-mb-acts">
                   ${state.user.isLogin ? `<span class="yhn-mb-act primary" data-reply-floor="${c.floor}">回复</span>` : ''}
-                  ${c.replyFloor > 0 ? `<span class="yhn-mb-act" data-context-floor="${c.floor}">上下文</span>` : ''}
-                  <span class="yhn-mb-act" data-hide-floor="${c.floor}">隐藏</span>
                 </span>
               </div>
               ${dupBarHtml}
@@ -1187,7 +1409,7 @@
               <div class="yhn-sc-head">
                 <span class="yhn-username ${r.isOp ? 'is-op' : ''}">${escHtml(r.username)}</span>
                 ${r.isOp ? `<span class="yhn-badge op">楼主</span>` : ''}
-                <span class="yhn-date">${escHtml(r.date)}</span>
+                ${renderReplyDateHtml(r.date)}
                 <span class="yhn-floor yhn-clickable" data-jump-floor="${r.floor}" title="跳转到此楼">#${r.floor}</span>
               </div>
               <div class="yhn-html-body">${r.reply_content}</div>
@@ -1213,6 +1435,39 @@
   }
 
   let displayedRoots = [];
+  function renderEatMeatCardHtml() {
+    const items = state.eatMeatItems || [];
+    if (!items.length) return '';
+    const sampleNames = Array.from(new Set(items.map((d) => d.username).filter(Boolean))).slice(0, 3).join('、');
+    const moreTail = items.length > 3 ? ` 等 ${items.length} 人` : '';
+    const expanded = state.eatMeatExpanded === true;
+    return `
+      <div class="yhn-eat-box ${expanded ? 'is-open' : ''}">
+        <div class="yhn-eat-bar" data-toggle-eat-card="1">
+          <span class="yhn-eat-badge">🍖 已折叠 ${items.length} 条吃肉回复</span>
+          <span class="yhn-eat-names">${escHtml(sampleNames)}${escHtml(moreTail)}</span>
+          <span class="yhn-eat-toggle">${expanded ? '收起 ▴' : '展开全部 ▾'}</span>
+        </div>
+        ${expanded ? `
+          <div class="yhn-eat-list">
+            ${items.map((d) => {
+              const word = Array.from(eatMeatPlainText(d.hideCallUserReplyContent || d.reply_content || '')).slice(0, 16).join('');
+              return `
+                <div class="yhn-eat-row yhn-floor-${d.floor}">
+                  <a class="yhn-username" href="${d.uid ? '/bbs/userinfo.aspx?touserid=' + escHtml(d.uid) : 'javascript:void(0)'}" target="_blank">${escHtml(d.username)}</a>
+                  <span class="yhn-eat-word">${escHtml(word)}</span>
+                  ${renderReplyDateHtml(d.date)}
+                  <span class="yhn-floor">#${d.floor}</span>
+                  ${state.user.isLogin ? `<span class="yhn-tool yhn-dup-reply" data-reply-floor="${d.floor}">回复</span>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
   function renderCommentBoxInnerHtml() {
     const p = state.post;
     flushPages(p);
@@ -1234,8 +1489,13 @@
             ? `<span class="yhn-sub-hint">（正在后台补全其余楼层...）</span>`
             : (p.replyCount < p.totalReplies ? `<span class="yhn-sub-hint">（已加载 ${p.replyCount} 条，第 ${p.loadedPages}/${p.totalPages} 页）</span>` : '')}
           ${state.dupCollapsedCount > 0
-            ? `<span class="yhn-dup-summary" data-toggle-group-dup="1" title="点击临时切换是否展开全部重复回复">已聚合 ${state.dupCollapsedCount} 条重复回复</span>`
-            : (!state.config.groupDuplicateReplies ? `<span class="yhn-dup-summary muted" data-toggle-group-dup="1" title="点击开启重复回复聚合">已关闭复读聚合</span>` : '')}
+            ? `<span class="yhn-dup-summary" data-toggle-group-dup="1" title="点击临时切换是否展开全部重复回复">重复 ${state.dupCollapsedCount} 条</span>`
+            : (!state.config.groupDuplicateReplies ? `<span class="yhn-dup-summary muted" data-toggle-group-dup="1" title="点击开启重复回复聚合">已关闭复读</span>` : '')}
+          ${state.eatMeatItems.length > 0
+            ? `<span class="yhn-eat-summary" data-toggle-eat-meat-cfg="1" title="点击临时切换是否展开全部吃肉回复">🍖 吃肉 ${state.eatMeatItems.length} 条</span>`
+            : (p.paibiHtml && !state.config.collapseEatMeatReplies
+              ? `<span class="yhn-eat-summary muted" data-toggle-eat-meat-cfg="1" title="点击开启派币帖吃肉回复折叠">已关闭吃肉</span>`
+              : '')}
         </div>
         ${state.config.showToolbar ? `
           <div class="yhn-display-type">
@@ -1258,9 +1518,13 @@
         ? `<div class="yhn-center-pad"><div class="yhn-loading large"></div></div>`
         : (replies.length
             ? `<div class="yhn-comments">${replies.map(renderCommentNode).join('')}</div>`
-            : (p.totalReplies > 0 && p.actions.allRepliesUrl
-                ? `<div class="yhn-empty">未能自动解析当前皮肤的回复结构，<a href="${escHtml(p.actions.allRepliesUrl)}" target="_blank" style="color:var(--yhn-primary)">点击查看原版全部 ${p.totalReplies} 条回复 ↗</a></div>`
-                : `<div class="yhn-empty">目前尚无回复</div>`))}
+            : (state.eatMeatItems.length > 0
+                ? ''
+                : (p.totalReplies > 0 && p.actions.allRepliesUrl
+                    ? `<div class="yhn-empty">未能自动解析当前皮肤的回复结构，<a href="${escHtml(p.actions.allRepliesUrl)}" target="_blank" style="color:var(--yhn-primary)">点击查看原版全部 ${p.totalReplies} 条回复 ↗</a></div>`
+                    : `<div class="yhn-empty">目前尚无回复</div>`)))}
+
+      ${renderEatMeatCardHtml()}
 
       ${p.hasMorePages && !state.detailLoading ? `
         <div class="yhn-load-more-bar">
@@ -1339,7 +1603,7 @@
     const target = state.replyTarget;
     return `<span>${target
       ? `正在回复 <b>${escHtml(target.username || '')}</b> (#${target.floor}楼) <span class="yhn-link-btn" data-clear-reply-target="1" style="margin-left:8px">取消回复此楼</span>`
-      : '回复本帖（妖火原版编辑器）'}</span>
+      : '回复本帖'}</span>
       <div>
         ${state.isSticky ? `<span class="yhn-link-btn" data-toggle-sticky="1" style="margin-right:12px">取消停靠</span>` : ''}
         <span class="yhn-link-btn" data-scroll-top="1">回到顶部</span>
@@ -1351,8 +1615,47 @@
     if (!box) return;
     box.classList.toggle('sticky', state.isSticky);
     box.firstElementChild.innerHTML = replyHeading();
-    if (state.isStandalone) syncNativeReplyTargetInputs(state.nativeStickyEl);
-    else if (state.replyIframeUrl !== getReplyIframeUrl()) mountNativeReplyIframe();
+    if (state.isStandalone) {
+      syncNativeReplyTargetInputs(state.nativeStickyEl);
+      const mount = document.getElementById('yhn-native-reply-mount');
+      if (!mount || !state.nativeStickyEl || !mount.contains(state.nativeStickyEl)) {
+        mountNativeReplyBox();
+      }
+    } else {
+      const mount = document.getElementById('yhn-native-reply-mount');
+      if (!state.replyIframeEl || !state.replyIframeEl.isConnected ||
+        !mount || !mount.contains(state.replyIframeEl) ||
+        state.replyIframeUrl !== getReplyIframeUrl()) {
+        mountNativeReplyIframe();
+      }
+    }
+  }
+
+  function keepNativeReplyBoxAlive(reusedIframe = true) {
+    if (state.isStandalone) {
+      const mount = document.getElementById('yhn-native-reply-mount');
+      if (!mount) return;
+      if (!state.nativeStickyEl || !mount.contains(state.nativeStickyEl)) {
+        mountNativeReplyBox();
+      }
+      const sticky = state.nativeStickyEl;
+      if (!sticky) return;
+      sticky.style.display = '';
+      const form = sticky.querySelector('form[name="f"]');
+      if (form) form.style.display = '';
+      const replyBox = sticky.querySelector('.ubb-box.reply');
+      if (replyBox) replyBox.style.display = '';
+    } else if (reusedIframe && state.replyIframeEl) {
+      const iframe = state.replyIframeEl;
+      const doc = iframe.contentDocument;
+      const form = doc ? doc.querySelector('form[name="f"]') : null;
+      const formHeight = form ? Math.max(form.getBoundingClientRect().height || 0, form.scrollHeight || 0) : 0;
+      if (!iframe.isConnected || !form || formHeight <= 40) {
+        mountNativeReplyIframe(true);
+      } else if (typeof iframe.__yhnSyncHeight === 'function') {
+        iframe.__yhnSyncHeight();
+      }
+    }
   }
 
   function updateTags(key) {
@@ -1382,7 +1685,12 @@
         enhanceContent(wrap);
       }
     }
-    if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','groupDuplicateReplies','showToolbar','commentDisplayType'].includes(key)) renderCommentsOnly();
+    if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','groupDuplicateReplies','collapseEatMeatReplies','showToolbar','commentDisplayType','replyTimeFormat'].includes(key)) {
+      renderCommentsOnly();
+      if (key === 'replyTimeFormat' && state.showRelation && state.relationTarget) {
+        updateRelationPanel(state.relationTarget);
+      }
+    }
   }
 
   function parseEndNotice(raw) {
@@ -1393,32 +1701,79 @@
       cleaned = cleaned.slice(1, -1).trim();
     }
     if (!cleaned) return null;
-    const m = cleaned.match(/^(.*?)\s*结束原因\s*[:：]\s*([\s\S]*?)(?:\s+(\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}))?$/);
-    if (m) {
-      return {
-        matched: true,
-        operator: (m[1] || '').trim(),
-        reason: (m[2] || '').trim(),
-        time: (m[3] || '').trim()
-      };
+    const trailingTimeRe = /(?:^|\s)(\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2})\s*$/;
+    if (/结束原因|已结束|结帖|锁帖|已锁|帖子已关闭/.test(cleaned)) {
+      const m = cleaned.match(/^(.*?)\s*结束原因\s*[:：]\s*([\s\S]*?)(?:\s+(\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}))?$/);
+      if (m) {
+        return {
+          kind: 'ended',
+          matched: true,
+          operator: (m[1] || '').trim(),
+          reason: (m[2] || '').trim(),
+          time: (m[3] || '').trim()
+        };
+      }
+      return { kind: 'ended', matched: false, operator: '', reason: cleaned, time: '' };
     }
-    return { matched: false, operator: '', reason: cleaned, time: '' };
+    if (/修改此帖|修改了此帖|编辑此帖|已编辑|最后编辑/.test(cleaned)) {
+      const m = cleaned.match(/^(.*?)\s*(修改此帖|修改了此帖|编辑此帖|已编辑|最后编辑)\s*(\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2})?$/);
+      if (m) {
+        return {
+          kind: 'edited',
+          matched: true,
+          operator: (m[1] || '').trim(),
+          action: (m[2] || '').trim(),
+          time: (m[3] || '').trim(),
+          reason: ''
+        };
+      }
+      let actionText = cleaned;
+      let time = '';
+      const tm = cleaned.match(trailingTimeRe);
+      if (tm) {
+        time = tm[1];
+        actionText = cleaned.slice(0, tm.index).trim();
+      }
+      return { kind: 'edited', matched: false, operator: '', action: actionText, time, reason: '' };
+    }
+    let reason = cleaned;
+    let time = '';
+    const tm = cleaned.match(trailingTimeRe);
+    if (tm) {
+      time = tm[1];
+      reason = cleaned.slice(0, tm.index).trim();
+    }
+    return { kind: 'info', matched: false, operator: '', action: '', reason, time };
   }
 
   function renderEndNoticeHtml(raw) {
     const info = parseEndNotice(raw);
     if (!info) return '';
-    const reason = escHtml(info.reason || '');
-    const operator = info.operator ? escHtml(info.operator) : '';
-    const time = info.time ? escHtml(info.time) : '';
-    let detail;
-    if (info.matched) {
-      const meta = [operator ? `操作人：${operator}` : '', time].filter(Boolean).join(' · ');
-      detail = `<div class="yhn-end-reason">结束原因：${reason}</div>${meta ? `<div class="yhn-end-meta">${meta}</div>` : ''}`;
-    } else {
-      detail = `<div class="yhn-end-reason">${reason}</div>`;
+    const safe = (v) => escHtml(v == null ? '' : String(v));
+    const kind = info.kind || 'ended';
+    if (kind === 'ended') {
+      const reason = safe(info.reason);
+      const operator = safe(info.operator);
+      const time = safe(info.time);
+      let detail;
+      if (info.matched) {
+        const meta = [operator ? `操作人：${operator}` : '', time].filter(Boolean).join(' · ');
+        detail = `<div class="yhn-end-reason">结束原因：${reason}</div>${meta ? `<div class="yhn-end-meta">${meta}</div>` : ''}`;
+      } else {
+        detail = `<div class="yhn-end-reason">${reason}</div>`;
+      }
+      return `<div class="yhn-end-notice is-ended" role="status"><span class="yhn-end-badge">已结束</span><div class="yhn-end-detail">${detail}</div></div>`;
     }
-    return `<div class="yhn-end-notice" role="status"><span class="yhn-end-badge">已结束</span><div class="yhn-end-detail">${detail}</div></div>`;
+    if (kind === 'edited') {
+      const actor = safe(info.operator);
+      const rawAction = info.action || '修改此帖';
+      const action = safe(rawAction === '修改此帖' ? '修改了此帖' : rawAction);
+      const time = safe(info.time);
+      return `<div class="yhn-end-notice is-edited" role="status"><span class="yhn-end-badge">已编辑</span><div class="yhn-end-inline">${actor ? `<span class="yhn-end-actor">${actor}</span>` : ''}<span class="yhn-end-action">${action}</span></div>${time ? `<span class="yhn-end-time">${time}</span>` : ''}</div>`;
+    }
+    const reason = safe(info.reason);
+    const time = safe(info.time);
+    return `<div class="yhn-end-notice is-info" role="status"><span class="yhn-end-badge">提示</span><div class="yhn-end-detail"><div class="yhn-end-reason">${reason}</div>${time ? `<div class="yhn-end-meta">${time}</div>` : ''}</div></div>`;
   }
 
   function renderPostDetail() {
@@ -1441,6 +1796,49 @@
     }
 
     const p = state.post;
+    if (p.unavailableNotice) {
+      const isDeleted = /删除/.test(p.unavailableNotice);
+      const statusTitle = isDeleted ? '帖子已删除或无权限查看' : '无法查看该帖子';
+      const unavailableActions = state.isStandalone
+        ? `<a class="yhn-btn primary" href="${escHtml(p.unavailableBackUrl || '/bbs/')}">返回板块</a>
+           <a class="yhn-btn" href="/">返回首页</a>
+           <button type="button" class="yhn-btn" data-exit-standalone="1">查看原版提示</button>`
+        : `<button type="button" class="yhn-btn primary" data-close-modal="1">关闭弹窗</button>
+           ${p.unavailableBackUrl ? `<a class="yhn-btn" href="${escHtml(p.unavailableBackUrl)}">返回板块</a>` : ''}`;
+      modalOverlay.className = `yhn-post-detail ${state.isStandalone ? 'yhn-standalone' : ''}`;
+      modalOverlay.style.display = 'flex';
+      if (!state.isStandalone) document.body.style.overflow = 'hidden';
+      modalOverlay.innerHTML = `
+        <div class="yhn-main">
+          <div class="yhn-main-wrap" style="${state.config.postWidth ? 'width:' + escHtml(state.config.postWidth) : ''}">
+            <div class="yhn-box yhn-post-card">
+              <div class="yhn-post-header">
+                <div class="yhn-breadcrumb">
+                  <a href="/">妖火</a>
+                  <span>›</span>
+                  <a href="${escHtml(p.node.url || '/bbs/')}">${escHtml(p.node.title || '论坛')}</a>
+                  ${state.isStandalone ? `<span class="yhn-back-origin" data-exit-standalone="1">切换回妖火原版</span>` : ''}
+                </div>
+              </div>
+              <div class="yhn-unavailable-card">
+                <div class="yhn-unavailable-icon">🚫</div>
+                <div class="yhn-unavailable-title">${escHtml(statusTitle)}</div>
+                <div class="yhn-unavailable-msg">${escHtml(p.unavailableNotice)}</div>
+                <div class="yhn-unavailable-actions">${unavailableActions}</div>
+              </div>
+            </div>
+          </div>
+          <div class="yhn-side-actions">
+            ${!state.isStandalone ? `<div class="yhn-side-btn" data-close-modal="1" title="关闭 (ESC)">✕</div>` : ''}
+            ${!state.isStandalone ? `<div class="yhn-side-btn" data-open-newtab="1" title="新标签打开原帖">↗</div>` : ''}
+            <div class="yhn-side-btn" data-refresh-post="1" title="刷新帖子">↻</div>
+            <div class="yhn-side-btn" data-scroll-top="1" title="回到顶部">↑</div>
+          </div>
+        </div>
+      `;
+      enhanceContent(modalOverlay);
+      return;
+    }
     const opTagKey = p.member.uid || p.member.username;
 
     modalOverlay.className = `yhn-post-detail ${state.isStandalone ? 'yhn-standalone' : ''}`;
@@ -1466,8 +1864,7 @@
                 <span class="yhn-badge op">楼主</span>
                 ${p.member.level ? `<span class="yhn-badge level">${escHtml(p.member.level)}</span>` : ''}
                 ${p.member.isOnline ? `<span class="yhn-badge online">在线</span>` : ''}
-                ${p.createDate ? `<span>· ${escHtml(p.createDate)}</span>` : ''}
-                ${p.clickCount ? `<span>· ${p.clickCount} 阅</span>` : ''}
+                ${(p.createDate || p.clickCount) ? `<span class="yhn-post-meta-stats">${p.createDate ? `<span>${escHtml(p.createDate)}</span>` : ''}${p.createDate && p.clickCount ? `<span>·</span>` : ''}${p.clickCount ? `<span>${escHtml(p.clickCount)} 阅</span>` : ''}</span>` : ''}
                 ${renderUserTagsHtml(opTagKey, p.member.username)}
               </div>
               ${p.paibiHtml ? `<div class="yhn-banner">${p.paibiHtml}</div>` : ''}
@@ -1606,6 +2003,8 @@
 
   async function openPostDetail(id, href, title = '', fromCurrentDoc = false, isRefresh = false) {
     resetDetailJobs();
+    state.eatMeatItems = [];
+    state.eatMeatExpanded = false;
     const cached = !isRefresh && state.cache[id]?.ts > cacheCutoff() ? state.cache[id] : null;
     const post = getDefaultPost({
       id, href: href || `${location.origin}/bbs-${id}.html`,
@@ -1630,7 +2029,9 @@
       }
       const replies = YaohuoParser.parsePostDocument(doc, post);
       if (post.actions.replyForm || post.actions.favForm) state.user.isLogin = true;
-      if (!fromCurrentDoc && post.contentHtml) {
+      if (post.unavailableNotice) {
+        if (state.cache[id]) { delete state.cache[id]; savePostCache(state.cache); }
+      } else if (!fromCurrentDoc && post.contentHtml) {
         state.cache[id] = { title: post.title, contentHtml: post.contentHtml, ts: Date.now() };
         savePostCache(state.cache);
       }
@@ -1651,7 +2052,7 @@
     }
   }
 
-  const autoLimit = () => Math.max(1, Number(state.config.maxAutoFetchPages) || 8);
+  const autoLimit = () => Math.max(1, Number(state.config.maxAutoFetchPages) || 4);
 
   // 装载途中仅积累增量。显示、导出或任务结束时，合并到最新楼层，避免覆盖新内容。
   function flushPages(post) {
@@ -1775,7 +2176,9 @@
         YaohuoParser.buildReplyTrees(p, merged);
         p.totalReplies = Math.max(p.totalReplies + newItems.length, p.replyList.length);
         renderCommentsOnly();
+        const prevIframeUrl = state.replyIframeUrl;
         updateReplyBox();
+        keepNativeReplyBoxAlive(state.replyIframeUrl === prevIframeUrl);
         const newestFloor = parsed[0].floor;
         const rewardMsg = (payload.toast || payload.message || '').replace(/<[^>]+>/g, '').trim();
         showToast(rewardMsg ? `回复成功（#${newestFloor}楼）：${rewardMsg}` : `回复成功！已刷新 #${newestFloor} 楼`, 'success');
@@ -1905,7 +2308,9 @@
       if (newMaxFloor > prevMaxFloor) {
         state.replyTarget = null;
         renderCommentsOnly();
+        const prevIframeUrl = state.replyIframeUrl;
         updateReplyBox();
+        keepNativeReplyBoxAlive(state.replyIframeUrl === prevIframeUrl);
         if (highlightNewest) {
           showToast(`回复成功！已刷新 #${newMaxFloor} 楼`, 'success');
           setTimeout(() => isCurrent(p) && jumpToFloor(newMaxFloor), 140);
@@ -1928,15 +2333,14 @@
 
       // 只要刚才用户手动提交过回复（无论妖火跳转到提示页还是直接重定向回 book_re.aspx），都立刻刷新最新回复！
       if (state.iframeSubmitted || isSuccessPage) {
+        const needReload = isSuccessPage || (state.iframeSubmitted && !hasForm);
         state.iframeSubmitted = false;
         state.replyTarget = null;
-        if (isSuccessPage) {
-          const cleanUrl = getReplyIframeUrl();
-          state.replyIframeUrl = cleanUrl;
-          iframe.src = cleanUrl;
-        }
         refreshLatestReplies(true);
-        if (isSuccessPage) return;
+        if (needReload) {
+          mountNativeReplyIframe(true);
+          return;
+        }
       }
 
       // 绑定妖火官方 AJAX 回帖成功事件 yh:reply-posted（0ms 直接解析 payload.reply.html 插入楼中楼）
@@ -2047,6 +2451,7 @@
         const stickyH = sticky ? Math.ceil(sticky.getBoundingClientRect().height + 16) : 240;
         iframe.style.height = Math.max(bodyH, stickyH, 230) + 'px';
       };
+      iframe.__yhnSyncHeight = syncHeight;
       syncHeight();
       setTimeout(syncHeight, 250);
 
@@ -2063,15 +2468,16 @@
     } catch (e) {}
   }
 
-  function mountNativeReplyIframe() {
+  function mountNativeReplyIframe(forceReload = false) {
     const mount = document.getElementById('yhn-native-reply-mount');
     if (!mount) return;
     const url = getReplyIframeUrl();
-    if (state.replyIframeUrl === url && state.replyIframeEl?.parentNode === mount) return;
-    if (!state.replyIframeEl || state.replyIframeUrl !== url) {
+    if (!forceReload && state.replyIframeUrl === url && state.replyIframeEl?.parentNode === mount) return;
+    if (forceReload || !state.replyIframeEl || state.replyIframeUrl !== url) {
+      if (forceReload) state.iframeSubmitted = false;
       const iframe = document.createElement('iframe');
       iframe.className = 'yhn-reply-iframe';
-      iframe.src = url;
+      iframe.src = forceReload ? `${url}${url.includes('?') ? '&' : '?'}_yhn_r=${Date.now()}` : url;
       iframe.onload = () => styleReplyIframeDoc(iframe);
       state.replyIframeEl = iframe;
       state.replyIframeUrl = url;
@@ -2186,6 +2592,16 @@
           </div>
         </div>
         <div class="yhn-row">
+          <div>
+            <div>回复时间显示格式</div>
+            <div class="yhn-row-desc">切换显示具体时间或「几分钟前 / 几天前」相对时间（悬停可看完整时间）</div>
+          </div>
+          <div class="yhn-radio-group">
+            <span class="${(c.replyTimeFormat || 'relative') === 'exact' ? 'active' : ''}" data-cfg-set="replyTimeFormat" data-val="exact">具体时间</span>
+            <span class="${c.replyTimeFormat === 'relative' ? 'active' : ''}" data-cfg-set="replyTimeFormat" data-val="relative">相对时间</span>
+          </div>
+        </div>
+        <div class="yhn-row">
           <span>默认回复展示方式</span>
           <select class="yhn-input" data-cfg-select="commentDisplayType">
             <option value="${CommentDisplayType.FloorInFloorNoCallUser}" ${c.commentDisplayType === 0 ? 'selected' : ''}>楼中楼</option>
@@ -2202,6 +2618,7 @@
         <div class="yhn-row"><span>正文超长自动折叠（仅超长帖生效）</span>${sw('contentAutoCollapse', c.contentAutoCollapse)}</div>
         <div class="yhn-row"><span>多图自动折叠为类 TG 宫格（支持灯箱切图）</span>${sw('autoCollapseImages', c.autoCollapseImages)}</div>
         <div class="yhn-row"><span>相同/复读回复自动聚合折叠（≥3条生效）</span>${sw('groupDuplicateReplies', c.groupDuplicateReplies)}</div>
+        <div class="yhn-row"><span>派币帖自动折叠「吃肉」灌水回复</span>${sw('collapseEatMeatReplies', c.collapseEatMeatReplies)}</div>
         <div class="yhn-row">
           <span>单次自动拉取最大页数（防频控）</span>
           <input type="number" min="1" max="15" class="yhn-input small" data-cfg-input="maxAutoFetchPages" value="${c.maxAutoFetchPages}" />
@@ -2469,11 +2886,19 @@
 
     const endNoticeHtml = p.endNotice ? renderEndNoticeHtml(p.endNotice) : '';
     const endNoticeStyle = p.endNotice ? `
-  .yhn-end-notice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; margin-bottom: 14px; border-radius: 8px; background: rgba(245,158,11,0.09); border: 1px solid rgba(245,158,11,0.30); border-left: 3px solid #d97706; color: #92400e; font-size: 13.5px; line-height: 1.55; }
-  .yhn-end-badge { flex-shrink: 0; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(217,119,6,0.16); color: #b45309; margin-top: 1px; white-space: nowrap; }
+  .yhn-end-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 9px 14px; margin-bottom: 14px; border-radius: 10px; font-size: 13px; line-height: 1.5; border: 1px solid #e2e8f0; background: #f8fafc; color: #1e293b; }
+  .yhn-end-notice.is-ended { align-items: flex-start; background: linear-gradient(90deg, rgba(245,158,11,0.11), rgba(245,158,11,0.04)); border-color: rgba(217,119,6,0.24); color: #78350f; }
+  .yhn-end-notice.is-edited { background: linear-gradient(90deg, rgba(37,99,235,0.065), rgba(37,99,235,0.02)); border-color: rgba(37,99,235,0.18); color: #1e293b; }
+  .yhn-end-badge { flex-shrink: 0; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; letter-spacing: 0.02em; white-space: nowrap; background: #f1f5f9; color: #64748b; }
+  .yhn-end-notice.is-ended .yhn-end-badge { background: #d97706; color: #fff; margin-top: 1px; }
+  .yhn-end-notice.is-edited .yhn-end-badge { background: rgba(37,99,235,0.12); color: #2563eb; }
   .yhn-end-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .yhn-end-reason { font-weight: 600; word-break: break-word; }
   .yhn-end-meta { font-size: 12px; opacity: 0.82; word-break: break-word; }
+  .yhn-end-inline { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 5px; min-width: 0; }
+  .yhn-end-actor { font-weight: 600; color: #1e293b; }
+  .yhn-end-action { color: #64748b; }
+  .yhn-end-time { margin-left: auto; font-size: 12px; color: #94a3b8; font-variant-numeric: tabular-nums; white-space: nowrap; }
 ` : '';
 
     return `<!DOCTYPE html>
@@ -2880,12 +3305,138 @@ ${endNoticeStyle}</style>
     tagOverlay.querySelector('[data-save-tag]').onclick = save;
   }
 
-  // ==================== 图片灯箱（支持相册左右切图与滚轮缩放） ====================
+  // ==================== 图片灯箱（支持相册左右切图、长图适宽滚动与缩放） ====================
   const previewState = {
     list: [],
     index: 0,
-    scale: 1
+    scale: 1,
+    mode: 'fit', // fit | width
+    isLong: false,
+    naturalWidth: 0,
+    naturalHeight: 0,
+    prevBodyOverflow: null,
+    isSwapping: false
   };
+  let lastPreviewCloseAt = 0;
+  let previewSwipedAt = 0;
+  let previewSwapToken = 0;
+  let previewPreloadNodes = [];
+
+  function preloadPreviewNeighbors() {
+    previewPreloadNodes = [];
+    const total = previewState.list.length;
+    if (total <= 1) return;
+    const seen = new Set();
+    [(previewState.index - 1 + total) % total, (previewState.index + 1) % total].forEach((idx) => {
+      const src = previewState.list[idx];
+      if (!src || seen.has(src)) return;
+      seen.add(src);
+      const im = new Image();
+      im.referrerPolicy = 'no-referrer';
+      im.decoding = 'async';
+      im.src = src;
+      previewPreloadNodes.push(im);
+    });
+  }
+
+  function closeImagePreview() {
+    lastPreviewCloseAt = Date.now();
+    previewSwapToken++;
+    previewState.isSwapping = false;
+    previewPreloadNodes = [];
+    previewState.list = [];
+    previewState.index = 0;
+    previewState.scale = 1;
+    previewState.mode = 'fit';
+    previewState.isLong = false;
+    previewState.naturalWidth = 0;
+    previewState.naturalHeight = 0;
+    previewOverlay.style.display = 'none';
+    previewOverlay.innerHTML = '';
+    if (previewState.prevBodyOverflow !== null) {
+      document.body.style.overflow = previewState.prevBodyOverflow;
+      previewState.prevBodyOverflow = null;
+    }
+  }
+
+  function applyPreviewImageLayout(resetScroll = false) {
+    if (!previewOverlay) return;
+    const stage = previewOverlay.querySelector('.yhn-preview-stage');
+    const img = previewOverlay.querySelector('.yhn-preview-img');
+    if (!stage || !img) return;
+    const preservedTransform = previewState.isSwapping ? img.style.transform : null;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    const nw = img.naturalWidth || previewState.naturalWidth || 0;
+    const nh = img.naturalHeight || previewState.naturalHeight || 0;
+    if (nw > 0 && nh > 0) {
+      previewState.naturalWidth = nw;
+      previewState.naturalHeight = nh;
+    }
+    const scale = Math.max(0.3, Math.min(5, previewState.scale || 1));
+    previewState.scale = scale;
+    let scrollable = false;
+    if (previewState.mode === 'width' && nw > 0) {
+      const mobile = vw <= 768;
+      const baseW = mobile
+        ? Math.round(vw * 0.96)
+        : Math.min(vw * 0.9, 760, Math.max(nw, 420));
+      img.style.maxWidth = 'none';
+      img.style.maxHeight = 'none';
+      img.style.width = Math.round(baseW * scale) + 'px';
+      img.style.height = 'auto';
+      img.style.transform = '';
+      scrollable = true;
+    } else if (scale !== 1 && nw > 0) {
+      const maxW = vw * 0.9;
+      const maxH = vh * 0.84;
+      const ratio = Math.min(1, maxW / nw, maxH / nh);
+      const baseW = Math.max(1, nw * ratio);
+      img.style.maxWidth = 'none';
+      img.style.maxHeight = 'none';
+      img.style.width = Math.round(baseW * scale) + 'px';
+      img.style.height = 'auto';
+      img.style.transform = '';
+      scrollable = scale > 1;
+    } else {
+      img.style.width = '';
+      img.style.height = '';
+      img.style.maxWidth = '';
+      img.style.maxHeight = '';
+      img.style.transform = '';
+      scrollable = false;
+    }
+    if (preservedTransform !== null) img.style.transform = preservedTransform;
+    stage.classList.toggle('is-scrollable', scrollable);
+    const modeBtn = previewOverlay.querySelector('[data-preview-fit]');
+    if (modeBtn) modeBtn.textContent = previewState.mode === 'width' ? '适宽' : '完整';
+    const scaleEl = previewOverlay.querySelector('[data-preview-reset]');
+    if (scaleEl) scaleEl.textContent = Math.round(scale * 100) + '%';
+    if (resetScroll) {
+      stage.scrollTop = 0;
+      stage.scrollLeft = 0;
+    }
+  }
+
+  function updatePreviewCounter() {
+    const counter = previewOverlay.querySelector('.yhn-pv-counter');
+    if (counter) counter.textContent = `${previewState.index + 1} / ${previewState.list.length}`;
+  }
+
+  function bindPreviewImageLoad(img) {
+    const onLoad = () => {
+      if (img !== previewOverlay.querySelector('.yhn-preview-img')) return;
+      previewState.naturalWidth = img.naturalWidth || 0;
+      previewState.naturalHeight = img.naturalHeight || 0;
+      const ratio = previewState.naturalHeight / Math.max(1, previewState.naturalWidth);
+      const isLong = previewState.naturalWidth > 0 && ratio >= 2.2;
+      previewState.isLong = isLong;
+      if (isLong) previewState.mode = 'width';
+      applyPreviewImageLayout(true);
+    };
+    img.addEventListener('load', onLoad);
+    if (img.complete && img.naturalWidth) onLoad();
+  }
 
   function renderImagePreview() {
     if (!previewState.list.length) {
@@ -2897,26 +3448,84 @@ ${endNoticeStyle}</style>
     const multi = previewState.list.length > 1;
     previewOverlay.style.display = 'flex';
     previewOverlay.innerHTML = `
+      <div class="yhn-preview-stage">
+        <img class="yhn-preview-img" src="${escHtml(src)}" referrerpolicy="no-referrer" />
+      </div>
       ${multi ? `<div class="yhn-preview-nav prev" data-preview-step="-1" title="上一张 (←)">‹</div>` : ''}
-      <img src="${escHtml(src)}" referrerpolicy="no-referrer" style="transform:scale(${previewState.scale})" />
       ${multi ? `<div class="yhn-preview-nav next" data-preview-step="1" title="下一张 (→)">›</div>` : ''}
-      ${multi ? `<div class="yhn-preview-counter">${previewState.index + 1} / ${previewState.list.length}</div>` : ''}
+      <div class="yhn-preview-toolbar">
+        <button type="button" class="yhn-pv-btn" data-preview-zoom="-0.25" title="缩小">－</button>
+        <span class="yhn-pv-scale" data-preview-reset="1" title="重置缩放">100%</span>
+        <button type="button" class="yhn-pv-btn" data-preview-zoom="0.25" title="放大">＋</button>
+        <button type="button" class="yhn-pv-btn yhn-pv-mode" data-preview-fit="1" title="切换适宽/完整显示">适宽</button>
+        ${multi ? `<span class="yhn-pv-counter">${previewState.index + 1} / ${previewState.list.length}</span>` : ''}
+      </div>
       <span class="yhn-preview-close" title="关闭 (ESC)">✕</span>
     `;
+    const img = previewOverlay.querySelector('.yhn-preview-img');
+    bindPreviewImageLoad(img);
+    applyPreviewImageLayout(true);
+    updatePreviewCounter();
+    preloadPreviewNeighbors();
   }
 
   function openImagePreview(src, list = null, index = 0) {
+    previewSwapToken++;
+    previewState.isSwapping = false;
+    if (previewOverlay.style.display === 'none') {
+      previewState.prevBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
     previewState.list = (Array.isArray(list) && list.length) ? list : [src];
     previewState.index = Math.max(0, Math.min(index, previewState.list.length - 1));
     previewState.scale = 1;
+    previewState.mode = 'fit';
+    previewState.isLong = false;
+    previewState.naturalWidth = 0;
+    previewState.naturalHeight = 0;
     renderImagePreview();
   }
 
   function stepImagePreview(delta) {
     if (previewState.list.length <= 1) return;
-    previewState.index = (previewState.index + delta + previewState.list.length) % previewState.list.length;
-    previewState.scale = 1;
-    renderImagePreview();
+    const img = previewOverlay.querySelector('.yhn-preview-img');
+    if (!img) {
+      previewState.index = (previewState.index + delta + previewState.list.length) % previewState.list.length;
+      renderImagePreview();
+      return;
+    }
+    const token = ++previewSwapToken;
+    const outX = delta > 0 ? -70 : 70;
+    const inX = delta > 0 ? 70 : -70;
+    img.style.transition = 'transform 110ms ease-in, opacity 110ms ease-in';
+    img.style.transform = `translate3d(${outX}px, 0, 0)`;
+    img.style.opacity = '0.35';
+    setTimeout(() => {
+      if (token !== previewSwapToken || previewOverlay.style.display === 'none') return;
+      if (img !== previewOverlay.querySelector('.yhn-preview-img')) return;
+      previewState.index = (previewState.index + delta + previewState.list.length) % previewState.list.length;
+      previewState.scale = 1;
+      previewState.mode = 'fit';
+      previewState.isLong = false;
+      previewState.naturalWidth = 0;
+      previewState.naturalHeight = 0;
+      img.style.transition = 'none';
+      img.style.transform = '';
+      img.style.opacity = '0.35';
+      img.src = previewState.list[previewState.index];
+      applyPreviewImageLayout(true);
+      img.style.transform = `translate3d(${inX}px, 0, 0)`;
+      previewState.isSwapping = true;
+      updatePreviewCounter();
+      void img.offsetWidth;
+      img.style.transition = 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease-out';
+      img.style.transform = 'translate3d(0, 0, 0)';
+      img.style.opacity = '1';
+      preloadPreviewNeighbors();
+      setTimeout(() => {
+        if (token === previewSwapToken) previewState.isSwapping = false;
+      }, 180);
+    }, 110);
   }
 
   // ==================== 空间页用户标签增强 ====================
@@ -2993,6 +3602,7 @@ ${endNoticeStyle}</style>
     // 帖子详情弹框内点击委托
     modalOverlay.addEventListener('click', (e) => {
       if (e.target === modalOverlay) {
+        if (Date.now() - lastPreviewCloseAt < 350) return;
         if (state.config.closePostDetailBySpace) closePostDetail();
         return;
       }
@@ -3069,7 +3679,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key]');
+      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -3137,6 +3747,16 @@ ${endNoticeStyle}</style>
         state.config.groupDuplicateReplies = !state.config.groupDuplicateReplies;
         saveConfig(state.config);
         showToast(state.config.groupDuplicateReplies ? '已开启重复回复聚合折叠' : '已临时展开全部重复回复', 'info');
+        return renderCommentsOnly();
+      }
+      if (btn.dataset.toggleEatCard) {
+        state.eatMeatExpanded = !state.eatMeatExpanded;
+        return renderCommentsOnly();
+      }
+      if (btn.dataset.toggleEatMeatCfg) {
+        state.config.collapseEatMeatReplies = !state.config.collapseEatMeatReplies;
+        saveConfig(state.config);
+        showToast(state.config.collapseEatMeatReplies ? '已开启派币帖吃肉回复折叠' : '已临时展开全部吃肉回复', 'info');
         return renderCommentsOnly();
       }
       if (btn.dataset.hideFloor) {
@@ -3254,6 +3874,7 @@ ${endNoticeStyle}</style>
         state.config[k] = v;
         saveConfig(state.config);
         applyThemeAndStyle();
+        updateDetailOptions(k);
         return renderSettingModal(true);
       }
       if (e.target.closest('[data-clear-cache]')) {
@@ -3318,70 +3939,123 @@ ${endNoticeStyle}</style>
     previewOverlay.addEventListener('click', (e) => {
       const nav = e.target.closest('[data-preview-step]');
       if (nav) {
+        e.preventDefault();
         e.stopPropagation();
         stepImagePreview(Number(nav.dataset.previewStep));
         return;
       }
-      if (e.target === previewOverlay || e.target.classList.contains('yhn-preview-close')) {
-        previewOverlay.style.display = 'none';
+      const zoomBtn = e.target.closest('[data-preview-zoom]');
+      if (zoomBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        previewState.scale = Math.min(5, Math.max(0.3, previewState.scale + Number(zoomBtn.dataset.previewZoom || 0)));
+        applyPreviewImageLayout();
+        return;
+      }
+      if (e.target.closest('[data-preview-reset]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        previewState.scale = 1;
+        applyPreviewImageLayout();
+        return;
+      }
+      if (e.target.closest('[data-preview-fit]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        previewState.mode = previewState.mode === 'width' ? 'fit' : 'width';
+        previewState.scale = 1;
+        applyPreviewImageLayout(true);
+        return;
+      }
+      const blank = e.target === previewOverlay ||
+        e.target.classList.contains('yhn-preview-stage') ||
+        e.target.closest('.yhn-preview-close');
+      if (blank) {
+        if (Date.now() - previewSwipedAt < 350) return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeImagePreview();
       }
     });
     previewOverlay.addEventListener('wheel', (e) => {
+      const zoomWheel = e.ctrlKey || e.metaKey || (!previewState.isLong && previewState.scale <= 1);
+      if (!zoomWheel) return;
       e.preventDefault();
       previewState.scale = Math.min(5, Math.max(0.3, previewState.scale + (e.deltaY < 0 ? 0.15 : -0.15)));
-      const img = previewOverlay.querySelector('img');
-      if (img) img.style.transform = `scale(${previewState.scale})`;
+      applyPreviewImageLayout();
     }, { passive: false });
 
-    // 移动端灯箱：支持单指左右滑动切图（带跟手回弹）+ 双击放大/还原
+    // 移动端灯箱：轴向锁定左右滑动切图（轻甩速度判定 + 跟手回弹）+ 双击放大/还原
     let touchStartX = 0;
     let touchStartY = 0;
+    let touchStartTime = 0;
+    let touchAxis = '';
     let touchDeltaX = 0;
-    let touchSwiping = false;
     let lastTapTime = 0;
     previewOverlay.addEventListener('touchstart', (e) => {
       if (e.touches.length !== 1) return;
       touchStartX = e.touches[0].clientX;
       touchStartY = e.touches[0].clientY;
+      touchStartTime = Date.now();
+      touchAxis = '';
       touchDeltaX = 0;
-      touchSwiping = false;
-      const img = previewOverlay.querySelector('img');
+      const img = previewOverlay.querySelector('.yhn-preview-img');
       if (img) img.style.transition = 'none';
     }, { passive: true });
     previewOverlay.addEventListener('touchmove', (e) => {
-      if (e.touches.length !== 1 || previewState.list.length <= 1 || previewState.scale > 1.05) return;
+      if (e.touches.length !== 1) return;
       const dx = e.touches[0].clientX - touchStartX;
       const dy = e.touches[0].clientY - touchStartY;
-      if (!touchSwiping && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-        touchSwiping = true;
+      if (!touchAxis) {
+        if (Math.abs(dx) <= 8 && Math.abs(dy) <= 8) return;
+        if (Math.abs(dx) > Math.abs(dy) * 1.1 && previewState.list.length > 1 && previewState.scale <= 1.05) {
+          touchAxis = 'x';
+        } else {
+          touchAxis = 'y';
+        }
       }
-      if (touchSwiping) {
-        e.preventDefault();
-        touchDeltaX = dx;
-        const img = previewOverlay.querySelector('img');
-        if (img) img.style.transform = `translateX(${dx}px) scale(${previewState.scale})`;
+      if (touchAxis !== 'x') return;
+      e.preventDefault();
+      if (Math.abs(dx) > 8) previewSwipedAt = Date.now();
+      touchDeltaX = dx;
+      const img = previewOverlay.querySelector('.yhn-preview-img');
+      if (img) {
+        img.style.transition = 'none';
+        img.style.transform = `translate3d(${dx}px, 0, 0)`;
+        img.style.opacity = String(Math.max(0.45, 1 - Math.abs(dx) / 360));
       }
     }, { passive: false });
     previewOverlay.addEventListener('touchend', (e) => {
-      const img = previewOverlay.querySelector('img');
-      if (img) img.style.transition = 'transform 0.18s ease';
-      if (touchSwiping) {
+      const img = previewOverlay.querySelector('.yhn-preview-img');
+      if (touchAxis === 'x') {
         const dx = touchDeltaX;
-        touchSwiping = false;
+        const velocity = Math.abs(dx) / Math.max(1, Date.now() - touchStartTime);
+        touchAxis = '';
         touchDeltaX = 0;
-        if (Math.abs(dx) > 48) {
+        previewSwipedAt = Date.now();
+        if (Math.abs(dx) > 42 || (Math.abs(dx) > 22 && velocity > 0.35)) {
           stepImagePreview(dx < 0 ? 1 : -1);
         } else if (img) {
-          img.style.transform = `scale(${previewState.scale})`;
+          img.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out';
+          img.style.transform = 'translate3d(0, 0, 0)';
+          img.style.opacity = '1';
         }
         return;
       }
-      // 双击图片切换 1x <-> 2x 缩放
+      if (touchAxis === 'y') {
+        touchAxis = '';
+        touchDeltaX = 0;
+        return;
+      }
+      touchAxis = '';
+      touchDeltaX = 0;
+      // 双击图片切换缩放（长图保持适宽阅读：1x <-> 1.6x，普通图 1x <-> 2x）
       if (e.target && e.target.tagName === 'IMG') {
         const now = Date.now();
         if (now - lastTapTime < 280) {
-          previewState.scale = previewState.scale > 1.2 ? 1 : 2;
-          if (img) img.style.transform = `scale(${previewState.scale})`;
+          const canZoom = previewState.scale > 1.2;
+          previewState.scale = canZoom ? 1 : (previewState.isLong ? 1.6 : 2);
+          applyPreviewImageLayout();
           lastTapTime = 0;
         } else {
           lastTapTime = now;
@@ -3445,7 +4119,7 @@ ${endNoticeStyle}</style>
       if (previewOverlay.style.display !== 'none') {
         if (e.key === 'ArrowLeft') { e.preventDefault(); return stepImagePreview(-1); }
         if (e.key === 'ArrowRight') { e.preventDefault(); return stepImagePreview(1); }
-        if (e.key === 'Escape') { previewOverlay.style.display = 'none'; return; }
+        if (e.key === 'Escape') { e.preventDefault(); closeImagePreview(); return; }
       }
       if (e.key !== 'Escape') return;
       if (settingOverlay.style.display !== 'none') renderSettingModal(false);
@@ -3457,6 +4131,10 @@ ${endNoticeStyle}</style>
     });
 
     window.addEventListener('popstate', () => {
+      if (previewOverlay.style.display !== 'none') {
+        closeImagePreview();
+        return;
+      }
       if (state.showDetail && !state.isStandalone) closePostDetail(true);
     });
 
@@ -3571,42 +4249,70 @@ ${endNoticeStyle}</style>
     }
     .yhn-post-title { margin: 10px 0 8px; font-size: 20px; font-weight: 700; line-height: 1.4; color: var(--yhn-text); }
     .yhn-post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--yhn-text-sub); }
+    .yhn-post-meta-stats { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
     .yhn-banner { margin-top: 10px; padding: 8px 12px; border-radius: 6px; background: var(--yhn-card-alt); font-size: 13px; }
     .yhn-post-body { padding: 18px 22px; font-size: 15px; line-height: 1.78; word-break: break-word; color: var(--yhn-text); }
     .yhn-end-notice {
       display: flex;
-      align-items: flex-start;
-      gap: 10px;
-      padding: 10px 14px;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      padding: 9px 14px;
       margin-bottom: 14px;
-      border-radius: 8px;
-      font-size: 13.5px;
-      line-height: 1.55;
-      background: rgba(245, 158, 11, 0.09);
-      border: 1px solid rgba(245, 158, 11, 0.30);
-      border-left: 3px solid #d97706;
-      color: #92400e;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.5;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text);
     }
-    #yh-next-app.yhn-dark .yhn-end-notice {
-      background: rgba(245, 158, 11, 0.12);
-      border-color: rgba(245, 158, 11, 0.32);
-      border-left-color: #f59e0b;
-      color: #fde68a;
+    .yhn-end-notice.is-ended {
+      align-items: flex-start;
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.11), rgba(245, 158, 11, 0.04));
+      border-color: rgba(217, 119, 6, 0.24);
+      color: #78350f;
+    }
+    #yh-next-app.yhn-dark .yhn-end-notice.is-ended {
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.15), rgba(245, 158, 11, 0.06));
+      border-color: rgba(245, 158, 11, 0.28);
+      color: #fef3c7;
+    }
+    .yhn-end-notice.is-edited {
+      background: linear-gradient(90deg, rgba(37, 99, 235, 0.065), rgba(37, 99, 235, 0.02));
+      border-color: rgba(37, 99, 235, 0.18);
+      color: var(--yhn-text);
+    }
+    #yh-next-app.yhn-dark .yhn-end-notice.is-edited {
+      background: linear-gradient(90deg, rgba(96, 165, 250, 0.10), rgba(96, 165, 250, 0.04));
+      border-color: rgba(96, 165, 250, 0.22);
     }
     .yhn-end-badge {
       flex-shrink: 0;
-      font-size: 11.5px;
-      font-weight: 700;
+      font-size: 11px;
+      font-weight: 600;
       padding: 2px 8px;
-      border-radius: 999px;
-      background: rgba(217, 119, 6, 0.16);
-      color: #b45309;
-      margin-top: 1px;
+      border-radius: 6px;
+      letter-spacing: 0.02em;
       white-space: nowrap;
+      background: var(--yhn-floor-bg);
+      color: var(--yhn-text-sub);
     }
-    #yh-next-app.yhn-dark .yhn-end-badge {
-      background: rgba(245, 158, 11, 0.22);
+    .yhn-end-notice.is-ended .yhn-end-badge {
+      background: #d97706;
+      color: #fff;
+      margin-top: 1px;
+    }
+    #yh-next-app.yhn-dark .yhn-end-notice.is-ended .yhn-end-badge {
+      background: rgba(245, 158, 11, 0.25);
       color: #fbbf24;
+    }
+    .yhn-end-notice.is-edited .yhn-end-badge {
+      background: rgba(37, 99, 235, 0.12);
+      color: var(--yhn-primary);
+    }
+    #yh-next-app.yhn-dark .yhn-end-notice.is-edited .yhn-end-badge {
+      background: rgba(96, 165, 250, 0.20);
+      color: #93c5fd;
     }
     .yhn-end-detail {
       flex: 1;
@@ -3623,6 +4329,22 @@ ${endNoticeStyle}</style>
       font-size: 12px;
       opacity: 0.82;
       word-break: break-word;
+    }
+    .yhn-end-inline {
+      display: inline-flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 5px;
+      min-width: 0;
+    }
+    .yhn-end-actor { font-weight: 600; color: var(--yhn-text); }
+    .yhn-end-action { color: var(--yhn-text-sub); }
+    .yhn-end-time {
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--yhn-text-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
     .yhn-html-body img { max-width: 100%; height: auto; border-radius: 5px; }
     .yhn-html-body img:not([width]):not(.ubbemoji) { max-height: 440px; object-fit: contain; cursor: zoom-in; }
@@ -3691,6 +4413,10 @@ ${endNoticeStyle}</style>
       border: 1px solid var(--yhn-border);
       background: var(--yhn-card-alt);
     }
+    .yhn-tg-album.is-swipeable {
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain;
+    }
     .yhn-tg-album.is-portrait {
       max-width: 100%;
     }
@@ -3739,6 +4465,21 @@ ${endNoticeStyle}</style>
       box-shadow: none !important;
       cursor: zoom-in;
       transition: transform 0.2s ease;
+    }
+    .yhn-tg-long-badge {
+      position: absolute;
+      right: 6px;
+      bottom: 6px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(4px);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.5;
+      pointer-events: none;
+      letter-spacing: 0.02em;
     }
     .yhn-tg-cap {
       position: absolute;
@@ -3790,7 +4531,6 @@ ${endNoticeStyle}</style>
     .yhn-post-content-body img.yhn-article-img {
       display: block !important;
       max-width: 100% !important;
-      width: auto !important;
       height: auto !important;
       max-height: none !important;
       margin: 10px 0 22px !important;
@@ -3798,6 +4538,9 @@ ${endNoticeStyle}</style>
       border: 1px solid var(--yhn-border) !important;
       box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08) !important;
       cursor: zoom-in !important;
+    }
+    .yhn-post-content-body img.yhn-article-img:not([width]):not([height]) {
+      width: auto !important;
     }
     @media (hover: hover) and (pointer: fine) {
       .yhn-post-content-body img.yhn-article-img.yh-portrait:not([width]):not([height]) {
@@ -3939,6 +4682,104 @@ ${endNoticeStyle}</style>
     .yhn-dup-row:last-child { border-bottom: none; }
     .yhn-dup-row .yhn-floor { margin-left: auto; }
     .yhn-dup-reply { font-size: 11.5px; padding: 1px 6px; }
+    .yhn-eat-summary {
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(249, 115, 22, 0.12);
+      color: #c2410c;
+      cursor: pointer;
+      user-select: none;
+      font-weight: 600;
+    }
+    #yh-next-app.yhn-dark .yhn-eat-summary {
+      background: rgba(251, 146, 60, 0.18);
+      color: #fdba74;
+    }
+    .yhn-eat-summary.muted {
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text-sub);
+      font-weight: 500;
+    }
+    .yhn-eat-box {
+      margin: 12px 16px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(234, 88, 12, 0.20);
+      background: linear-gradient(90deg, rgba(249, 115, 22, 0.08), rgba(249, 115, 22, 0.02));
+      overflow: hidden;
+    }
+    #yh-next-app.yhn-dark .yhn-eat-box {
+      border-color: rgba(251, 146, 60, 0.24);
+      background: linear-gradient(90deg, rgba(251, 146, 60, 0.12), rgba(251, 146, 60, 0.04));
+    }
+    .yhn-eat-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 13px;
+    }
+    .yhn-eat-bar:hover { background: rgba(249, 115, 22, 0.06); }
+    .yhn-eat-badge {
+      flex-shrink: 0;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(234, 88, 12, 0.14);
+      color: #c2410c;
+      white-space: nowrap;
+    }
+    #yh-next-app.yhn-dark .yhn-eat-badge {
+      background: rgba(251, 146, 60, 0.22);
+      color: #fdba74;
+    }
+    .yhn-eat-names {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12.5px;
+      color: var(--yhn-text-sub);
+    }
+    .yhn-eat-toggle {
+      flex-shrink: 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: #ea580c;
+      white-space: nowrap;
+    }
+    #yh-next-app.yhn-dark .yhn-eat-toggle { color: #fb923c; }
+    .yhn-eat-list {
+      border-top: 1px solid rgba(234, 88, 12, 0.14);
+      background: var(--yhn-card);
+      max-height: 360px;
+      overflow-y: auto;
+    }
+    .yhn-eat-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-bottom: 1px solid var(--yhn-border);
+      font-size: 12.5px;
+    }
+    .yhn-eat-row:last-child { border-bottom: none; }
+    .yhn-eat-word {
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text-sub);
+      font-size: 12px;
+      max-width: 140px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .yhn-eat-row .yhn-date { margin-left: auto; }
     .yhn-expand-btn {
       position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
       padding: 4px 16px; border-radius: 16px; background: var(--yhn-card);
@@ -3960,6 +4801,7 @@ ${endNoticeStyle}</style>
 
     .yhn-reply-box.sticky { position: sticky; bottom: 0; z-index: 10; }
     .yhn-pad { padding: 12px 16px; }
+    #yhn-native-reply-mount { min-height: 220px; }
     .yhn-reply-iframe {
       width: 100%;
       min-height: 235px;
@@ -4021,26 +4863,88 @@ ${endNoticeStyle}</style>
     }
 
     .yhn-preview-modal {
-      position: fixed; inset: 0; z-index: 100080; background: rgba(0, 0, 0, 0.88);
-      display: none; align-items: center; justify-content: center; user-select: none;
+      position: fixed; inset: 0; z-index: 100080;
+      background: rgba(0, 0, 0, 0.88);
+      display: none; align-items: center; justify-content: center;
+      user-select: none;
     }
-    .yhn-preview-modal img { max-width: 88vw; max-height: 86vh; transition: transform 0.15s; border-radius: 6px; }
-    .yhn-preview-close { position: fixed; top: 20px; right: 26px; color: #fff; font-size: 28px; cursor: pointer; opacity: 0.85; }
+    .yhn-preview-stage {
+      width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden; box-sizing: border-box;
+      padding: 48px 16px 72px;
+      touch-action: pan-y;
+    }
+    .yhn-preview-stage.is-scrollable {
+      display: block;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      text-align: center;
+      touch-action: pan-x pan-y;
+    }
+    .yhn-preview-stage.is-scrollable .yhn-preview-img {
+      display: inline-block;
+      vertical-align: top;
+      margin: 0 auto;
+    }
+    .yhn-preview-img {
+      max-width: 90vw; max-height: 84vh;
+      border-radius: 6px;
+      user-select: none; -webkit-user-drag: none;
+      will-change: transform, opacity;
+    }
+    .yhn-preview-toolbar {
+      position: fixed; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); left: 50%;
+      transform: translateX(-50%); z-index: 100065;
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 10px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #fff; font-size: 13px; user-select: none;
+    }
+    .yhn-pv-btn {
+      background: rgba(255, 255, 255, 0.12); color: #fff; border: none;
+      border-radius: 999px; padding: 3px 10px; font-size: 13px; cursor: pointer;
+      line-height: 1.4;
+    }
+    .yhn-pv-btn:hover { background: rgba(255, 255, 255, 0.24); }
+    .yhn-pv-scale { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; cursor: pointer; }
+    .yhn-pv-counter { padding-left: 6px; border-left: 1px solid rgba(255, 255, 255, 0.2); font-size: 12px; opacity: 0.9; }
+    .yhn-preview-close { position: fixed; top: 20px; right: 26px; color: #fff; font-size: 28px; cursor: pointer; opacity: 0.85; z-index: 100066; }
     .yhn-preview-close:hover { opacity: 1; }
     .yhn-preview-nav {
       position: fixed; top: 50%; transform: translateY(-50%); width: 46px; height: 64px;
       border-radius: 10px; background: rgba(255, 255, 255, 0.14); color: #fff;
       font-size: 34px; display: flex; align-items: center; justify-content: center; cursor: pointer;
-      transition: background 0.15s;
+      transition: background 0.15s; z-index: 100066;
     }
     .yhn-preview-nav:hover { background: rgba(255, 255, 255, 0.28); }
     .yhn-preview-nav.prev { left: 20px; }
     .yhn-preview-nav.next { right: 20px; }
-    .yhn-preview-counter {
-      position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
-      padding: 4px 14px; border-radius: 16px; background: rgba(0, 0, 0, 0.6);
-      color: #fff; font-size: 13px; letter-spacing: 0.5px;
+
+    .yhn-unavailable-card {
+      padding: 44px 24px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
     }
+    .yhn-unavailable-icon {
+      width: 56px; height: 56px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 26px;
+      background: rgba(239, 68, 68, 0.10);
+      color: #dc2626;
+    }
+    #yh-next-app.yhn-dark .yhn-unavailable-icon {
+      background: rgba(239, 68, 68, 0.16);
+      color: #f87171;
+    }
+    .yhn-unavailable-title { font-size: 18px; font-weight: 700; color: var(--yhn-text); }
+    .yhn-unavailable-msg { font-size: 14px; color: var(--yhn-text-sub); max-width: 440px; line-height: 1.6; }
+    .yhn-unavailable-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
+    .yhn-unavailable-actions a.yhn-btn { text-decoration: none; display: inline-flex; align-items: center; }
 
     .yhn-modal-mask {
       position: fixed; inset: 0; z-index: 100040;
@@ -4070,9 +4974,10 @@ ${endNoticeStyle}</style>
     .yhn-tab.active { background: rgba(51, 112, 255, 0.14); color: var(--yhn-primary); font-weight: 600; }
     .yhn-setting-content { flex: 1; padding: 12px 18px; overflow-y: auto; }
     .yhn-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--yhn-border); }
+    .yhn-row > div:first-child { min-width: 0; flex: 1; }
     .yhn-row-desc { font-size: 12px; color: var(--yhn-text-sub); margin-top: 2px; }
-    .yhn-radio-group { display: inline-flex; border: 1px solid var(--yhn-border); border-radius: 6px; overflow: hidden; }
-    .yhn-radio-group span { padding: 4px 10px; font-size: 13px; cursor: pointer; border-left: 1px solid var(--yhn-border); }
+    .yhn-radio-group { display: inline-flex; border: 1px solid var(--yhn-border); border-radius: 6px; overflow: hidden; flex-shrink: 0; white-space: nowrap; }
+    .yhn-radio-group span { padding: 4px 10px; font-size: 13px; cursor: pointer; border-left: 1px solid var(--yhn-border); white-space: nowrap; flex-shrink: 0; }
     .yhn-radio-group span:first-child { border-left: none; }
     .yhn-radio-group span.active { background: var(--yhn-primary); color: #fff; }
 
@@ -4406,9 +5311,40 @@ ${endNoticeStyle}</style>
       .yhn-post-header { padding: 14px 14px 10px; }
       .yhn-post-title { font-size: 18px; }
       .yhn-post-body { padding: 14px; font-size: 14.5px; }
-      .yhn-end-notice { padding: 9px 11px; gap: 8px; font-size: 13px; }
+      .yhn-post-meta { gap: 4px 6px; font-size: 12px; }
+      .yhn-post-meta-stats { width: 100%; font-size: 11.5px; color: var(--yhn-text-muted); margin-top: 2px; }
+      .yhn-end-notice { padding: 7px 10px; gap: 4px 8px; font-size: 12.5px; border-radius: 8px; }
+      .yhn-end-time { margin-left: 0; font-size: 11.5px; width: 100%; }
+      .yhn-end-notice.is-edited {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        gap: 3px 6px;
+      }
+      .yhn-end-notice.is-edited .yhn-end-badge { align-self: start; }
+      .yhn-end-notice.is-edited .yhn-end-inline {
+        flex-wrap: wrap;
+        gap: 2px 5px;
+        min-width: 0;
+        line-height: 1.45;
+      }
+      .yhn-end-notice.is-edited .yhn-end-actor,
+      .yhn-end-notice.is-edited .yhn-end-action { word-break: break-word; }
+      .yhn-end-notice.is-edited .yhn-end-time {
+        grid-column: 1 / -1;
+        width: auto;
+        margin-left: 0;
+        font-size: 11.5px;
+        line-height: 1.4;
+      }
+      .yhn-end-notice.is-edited .yhn-end-time::before { content: '· '; }
       .yhn-toolbar { padding: 8px 12px; gap: 6px; }
-      .yhn-cell { padding: 10px 14px; flex-wrap: wrap; gap: 8px; }
+      .yhn-cell { padding: 10px 14px; flex-wrap: wrap; gap: 6px 8px; }
+      .yhn-reply-header-left { gap: 4px 6px; font-size: 13px; }
+      .yhn-dup-summary, .yhn-eat-summary { font-size: 11px; padding: 2px 7px; white-space: nowrap; }
+      .yhn-eat-box { margin: 10px 10px 12px; }
+      .yhn-eat-bar { padding: 8px 10px; gap: 6px; }
+      .yhn-eat-row { padding: 6px 10px; gap: 6px; flex-wrap: wrap; }
       .yhn-comment.yhn-level-0 { padding: 12px 14px; }
       .yhn-author { flex-wrap: nowrap; gap: 6px; }
       .yhn-author-left { flex: 1; min-width: 0; flex-wrap: nowrap; overflow: hidden; gap: 5px; }
@@ -4466,6 +5402,7 @@ ${endNoticeStyle}</style>
       .yhn-tab { padding: 7px 8px; font-size: 13px; }
       .yhn-setting-content { padding: 10px 12px; }
       .yhn-row { flex-wrap: wrap; gap: 8px; }
+      .yhn-radio-group span { padding: 4px 7px; font-size: 12.5px; }
       .yhn-save-grid { grid-template-columns: 1fr; }
       .yhn-preview-nav { width: 38px; height: 54px; font-size: 28px; }
       .yhn-preview-nav.prev { left: 8px; }

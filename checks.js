@@ -30,13 +30,13 @@ function rows(count, shape='mix', old=false, start=1) {
       `<div class="forum-post" data-floor="${f}"><span class="user-nick">${nick}</span><i class="post-date">12-12 16:00</i><div class="post-content">${quote}${body}</div></div>`;
   }).join('');
 }
-function setup(l, n=24, {shape='mix',dt=0,old=false,style='default',theme='light',standalone=false}={}) {
+function setup(l, n=24, {shape='mix',dt=0,old=false,style='default',theme='light',standalone=false,replyTimeFormat='exact'}={}) {
   const s=l.state;
   const post=l.getDefaultPost({title:'测试帖子',id:'121',contentHtml:'正文',totalReplies:n});
   post.member.username='用户1'; post.member.uid='1';
   Object.assign(s,{post,showDetail:true,isStandalone:standalone,showRelation:false,relationTarget:null,
     detailLoading:false,bgFetchingPages:false,loadingMore:false,replyIframeEl:null,replyIframeUrl:'',tags:{},
-    config:{...l.getDefaultConfig(),commentDisplayType:dt,uiStyle:style,themeMode:theme}});
+    config:{...l.getDefaultConfig(),commentDisplayType:dt,uiStyle:style,themeMode:theme,replyTimeFormat}});
   s.user.isLogin=true;
   s.collapsedFloors.clear();s.hiddenFloors.clear();s.expandedDupGroups.clear();
   const parsed=l.parser.parseRepliesFromDoc(l.parseHtmlToDoc(rows(n,shape,old)),'1');
@@ -51,57 +51,69 @@ function click(l,sel) {
 }
 function comments(l) {return l.q('.yhn-comments')?.innerHTML || '';}
 function clean(l) {assert(l.w.errors.length===0,l.variant+': '+l.w.errors.join('; '));}
+function assertNoLegacyTools(l,label='') {
+  assert(!l.q('[data-context-floor]') && !l.q('[data-hide-floor]'), 'legacy comment buttons exist '+label);
+  const html=comments(l);
+  assert(!html.includes('data-context-floor') && !html.includes('data-hide-floor'), 'legacy comment HTML '+label);
+}
 
 async function matrix(a,b) {
   let cases=0;
   for (const width of [390,1280]) {
-    a.el.width=b.el.width=width;
+    b.el.width=width;
     for (const old of [true,false]) for (const style of ['default','card','minimal','reddit'])
     for (const theme of ['light','dark']) for (const standalone of [false,true]) for (let dt=0;dt<6;dt++) {
       const opts={old,style,theme,standalone,dt};
-      const check=label=>{
-        assert(comments(a) && comments(a)===comments(b),`${label} ${JSON.stringify(opts)}`);
-        assert(a.q('.yhn-comments').offsetHeight===b.q('.yhn-comments').offsetHeight,'height '+JSON.stringify(opts));
-        clean(a);clean(b);
-      };
-      for (const l of [a,b]) {
-        setup(l,24,opts); l.renderPostDetail();
-        assert(l.w.innerWidth===width,'viewport');
-        assert(l.app.classList.contains('yhn-style-'+style) && l.app.classList.contains('yhn-dark')===(theme==='dark'),'theme');
-      }
-      check('initial');
+      setup(b,24,opts); b.renderPostDetail();
+      assert(b.w.innerWidth===width,'viewport');
+      assert(b.app.classList.contains('yhn-style-'+style) && b.app.classList.contains('yhn-dark')===(theme==='dark'),'theme');
+      const initial=comments(b);
+      assert(initial.length>0,'initial comments '+JSON.stringify(opts));
+      assertNoLegacyTools(b,JSON.stringify(opts));
+      const height=b.q('.yhn-comments').offsetHeight;
+      assert(height>0,'initial height '+JSON.stringify(opts));
       const f=dt===4?23:4;
-      for (const l of [a,b]) click(l,`[data-toggle-collapse="${f}"]`);
-      check('fold');
-      for (const l of [a,b]) click(l,`[data-toggle-collapse="${f}"]`);
-      check('expand');
-      const exportHTML=l=>l.buildPrintableHtml(true).replaceAll(l.w.location.pathname,'/fixture');
-      assert(exportHTML(a)===exportHTML(b),'HTML export');
+      click(b,`[data-toggle-collapse="${f}"]`);
+      if(style==='reddit') {
+        assert(!b.state.collapsedFloors.has(f),'reddit keeps expanded '+JSON.stringify(opts));
+        assert(comments(b)===initial,'reddit DOM stable '+JSON.stringify(opts));
+      } else {
+        assert(b.state.collapsedFloors.has(f),'fold state '+JSON.stringify(opts));
+        assert(comments(b) && comments(b)!==initial,'fold DOM '+JSON.stringify(opts));
+        click(b,`[data-toggle-collapse="${f}"]`);
+        assert(!b.state.collapsedFloors.has(f),'expand state '+JSON.stringify(opts));
+        assert(comments(b)===initial,'fold/expand roundtrip '+JSON.stringify(opts));
+        assert(b.q('.yhn-comments').offsetHeight===height,'height restored '+JSON.stringify(opts));
+      }
+      const exportHTML=b.buildPrintableHtml(true);
+      assert(exportHTML.includes('<section class="replies">') && exportHTML.includes('测试帖子'),'HTML export '+JSON.stringify(opts));
+      clean(b);
       if (++cases%24===0) {statusLine.textContent=`组合验证 ${cases}/384`;await wait(1);}
     }
   }
-  log(`PASS ${cases} 组合：楼层 DOM / 高度 / 切换 / HTML 导出`);
+  clean(a);
+  log(`PASS ${cases} 组合：test 自身楼层 DOM / 折叠展开 / 高度恢复 / HTML 导出 / 无旧按钮`);
 }
 
 async function behavior(a,b) {
   const {q,qa,state:s}=b;
   for (const shape of ['star','dup','chain']) for (let dt=0;dt<6;dt++) {
-    for (const l of [a,b]) {
-      setup(l,28,{shape,dt});l.renderPostDetail();
-      if (l.q('[data-toggle-dup]')) click(l,'[data-toggle-dup]');
-      if (l.q('[data-hide-floor="6"]')) click(l,'[data-hide-floor="6"]');
-      if (l.q('[data-toggle-collapse="1"]')) {click(l,'[data-toggle-collapse="1"]');click(l,'[data-toggle-collapse="1"]');}
-    }
-    assert(comments(a)===comments(b),`shapes ${shape} ${dt}`);
+    setup(b,28,{shape,dt}); b.renderPostDetail();
+    assert(b.q('.yhn-comment-box'),`shapes comment box ${shape} ${dt}`);
+    assertNoLegacyTools(b,`shapes ${shape} ${dt}`);
+    if (b.q('[data-toggle-dup]')) click(b,'[data-toggle-dup]');
+    if (b.q('[data-toggle-collapse="1"]')) {click(b,'[data-toggle-collapse="1"]');click(b,'[data-toggle-collapse="1"]');}
+    assertNoLegacyTools(b,`shapes after ${shape} ${dt}`);
+    clean(b);
   }
-  for(const l of [a,b]) {
-    const post=setup(l,12,{shape:'dup',dt:2});
+  {
+    const post=setup(b,12,{shape:'dup',dt:2});
     for(const row of post.replyList.slice(1)) row.replyFloor=1;
-    l.parser.buildReplyTrees(post,post.replyList);l.renderPostDetail();
-    click(l,'[data-toggle-dup]');click(l,'.yhn-children [data-toggle-collapse="5"]');
-    assert(l.q('.yhn-dup-row.yhn-floor-5') && l.q('.yhn-comment.yhn-floor-5.is-collapsed'),'redundant duplicate');
+    b.parser.buildReplyTrees(post,post.replyList); b.renderPostDetail();
+    click(b,'[data-toggle-dup]'); click(b,'.yhn-children [data-toggle-collapse="5"]');
+    assert(b.q('.yhn-dup-row.yhn-floor-5') && b.q('.yhn-comment.yhn-floor-5.is-collapsed'),'redundant duplicate');
+    assertNoLegacyTools(b,'redundant + grouped');
   }
-  assert(comments(a)===comments(b),'redundant + grouped');
   setup(b,30,{shape:'dup'}); b.renderPostDetail();
   assert(s.dupCollapsedCount===29,'duplicate count');
   click(b,'[data-set-dt="4"]');assert(!s.dupCollapsedCount,'stale OnlyOp count');
@@ -118,15 +130,18 @@ async function behavior(a,b) {
     for(const v of qa('.yhn-comment').slice(1)) assert(+v.parentElement.closest('.yhn-comment')?.dataset.floor===+v.dataset.floor-1,'depth '+v.dataset.floor);
   };
   verifyDeep();click(b,'[data-toggle-collapse="40"]');click(b,'[data-toggle-collapse="40"]');verifyDeep();
-  click(b,'[data-context-floor="160"]');assert(qa('.yhn-single-comment').length===160,'context length');
-  click(b,'[data-close-relation]');
   const huge=Array.from({length:5000},(_,i)=>({...deep.replyList[0],floor:i+1,replyFloor:i}));
   b.parser.buildReplyTrees(deep,huge);
   assert(deep.byFloor.get(1).replyCount===4999,'depth 5000');
   const cycle=huge.slice(0,3);cycle[0].replyFloor=3;
-  b.parser.buildReplyTrees(deep,cycle);b.renderPostDetail();click(b,'[data-context-floor="2"]');
+  b.parser.buildReplyTrees(deep,cycle);
+  s.showRelation=true; s.relationTarget=deep.byFloor.get(2);
+  b.renderPostDetail();
   assert(qa('.yhn-single-comment').length===3,'cycle');
-  log('PASS 18 种特殊树 / 聚合计数 / 长文遮罩 / 160 层父子与上下文 / 5000 层建树 / 环');
+  b.w.dispatchEvent(new b.w.KeyboardEvent('keydown',{key:'Escape'}));
+  assert(!q('.yhn-relation-panel'),'escape relation');
+  s.showRelation=false; s.relationTarget=null;
+  log('PASS 18 种特殊树 / 聚合计数 / 长文遮罩 / 160 层父子 / 5000 层建树 / 环 / 无旧按钮');
 
   const p=setup(b,24);p.actions.replyForm={};
   const iframe=b.w.document.createElement('iframe');
@@ -134,10 +149,6 @@ async function behavior(a,b) {
   b.renderPostDetail();
   const doc=iframe.contentDocument;doc.body.textContent='local marker';
   const card=q('.yhn-post-card');
-  click(b,'[data-context-floor="4"]');click(b,'[data-close-relation]');
-  click(b,'[data-context-floor="8"]');
-  b.w.dispatchEvent(new b.w.KeyboardEvent('keydown',{key:'Escape'}));
-  assert(!q('.yhn-relation-panel'),'escape');
   click(b,'[data-toggle-collapse="3"]');click(b,'[data-set-dt="3"]');
   s.tags['2']=['local'];b.updateTags('2');assert(q('.yhn-user-tag'),'tag view');
   click(b,'[data-del-tag-key="2"]');assert(!q('.yhn-user-tag'),'delete tag');
@@ -145,46 +156,91 @@ async function behavior(a,b) {
   s.config.autoCollapseImages=false;b.updateDetailOptions('autoCollapseImages');
   await wait(160);
   assert(iframe.contentDocument===doc && doc.body.textContent==='local marker' && q('.yhn-post-card')===card,'iframe document identity');
-  clean(b);log('PASS 上下文 / Esc / 折叠 / 模式 / 标签 / 设置：空白 iframe 文档保留');
+  assertNoLegacyTools(b,'iframe test');
+  clean(b);log('PASS 折叠 / 模式 / 标签 / 设置：空白 iframe 文档保留');
 }
 
-function relationJumps(l) {
-  const {el,q,state:s,w}=l;
-  const initialWidth=el.width;
-  for (const width of [390,718,768,769,1280]) for (const standalone of [false,true]) {
-    el.width=width;
-    setup(l,32,{shape:'star',standalone});l.renderPostDetail();
-    const label=`${width}px ${standalone?'standalone':'modal'}`;
-    const open=()=>click(l,'[data-context-floor="4"]');
-    const panel=()=>q('.yhn-relation-panel');
-    open();
-    const narrow=width<=768;
-    assert(w.innerWidth===width && w.getComputedStyle(panel()).position===(narrow?'fixed':'sticky'),'layout '+label);
-    const card=q('.yhn-post-card'),root=q('.yhn-floor-1');
-    // Only remove the animation for this assertion; let the browser compute the real scroll position.
-    const scroll=w.Element.prototype.scrollIntoView;
-    root.scrollIntoView({block:'end',behavior:'instant'});
-    w.Element.prototype.scrollIntoView=function(opts){scroll.call(this,{...opts,behavior:'instant'});};
-    try { click(l,'[data-jump-floor="1"]'); }
-    finally { w.Element.prototype.scrollIntoView=scroll; }
-    assert(!!panel()===!narrow && s.showRelation===!narrow && !!s.relationTarget===!narrow,'context after jump '+label);
-    assert(root.classList.contains('yhn-ding') && q('.yhn-post-card')===card,'highlight and keep post '+label);
-    if (narrow) {
-      const body=root.querySelector('.yhn-html-body').getBoundingClientRect();
-      assert(body.top>=0 && body.bottom<=w.innerHeight && body.height>0,'parent text in viewport '+label);
-    }
-    if (!panel()) open();
-    click(l,'[data-jump-floor="4"]');
-    assert(!!panel()===!narrow && q('.yhn-floor-4').classList.contains('yhn-ding'),'child jump '+label);
-    if (panel()) click(l,'[data-close-relation]');
-    click(l,'[data-hide-floor="5"]');open();
-    assert(!q('.yhn-floor-5'),'hidden target '+label);
-    click(l,'[data-jump-floor="5"]');
-    assert(panel() && s.showRelation && s.relationTarget.floor===4,'failed jump kept panel '+label);
-    click(l,'[data-close-relation]');clean(l);
-  }
-  el.width=initialWidth;
-  log('PASS 上下文跳转：390 / 718 / 768 / 769 / 1280px，弹窗与独立页，父楼 / 子楼 / 未找到目标');
+function uiChecks(l) {
+  const def=l.getDefaultConfig();
+  assert(def.uiStyle==='default','default uiStyle');
+  assert(def.replyTimeFormat==='relative','default replyTimeFormat '+def.replyTimeFormat);
+  assert(def.commentDisplayType===0,'default commentDisplayType');
+  assert(def.showToolbar===true,'default showToolbar');
+  assert(def.autoOpenDetail===true,'default autoOpenDetail');
+  assert(def.closePostDetailBySpace===true,'default closePostDetailBySpace');
+  assert(def.contentAutoCollapse===true && def.autoCollapseImages===true && def.groupDuplicateReplies===true,'default collapse/group');
+  assert(def.maxAutoFetchPages===4,'default maxAutoFetchPages '+def.maxAutoFetchPages);
+  assert(def.postWidth==='','default postWidth');
+
+  // 回复框标题不应再出现「妖火原版编辑器」
+  l.el.width=1280;
+  const headPost=setup(l,6,{shape:'mix'});
+  headPost.actions.replyForm={action:'/bbs/book_re.aspx',fields:{}};
+  l.renderPostDetail();
+  const head=l.q('.yhn-reply-box .yhn-cell');
+  assert(head && head.textContent.includes('回复本帖') && !head.textContent.includes('妖火原版编辑器'),'reply heading: '+(head?.textContent||''));
+  assertNoLegacyTools(l,'reply heading post');
+  l.closePostDetail();
+
+  // 移动端 390px：元信息两行排版 + 已编辑提示紧凑排版无溢出
+  l.el.width=390;
+  const mobilePost=l.getDefaultPost({title:'移动排版验证',id:'1618252',contentHtml:'<p>正文</p>',totalReplies:0});
+  mobilePost.member.username='王多鱼'; mobilePost.member.uid='23210'; mobilePost.member.level='8级'; mobilePost.member.isOnline=true;
+  mobilePost.createDate='2026-12-16 15:29'; mobilePost.clickCount=130;
+  mobilePost.endNotice='{王多鱼(ID23210)修改此帖12-16 15:30}';
+  l.parser.buildReplyTrees(mobilePost,[]);
+  Object.assign(l.state,{post:mobilePost,showDetail:true,isStandalone:false,showRelation:false,relationTarget:null,
+    detailLoading:false,bgFetchingPages:false,loadingMore:false,replyIframeEl:null,replyIframeUrl:'',tags:{},
+    config:{...l.getDefaultConfig()}});
+  l.state.user.isLogin=false;
+  l.state.collapsedFloors.clear(); l.state.hiddenFloors.clear(); l.state.expandedDupGroups.clear();
+  l.applyThemeAndStyle();
+  l.renderPostDetail();
+  assert(l.w.innerWidth===390,'mobile width');
+  const card=l.q('.yhn-post-card').getBoundingClientRect();
+  const meta=l.q('.yhn-post-meta');
+  const stats=l.q('.yhn-post-meta-stats');
+  assert(meta && stats,'mobile meta stats');
+  assert(stats.children.length===3 && stats.children[0].textContent==='2026-12-16 15:29'
+    && stats.children[1].textContent==='·' && stats.children[2].textContent==='130 阅','stats content: '+stats.textContent);
+  const statsStyle=l.w.getComputedStyle(stats);
+  assert((statsStyle.display==='inline-flex'||statsStyle.display==='flex') && statsStyle.whiteSpace==='nowrap','stats inline nowrap: '+statsStyle.display);
+  const metaRect=meta.getBoundingClientRect();
+  const statsRect=stats.getBoundingClientRect();
+  const row1Bottom=Math.max(...Array.from(meta.children).filter(el=>el!==stats).map(el=>el.getBoundingClientRect().bottom));
+  assert(statsRect.top>=row1Bottom-0.5,'stats own second row: '+statsRect.top+' / '+row1Bottom);
+  assert(statsRect.left>=card.left-0.5 && statsRect.right<=card.right+0.5,'stats within card');
+  assert(statsRect.width>=metaRect.width-1,'stats full row width '+statsRect.width+' / '+metaRect.width);
+  assert(meta.scrollWidth<=meta.clientWidth+1,'meta no overflow');
+
+  const notice=l.q('.yhn-end-notice.is-edited');
+  assert(notice,'mobile edited notice');
+  const nRect=notice.getBoundingClientRect();
+  const time=notice.querySelector('.yhn-end-time');
+  assert(time && time.textContent==='12-16 15:30','edited notice time');
+  const tRect=time.getBoundingClientRect();
+  assert(notice.scrollWidth<=notice.clientWidth+1,'edited notice no overflow');
+  assert(nRect.height<=76,'edited notice compact height '+nRect.height);
+  assert(tRect.left<=nRect.left+20,'edited time left aligned');
+  assert(tRect.right<=nRect.right+0.5,'edited time within notice');
+  assert(l.w.getComputedStyle(time).marginLeft==='0px','edited time margin reset');
+  assertNoLegacyTools(l,'mobile post');
+  l.closePostDetail();
+
+  // 设置面板单选组不拆字换行
+  l.app.querySelector('#yhn-setting-fab').click();
+  l.settings.querySelector('[data-setting-tab="1"]').click();
+  const rg=l.settings.querySelector('.yhn-radio-group');
+  const rgSpan=rg && rg.querySelector('span');
+  assert(rg && rgSpan,'setting radio group');
+  assert(l.w.getComputedStyle(rg).whiteSpace==='nowrap' && l.w.getComputedStyle(rg).flexShrink==='0','radio group nowrap');
+  assert(l.w.getComputedStyle(rgSpan).whiteSpace==='nowrap' && l.w.getComputedStyle(rgSpan).flexShrink==='0','radio span nowrap');
+  assert(rgSpan.getBoundingClientRect().height<=34,'radio span single line '+rgSpan.getBoundingClientRect().height);
+  l.w.dispatchEvent(new l.w.KeyboardEvent('keydown',{key:'Escape'}));
+  l.state.settingTab=0;
+  l.el.width=1280;
+  clean(l);
+  log('PASS 默认配置 / 回复标题 / 390px 元信息与已编辑提示无溢出 / 设置单选不折行');
 }
 
 async function paging(l) {
@@ -225,14 +281,14 @@ async function paging(l) {
   requests.length=0;
   serve=n=>reply(n===0?topic(10):page(n));
   await open(102);
-  assert(requests.join()==='0,2,3,4,5,6,7,8'&&s.post.nextPageToLoad===9,'cap '+requests);
+  assert(requests.join()==='0,2,3,4'&&s.post.nextPageToLoad===5,'cap '+requests);
   let builds=0;
   const build=l.parser.buildReplyTrees;
   l.parser.buildReplyTrees=function(...args){builds++;return build.apply(this,args)};
   const start=performance.now();await l.loadPages('all');
   assert(performance.now()-start>=218&&builds===1&&s.post.replyCount===10,'manual wait/build '+builds);
   l.parser.buildReplyTrees=build;
-  log('PASS 首屏空页重试 / 自动上限 8 / 手动 220ms 间隔 / 两页一次建树');
+  log('PASS 首屏空页重试 / 自动上限 4 / 手动 220ms 间隔 / 两页一次建树');
 
   s.config.maxAutoFetchPages=1;
   for (const mode of ['next','all']) {
@@ -302,7 +358,8 @@ async function articleImages(l) {
   const svg = (w, h) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#ddd"/></svg>`);
   const portraitSrc = svg(600, 1200);
   const landscapeSrc = svg(640, 400);
-  const markup = `<p>正文</p><img src="${portraitSrc}"><p>间隔</p><img src="${landscapeSrc}">`;
+  const explicitSrc = svg(800, 600);
+  const markup = `<p>正文</p><img src="${portraitSrc}"><p>间隔</p><img src="${landscapeSrc}"><p>指定宽</p><img src="${explicitSrc}" width="400">`;
   for (const autoCollapse of [true, false]) {
     const post = setup(l, 4);
     l.state.config.autoCollapseImages = autoCollapse;
@@ -310,22 +367,61 @@ async function articleImages(l) {
     post.endNotice = '';
     l.renderPostDetail();
     const imgs = Array.from(l.q('.yhn-post-content-body').querySelectorAll('img'));
-    assert(imgs.length === 2, 'two post images');
+    assert(imgs.length === 3, 'three post images');
     for (let i = 0; i < 100 && !imgs.every(im => im.complete && im.naturalWidth > 0); i++) await wait(10);
     await wait(30);
     assert(imgs.every(im => im.complete && im.naturalWidth > 0), 'post images loaded');
-    const [portrait, landscape] = imgs;
-    assert(portrait.classList.contains('yhn-article-img') && landscape.classList.contains('yhn-article-img'), 'article img class');
+    const [portrait, landscape, explicit] = imgs;
+    assert(portrait.classList.contains('yhn-article-img') && landscape.classList.contains('yhn-article-img') && explicit.classList.contains('yhn-article-img'), 'article img class');
     assert(portrait.classList.contains('yh-portrait'), 'portrait detected auto=' + autoCollapse);
     assert(!landscape.classList.contains('yh-portrait'), 'landscape not portrait auto=' + autoCollapse);
     const pr = portrait.getBoundingClientRect();
     const lr = landscape.getBoundingClientRect();
+    const er = explicit.getBoundingClientRect();
     assert(pr.width > 0 && pr.width <= 401, 'portrait width ' + pr.width + ' auto=' + autoCollapse);
     assert(pr.height > 700, 'portrait height ' + pr.height + ' auto=' + autoCollapse);
     assert(lr.width > 560, 'landscape width ' + lr.width + ' auto=' + autoCollapse);
+    assert(Math.abs(er.width - 400) <= 2, 'explicit width=400 preserved: ' + er.width + ' auto=' + autoCollapse);
   }
   clean(l);
   log('PASS 主帖图片：竖图约 400 宽识别 / 横图不截断 / 关闭多图折叠仍正常');
+}
+
+async function albumRatios(l) {
+  l.el.width = 1280;
+  const svg = (w, h) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#ddd"/></svg>`);
+  const run = async (dims) => {
+    const post = setup(l, 4);
+    l.state.config.autoCollapseImages = true;
+    post.contentHtml = dims.map(([w, h]) => `<img src="${svg(w, h)}">`).join('');
+    post.endNotice = '';
+    l.renderPostDetail();
+    const imgs = Array.from(l.q('.yhn-post-content-body').querySelectorAll('img.yhn-tg-img'));
+    assert(imgs.length === dims.length, 'album img count ' + imgs.length + ' expected ' + dims.length);
+    for (let i = 0; i < 150 && !imgs.every(im => im.complete && im.naturalWidth > 0); i++) await wait(10);
+    await wait(50);
+    assert(imgs.every(im => im.complete && im.naturalWidth > 0), 'album images loaded');
+    const album = l.q('.yhn-post-body .yhn-tg-album');
+    assert(album, 'album exists');
+    return { album, imgs };
+  };
+
+  const mixed = await run([[400, 810], [706, 317]]);
+  assert(!mixed.album.classList.contains('is-portrait'), 'mixed portrait/landscape not is-portrait');
+
+  const longGroup = await run([[400, 889], [400, 889], [400, 2841]]);
+  assert(!longGroup.album.classList.contains('is-portrait'), 'long image group not is-portrait');
+  const longTiles = Array.from(longGroup.album.querySelectorAll('.yhn-tg-tile'));
+  assert(longTiles.length === 3, 'long group tile count');
+  assert(longTiles[2].querySelector('.yhn-tg-long-badge')?.textContent === '长图', 'third tile long badge');
+  assert(longGroup.album.querySelector('.yhn-tg-grid.cols-3'), 'long group cols-3');
+
+  const similar = await run([[400, 880], [400, 880], [400, 880]]);
+  assert(similar.album.classList.contains('is-portrait'), 'similar portraits enter is-portrait');
+  assert(!similar.album.querySelector('.yhn-tg-long-badge'), 'portrait mode has no long badge');
+
+  clean(l);
+  log('PASS 多图相册：混合比例/超长图保持统一宫格无留白 + 长图角标 + 等比例竖图全高模式');
 }
 
 function endNotice(l) {
@@ -354,7 +450,7 @@ function endNotice(l) {
     assert(txt.includes(part), 'end notice text ' + part + ': ' + txt);
   }
   const phtml = l.buildPrintableHtml(false);
-  assert(phtml.includes('已结束') && phtml.includes('只有两条，删除提醒了') && phtml.includes('<main class="post-body"><div class="yhn-end-notice"'), 'printable end notice');
+  assert(phtml.includes('已结束') && phtml.includes('只有两条，删除提醒了') && phtml.includes('<main class="post-body"><div class="yhn-end-notice is-ended"'), 'printable end notice');
 
   const normal = l.getDefaultPost({ title: '普通帖子', id: '1618017', contentHtml: '正文' });
   const normalReplies = l.parser.parsePostDocument(l.parseHtmlToDoc(`<div id="book-view-content" class="content"><div class="bbscontent">正文</div></div><div class="louzhuxinxi subtitle"></div>`), normal);
@@ -382,8 +478,259 @@ function endNotice(l) {
   l.renderPostDetail();
   const fb = l.q('.yhn-end-notice');
   assert(fb && !fb.querySelector('img') && fb.textContent.includes('<img src=x onerror=alert(1)> 帖子已关闭'), 'fallback escaped');
+
+  const editedPost = l.getDefaultPost({ title: '修改提示', id: '1618237', contentHtml: '正文' });
+  const editedFixture = `<div id="book-view-content" class="content"><div class="bbscontent">正文</div></div><div class="tipmini">{大鲨鱼(ID48474)修改此帖12-16 14:36}</div><div class="louzhuxinxi subtitle"></div>`;
+  const editedReplies = l.parser.parsePostDocument(l.parseHtmlToDoc(editedFixture), editedPost);
+  l.parser.buildReplyTrees(editedPost, editedReplies);
+  assert(editedPost.endNotice.includes('大鲨鱼(ID48474)') && editedPost.endNotice.includes('修改此帖'), 'parse edited notice: ' + editedPost.endNotice);
+  s.post = editedPost;
+  l.renderPostDetail();
+  const ed = l.q('.yhn-end-notice');
+  assert(ed && ed.classList.contains('is-edited') && !ed.classList.contains('is-ended'), 'edited notice class');
+  const edBadge = ed.querySelector('.yhn-end-badge');
+  assert(edBadge && edBadge.textContent === '已编辑', 'edited badge');
+  assert(!ed.textContent.includes('已结束'), 'edited notice not ended: ' + ed.textContent);
+  assert(ed.querySelector('.yhn-end-actor')?.textContent === '大鲨鱼(ID48474)', 'edited actor');
+  assert(ed.querySelector('.yhn-end-time')?.textContent === '12-16 14:36', 'edited time: ' + ed.textContent);
+  assert(l.buildPrintableHtml(false).includes('yhn-end-notice is-edited'), 'printable edited notice');
   clean(l);
-  log('PASS 已结束帖子提示：解析 / 正文开头渲染 / 导出 / 普通帖无变化 / 转义降级');
+  log('PASS 已结束/已编辑提示：解析分类 / 渲染徽标与时间 / 导出 / 普通帖无变化 / 转义降级');
+}
+
+function eatMeatFolding(l) {
+  const {q,qa,state:s}=l;
+  const def=l.getDefaultConfig();
+  assert(def.collapseEatMeatReplies===true,'default collapseEatMeatReplies');
+  const text=t=>`<span class="retext">${t}</span>`;
+  const row=(floor,uid,html,{quote=0}={})=>{
+    const quoteHtml=quote?`<span class="replay-other"><a href="?tofloor=${quote}">回复${quote}楼</a></span>`:'';
+    return `<div class="forum-post" data-floor="${floor}"><span class="user-nick"><a href="/bbs/userinfo.aspx?touserid=${uid}">用户${uid}</a></span><i class="post-date">12-12 16:00</i><div class="post-content">${quoteHtml}${html}</div></div>`;
+  };
+  const fixture=[
+    row(1,1,text('吃肉')),
+    row(2,2,text('吃')),
+    row(3,3,text('吃吃。。')),
+    row(4,4,text('口乞肉.')),
+    row(5,5,text('chile..')),
+    row(6,6,text('7肉。。')),
+    row(7,7,text('先吃肉..')),
+    row(8,8,text('肉肉肉。')),
+    row(9,9,text('感谢')),
+    row(10,10,text('水')),
+    row(11,11,text('+30')),
+    row(12,12,text('肉5')),
+    row(13,13,text('吃88')),
+    row(14,14,text('吃！')),
+    row(15,15,text('7777')),
+    row(16,16,text('7')),
+    row(17,17,text('这是一条正常的长讨论回复，不应该被当作吃肉灌水折叠。')),
+    row(18,18,text('吃肉')),
+    row(19,19,text('这是子楼正常讨论内容'),{quote:18})
+  ].join('');
+  const makePost=(id,paibiHtml)=>{
+    const p=l.getDefaultPost({title:paibiHtml?'派币帖':'普通帖',id,contentHtml:'正文',paibiHtml,totalReplies:19});
+    p.member.username='楼主'; p.member.uid='1';
+    l.parser.buildReplyTrees(p,l.parser.parseRepliesFromDoc(l.parseHtmlToDoc(fixture),'1'));
+    return p;
+  };
+  Object.assign(s,{showDetail:true,isStandalone:false,showRelation:false,relationTarget:null,
+    detailLoading:false,bgFetchingPages:false,loadingMore:false,replyIframeEl:null,replyIframeUrl:'',tags:{},
+    config:{...l.getDefaultConfig(),commentDisplayType:0,uiStyle:'default',themeMode:'light',replyTimeFormat:'exact'}});
+  s.user.isLogin=true;
+  s.collapsedFloors.clear(); s.hiddenFloors.clear(); s.expandedDupGroups.clear();
+  s.eatMeatExpanded=false;
+
+  const paibiPost=makePost('121','<div class="paibi">派币1000</div>');
+  s.post=paibiPost;
+  l.applyThemeAndStyle();
+  l.renderPostDetail();
+
+  assert(s.eatMeatItems.map(x=>x.floor).join()==='2,3,4,5,6,7,8,9,10,11,12,13,14,15,16','eat meat floors: '+s.eatMeatItems.map(x=>x.floor));
+  const eatBox=q('.yhn-eat-box');
+  assert(eatBox,'eat card');
+  assert(eatBox.querySelector('.yhn-eat-badge').textContent.includes('15'),'eat badge count');
+  assert(eatBox.querySelector('.yhn-eat-names').textContent.includes('用户'),'eat names preview');
+  assert(eatBox.querySelector('.yhn-eat-toggle').textContent.includes('展开全部'),'eat toggle collapsed label');
+  const summary=q('.yhn-reply-header-left .yhn-eat-summary');
+  assert(summary && summary.textContent.includes('15') && summary.textContent.includes('吃肉'),'top eat summary: '+(summary?.textContent||''));
+  assert(!q('.yhn-eat-list'),'eat list hidden initially');
+  const kept=qa('.yhn-comments .yhn-comment').map(e=>+e.dataset.floor).sort((a,b)=>a-b);
+  assert(kept.join()==='1,17,18,19','kept normal/op/child comments: '+kept);
+
+  click(l,'.yhn-eat-bar');
+  const eatRows=qa('.yhn-eat-list .yhn-eat-row');
+  assert(eatRows.length===15,'expanded eat rows '+eatRows.length);
+  assert(q('.yhn-eat-toggle').textContent.includes('收起'),'eat toggle expanded label');
+  assert(qa('.yhn-eat-list .yhn-eat-word').length===15,'eat word pills');
+  const words=qa('.yhn-eat-list .yhn-eat-word').map(e=>e.textContent);
+  assert(words.includes('吃吃。。') && words.includes('感谢') && words.includes('+30') && words.includes('肉5') && words.includes('7777'),'eat words: '+words.join('|'));
+  const row2=q('.yhn-eat-list .yhn-eat-row.yhn-floor-2');
+  assert(row2 && row2.querySelector('.yhn-username') && row2.querySelector('.yhn-date') &&
+    row2.querySelector('.yhn-floor')?.textContent==='#2' && row2.querySelector('.yhn-dup-reply'),'eat row fields');
+
+  const plainPost=makePost('122','');
+  s.post=plainPost; s.eatMeatExpanded=false;
+  l.renderPostDetail();
+  assert(!q('.yhn-eat-box') && !q('.yhn-eat-summary'),'non paibi post not folded');
+  assert(qa('.yhn-comments .yhn-comment').length===19,'non paibi all replies present');
+
+  s.post=paibiPost; s.config.collapseEatMeatReplies=false; s.eatMeatExpanded=false;
+  l.renderPostDetail();
+  assert(!q('.yhn-eat-box') && s.eatMeatItems.length===0,'eat card hidden when config off');
+  const offSummary=q('.yhn-reply-header-left .yhn-eat-summary.muted');
+  assert(offSummary && offSummary.textContent.includes('已关闭吃肉'),'disabled eat summary');
+  const allFloors=qa('.yhn-comments .yhn-comment').map(e=>+e.dataset.floor).sort((a,b)=>a-b);
+  assert(allFloors.length===19 && [2,3,4,5,6,7,8,9,10,11,12,13,14,15,16].every(f=>allFloors.includes(f)),'all eat replies expanded when config off');
+
+  click(l,'.yhn-eat-summary');
+  assert(s.config.collapseEatMeatReplies===true && q('.yhn-eat-box'),'toggle eat cfg via summary');
+
+  const onlyEat=l.getDefaultPost({title:'纯吃肉派币帖',id:'123',contentHtml:'正文',paibiHtml:'<div class="paibi">派币</div>',totalReplies:2});
+  onlyEat.member.username='楼主'; onlyEat.member.uid='1';
+  l.parser.buildReplyTrees(onlyEat,l.parser.parseRepliesFromDoc(l.parseHtmlToDoc(row(1,2,text('吃'))+row(2,3,text('肉肉'))),'1'));
+  s.post=onlyEat; s.eatMeatExpanded=false;
+  l.renderPostDetail();
+  assert(q('.yhn-eat-box') && !q('.yhn-comments') && !q('.yhn-comment-box').textContent.includes('目前尚无回复'),'only eat replies renders card without empty message');
+
+  clean(l);
+  log('PASS 派币帖吃肉回复：精准折叠/豁免/药丸/收拢卡片展开/非派币不折叠/关闭后恢复');
+}
+
+async function upgrades(l) {
+  const {q,qa,state:s,w}=l;
+  const pad = n => String(n).padStart(2, '0');
+  const dateStr = ms => {
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  // 问题1：独立页评论后，回复框即使被原版 JS 隐藏也能保活恢复并保持挂载非空
+  s.nativeStickyEl = null;
+  s.nativeReplyAnchor = null;
+  const sticky = w.document.createElement('div');
+  sticky.className = 'sticky';
+  sticky.innerHTML = '<form name="f" action="/bbs/book_re.aspx"><div class="ubb-box reply"><textarea class="ubb-wys"></textarea></div></form>';
+  w.document.body.appendChild(sticky);
+  const post1 = l.getDefaultPost({title:'回复保活',id:'301',contentHtml:'正文',totalReplies:1});
+  post1.actions.replyForm = {action:'/bbs/book_re.aspx', fields:{}};
+  l.parser.buildReplyTrees(post1, l.parser.parseRepliesFromDoc(l.parseHtmlToDoc(rows(1)), '1'));
+  Object.assign(s,{post:post1,showDetail:true,isStandalone:true,showRelation:false,relationTarget:null,
+    detailLoading:false,bgFetchingPages:false,loadingMore:false,replyIframeEl:null,replyIframeUrl:'',tags:{},
+    config:{...l.getDefaultConfig()}});
+  s.user.isLogin = true;
+  s.collapsedFloors.clear(); s.hiddenFloors.clear(); s.expandedDupGroups.clear();
+  l.applyThemeAndStyle();
+  l.renderPostDetail();
+  const mount1 = w.document.getElementById('yhn-native-reply-mount');
+  assert(mount1 && mount1.contains(sticky) && mount1.querySelector('form[name="f"]'),'native reply initial mount');
+  sticky.style.display = 'none';
+  sticky.querySelector('form[name="f"]').style.display = 'none';
+  sticky.querySelector('.ubb-box.reply').style.display = 'none';
+  const replyHtml = rows(1).replace('data-floor="1"','data-floor="2"');
+  w.document.dispatchEvent(new w.CustomEvent('yh:reply-posted',{detail:{payload:{reply:{html:replyHtml}}}}));
+  assert(s.post.replyList.some(r=>r.floor===2),'posted reply merged');
+  const mount2 = w.document.getElementById('yhn-native-reply-mount');
+  assert(mount2 && mount2.firstElementChild && mount2.contains(sticky),'native mount kept after posted');
+  assert(sticky.style.display !== 'none' && sticky.querySelector('form[name="f"]').style.display !== 'none'
+    && sticky.querySelector('.ubb-box.reply').style.display !== 'none','native reply visibility restored');
+  const anchor1 = s.nativeReplyAnchor;
+  sticky.remove();
+  if (anchor1 && anchor1.parentNode) anchor1.parentNode.removeChild(anchor1);
+  s.nativeStickyEl = null; s.nativeReplyAnchor = null;
+  s.isStandalone = false; s.showDetail = false; l.renderPostDetail();
+  log('PASS 过评论后回复框保活：挂载非空且可见性恢复');
+
+  // 问题2 & 3：长图适宽滚动、放大、点击空白只关灯箱且不穿透关闭帖子弹框
+  const longSrc = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="2840"><rect width="400" height="2840" fill="#ddd"/></svg>');
+  const post2 = setup(l, 3);
+  post2.contentHtml = `<p>正文</p><img src="${longSrc}">`;
+  post2.endNotice = '';
+  l.renderPostDetail();
+  const postImg = l.q('.yhn-post-content-body img');
+  assert(postImg,'long fixture image');
+  postImg.dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true}));
+  const pv = w.document.querySelector('.yhn-preview-modal');
+  assert(pv && pv.style.display !== 'none','preview opened');
+  const pvImg = pv.querySelector('.yhn-preview-img');
+  for (let i=0;i<100 && !(pvImg.complete && pvImg.naturalWidth>0);i++) await wait(10);
+  await wait(20);
+  const stage = pv.querySelector('.yhn-preview-stage');
+  assert(pvImg.naturalWidth===400 && pvImg.naturalHeight===2840,'long natural size '+pvImg.naturalWidth+'x'+pvImg.naturalHeight);
+  assert(stage.classList.contains('is-scrollable'),'long image auto width mode');
+  const width1 = pvImg.getBoundingClientRect().width;
+  assert(width1 > 300,'long image displayed wide enough: '+width1);
+  pv.querySelector('[data-preview-zoom="0.25"]').click();
+  const width2 = pvImg.getBoundingClientRect().width;
+  assert(width2 > width1,'zoom increases width '+width2+' > '+width1);
+  stage.click();
+  assert(pv.style.display === 'none' && pv.innerHTML === '','blank click closes preview');
+  l.root.click();
+  assert(s.showDetail && l.root.style.display === 'flex','click-through does not close post modal');
+  l.closePostDetail();
+  log('PASS 灯箱：长图自动适宽滚动 / 缩放 / 点空白先关图且防穿透');
+
+  // 问题4：已删除/无权限帖子解析、缓存清理与专属状态卡
+  const unavailableHtml = '<div class="title">温馨提示</div><div class="tip">您没有权限操作，或者帖子已删除。</div><div class="btBox"><div class="bt1"><a href="/bbs/book_list.aspx?siteid=1000&classid=177&lpage=1&id=1618070">返回</a></div></div><div class="btBox"><div class="bt1"><a href="/">返回首页</a></div></div>';
+  const post4 = l.getDefaultPost({title:'提示信息 - 妖火茶馆',id:'1618070'});
+  const replies4 = l.parser.parsePostDocument(l.parseHtmlToDoc(unavailableHtml), post4);
+  assert(replies4.length === 0 && post4.unavailableNotice.includes('您没有权限操作'),'unavailable parsed notice');
+  assert(post4.unavailableBackUrl.includes('book_list.aspx') && post4.unavailableBackUrl.includes('classid=177'),'unavailable back url');
+  assert(post4.contentHtml === '' && post4.title === '帖子已删除或无权限','unavailable normalized title');
+  Object.assign(s,{post:post4,showDetail:true,isStandalone:false,showRelation:false,relationTarget:null,
+    detailLoading:false,bgFetchingPages:false,loadingMore:false,replyIframeEl:null,replyIframeUrl:'',tags:{},
+    config:{...l.getDefaultConfig()}});
+  s.user.isLogin = true;
+  l.applyThemeAndStyle();
+  l.renderPostDetail();
+  assert(q('.yhn-unavailable-card') && q('.yhn-unavailable-msg').textContent.includes('您没有权限操作'),'unavailable card rendered');
+  assert(!q('.yhn-comment-box') && !q('.yhn-reply-box'),'unavailable hides empty reply areas');
+  assert(q('.yhn-post-card .yhn-breadcrumb') && q('.yhn-unavailable-actions [data-close-modal]'),'unavailable actions and breadcrumb');
+  const initialPath = w.location.pathname;
+  s.cache['1618070'] = {title:'旧缓存',contentHtml:'旧正文',ts:Date.now()};
+  w.mockGet = async () => new Response(unavailableHtml,{status:200});
+  await l.openPostDetail('1618070', w.location.origin + '/bbs-1618070.html');
+  w.mockGet = null;
+  assert(!s.cache['1618070'],'unavailable clears stale cache');
+  assert(s.post.unavailableNotice && q('.yhn-unavailable-card'),'openPostDetail renders unavailable card');
+  l.closePostDetail(true);
+  w.history.replaceState(null, '', initialPath);
+  log('PASS 无权限/已删除帖子：解析 / 清缓存 / 专属状态卡');
+
+  // 问题5：回复时间具体 / 相对格式切换
+  const nowRef = new Date();
+  const times = [
+    dateStr(nowRef.getTime() - 5 * 60000),
+    dateStr(nowRef.getTime() - 2 * 3600000),
+    dateStr(nowRef.getTime() - 3 * 86400000)
+  ];
+  const timeHtml = times.map((dt,i) => `<div class="forum-post" data-floor="${i+1}"><span class="user-nick"><a href="/bbs/userinfo.aspx?touserid=1">用户1</a></span><i class="post-date">${dt}</i><div class="post-content">时间${i+1}</div></div>`).join('');
+  const post5 = l.getDefaultPost({title:'时间格式',id:'999',contentHtml:'正文',totalReplies:3});
+  l.parser.buildReplyTrees(post5, l.parser.parseRepliesFromDoc(l.parseHtmlToDoc(timeHtml),'1'));
+  Object.assign(s,{post:post5,showDetail:true,isStandalone:false,showRelation:false,relationTarget:null,
+    detailLoading:false,bgFetchingPages:false,loadingMore:false,replyIframeEl:null,replyIframeUrl:'',tags:{},
+    config:{...l.getDefaultConfig()}});
+  s.user.isLogin = true;
+  s.collapsedFloors.clear(); s.hiddenFloors.clear(); s.expandedDupGroups.clear();
+  l.applyThemeAndStyle();
+  l.renderPostDetail();
+  const relDates = l.qa('.yhn-comments .yhn-date');
+  assert(relDates.length === 3 && relDates[0].textContent.includes('分钟前'),'default relative minutes: '+relDates[0].textContent);
+  assert(relDates[1].textContent.includes('小时前'),'relative hours: '+relDates[1].textContent);
+  assert(relDates[2].textContent.includes('天前'),'relative days: '+relDates[2].textContent);
+  assert(relDates[0].getAttribute('title') === times[0] && relDates[2].getAttribute('title') === times[2],'relative time title attr');
+  s.config.replyTimeFormat = 'exact';
+  l.updateDetailOptions('replyTimeFormat');
+  const exactDates = l.qa('.yhn-comments .yhn-date');
+  assert(exactDates.length === 3 && exactDates[0].textContent === times[0] && !exactDates[0].hasAttribute('title'),'exact time switched');
+  s.showRelation = true; s.relationTarget = post5.byFloor.get(1);
+  s.config.replyTimeFormat = 'relative';
+  l.updateDetailOptions('replyTimeFormat');
+  assert(q('.yhn-relation-panel .yhn-date')?.getAttribute('title') === times[0],'relation panel relative title');
+  s.showRelation = false; s.relationTarget = null;
+  l.closePostDetail();
+  clean(l);
+  log('PASS 回复时间格式：默认相对时间带 title / 切换具体时间 / 恢复相对时间及上下文面板');
 }
 
 const summary=arr=>{
@@ -416,9 +763,9 @@ async function perf(a,b) {
     const floor=n===1000?502:2;
     const reps=n===1000?102:20;
     for(const l of [a,b]) {setup(l,n);l.renderPostDetail();l.flush();}
-    assert(comments(a)===comments(b),'initial comparison');
-    const heights=[a.flush(),b.flush()];
-    assert(heights[0]===heights[1],'initial height');
+    assert(comments(b) && comments(b).length>0,'initial test DOM');
+    assertNoLegacyTools(b,'perf '+n);
+    const baseHeight=b.flush();
     if(n===1000) log(`移除元素数：${countRemoval(a,floor)} → ${countRemoval(b,floor)}`);
     for (let i=-4;i<reps;i++) {
       for (const l of (i%4<2?[a,b]:[b,a])) {
@@ -426,26 +773,13 @@ async function perf(a,b) {
         measure(l,`fold-${n}`,()=>target.click(),i>=0);
         assert(l.state.collapsedFloors.has(floor)===(i%2===0),'toggle state');
       }
-      assert(a.flush()===b.flush(),'fold height');
-      if (i===0 || i===reps-1) assert(comments(a)===comments(b),'fold DOM');
+      if (i===0 || i===reps-1) assert(comments(b) && comments(b).includes('data-floor'),'fold test DOM');
+      if (i%2===1) assert(b.flush()===baseHeight,'fold test height');
       if (i%6===0) {statusLine.textContent=`${n} 楼 · 折叠与展开 ${i}/${reps}`; await wait(1);}
     }
     for(const l of [a,b]) clean(l);
     log(`折叠 ${n} 楼 (${reps} 次)，P50/P95 ms：${summary(samples['fold-'+n].original).join('/')} → ${summary(samples['fold-'+n].test).join('/')}`);
   }
-  statusLine.textContent='1000 楼 · 上下文抽屉';
-  for (let i=-2;i<16;i++) {
-    for(const l of (i%2?[a,b]:[b,a])) {
-      const open=l.q('[data-context-floor="504"]');
-      measure(l,'contextOpen',()=>open.click(),i>=0);
-      assert(l.qa('.yhn-single-comment').length===2,'context correspondence');
-      const close=l.q('[data-close-relation]');
-      measure(l,'contextClose',()=>close.click(),i>=0);
-      assert(!l.q('.yhn-relation-panel'),'close');
-    }
-    if (i%3===0) await wait(1);
-  }
-  for (const key of ['contextOpen','contextClose']) log(`${key} P50/P95 ms：${summary(samples[key].original).join('/')} → ${summary(samples[key].test).join('/')}`);
   for (const n of [20,1000]) {
     statusLine.textContent=`${n} 楼 · 建树和首批渲染`;
     for(const l of [a,b]) setup(l,n);
@@ -499,11 +833,14 @@ async function main() {
   log(`original: ${a.sha}\ntest: ${b.sha}`);
   statusLine.textContent='行为检查';
   await channels(b);
-  relationJumps(b);
+  uiChecks(b);
   await behavior(a,b);
   images(a,b);
   await articleImages(b);
+  await albumRatios(b);
   endNotice(b);
+  eatMeatFolding(b);
+  await upgrades(b);
   statusLine.textContent='模拟分页与故障回放';
   await paging(b);
   await matrix(a,b);
