@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.4-beta.1
+// @version      1.11.5-beta.3
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.4-beta.1';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.5-beta.3';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3520,6 +3520,7 @@ ${endNoticeStyle}</style>
   let previewSwipedAt = 0;
   let previewSwapToken = 0;
   let previewPreloadNodes = [];
+  let resetPreviewPinch = () => {};
 
   function preloadPreviewNeighbors() {
     previewPreloadNodes = [];
@@ -3539,6 +3540,7 @@ ${endNoticeStyle}</style>
   }
 
   function closeImagePreview() {
+    resetPreviewPinch();
     lastPreviewCloseAt = Date.now();
     previewSwapToken++;
     previewState.isSwapping = false;
@@ -3686,6 +3688,7 @@ ${endNoticeStyle}</style>
   }
 
   function stepImagePreview(delta) {
+    resetPreviewPinch();
     if (previewState.list.length <= 1) return;
     const img = previewOverlay.querySelector('.yhn-preview-img');
     if (!img) {
@@ -4186,25 +4189,169 @@ ${endNoticeStyle}</style>
       applyPreviewImageLayout();
     }, { passive: false });
 
-    // 移动端灯箱：轴向锁定左右滑动切图（轻甩速度判定 + 跟手回弹）+ 双击放大/还原
+    // 移动端灯箱：GPU 双指捏合缩放（零回流 60fps）+ 轴向锁定左右滑图 + 双击缩放
     let touchStartX = 0;
     let touchStartY = 0;
     let touchStartTime = 0;
     let touchAxis = '';
     let touchDeltaX = 0;
     let lastTapTime = 0;
+    let pinching = false;
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+    let pinchTargetScale = 1;
+    let pinchStartMidX = 0;
+    let pinchStartMidY = 0;
+    let pinchOriginX = 0;
+    let pinchOriginY = 0;
+    let pinchStartRectLeft = 0;
+    let pinchStartRectTop = 0;
+    let pinchMoveDx = 0;
+    let pinchMoveDy = 0;
+    let pinchRaf = 0;
+    let pinchPending = null;
+    let suppressSingleUntilAllUp = false;
+
+    // 关闭/切图时彻底清理捏合状态与挂起帧，避免旧 rAF 写入新图或残留变换
+    resetPreviewPinch = () => {
+      pinching = false;
+      pinchPending = null;
+      pinchMoveDx = 0;
+      pinchMoveDy = 0;
+      pinchTargetScale = previewState.scale || 1;
+      suppressSingleUntilAllUp = false;
+      touchAxis = '';
+      touchDeltaX = 0;
+      lastTapTime = 0;
+      if (pinchRaf) { cancelAnimationFrame(pinchRaf); pinchRaf = 0; }
+      const img = previewOverlay.querySelector('.yhn-preview-img');
+      if (img) {
+        img.style.transition = 'none';
+        img.style.transform = '';
+        img.style.transformOrigin = '';
+        img.style.opacity = '1';
+      }
+    };
+
+    // 阻止 iOS Safari 原生手势抢占整页缩放
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach((type) => {
+      previewOverlay.addEventListener(type, (e) => { e.preventDefault(); }, { passive: false });
+    });
+
+    const getTouchPairMetrics = (touches) => {
+      const t0 = touches[0];
+      const t1 = touches[1];
+      return {
+        dist: Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY),
+        midX: (t0.clientX + t1.clientX) / 2,
+        midY: (t0.clientY + t1.clientY) / 2
+      };
+    };
+
+    const flushPinchFrame = () => {
+      pinchRaf = 0;
+      if (!pinching || !pinchPending) return;
+      const { scale, dx, dy } = pinchPending;
+      pinchPending = null;
+      const img = previewOverlay.querySelector('.yhn-preview-img');
+      if (img) {
+        const relScale = scale / Math.max(0.1, pinchStartScale);
+        img.style.transition = 'none';
+        img.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${relScale})`;
+      }
+      const scaleEl = previewOverlay.querySelector('[data-preview-reset]');
+      if (scaleEl) scaleEl.textContent = Math.round(scale * 100) + '%';
+    };
+
+    const finishPinch = () => {
+      if (!pinching) return;
+      pinching = false;
+      suppressSingleUntilAllUp = true;
+      pinchPending = null;
+      if (pinchRaf) { cancelAnimationFrame(pinchRaf); pinchRaf = 0; }
+      previewSwipedAt = Date.now();
+      lastTapTime = 0;
+      const stage = previewOverlay.querySelector('.yhn-preview-stage');
+      const img = previewOverlay.querySelector('.yhn-preview-img');
+      const nextScale = (!previewState.isLong && pinchTargetScale < 1.04 && pinchTargetScale > 0.85)
+        ? 1
+        : Math.max(0.5, Math.min(5, pinchTargetScale));
+      const ratio = nextScale / Math.max(0.1, pinchStartScale);
+      const targetX = pinchStartRectLeft + pinchOriginX + pinchMoveDx;
+      const targetY = pinchStartRectTop + pinchOriginY + pinchMoveDy;
+      previewState.scale = nextScale;
+      if (img) {
+        img.style.transition = 'none';
+        img.style.transform = '';
+        img.style.transformOrigin = '';
+        img.style.opacity = '1';
+      }
+      applyPreviewImageLayout(false);
+      // 按最终实际比例回填滚动位置，将双指锚点稳定在松手前的视觉位置
+      if (img && stage && stage.classList.contains('is-scrollable')) {
+        const newRect = img.getBoundingClientRect();
+        const deltaLeft = newRect.left + pinchOriginX * ratio - targetX;
+        const deltaTop = newRect.top + pinchOriginY * ratio - targetY;
+        stage.scrollLeft = Math.max(0, Math.round(stage.scrollLeft + deltaLeft));
+        stage.scrollTop = Math.max(0, Math.round(stage.scrollTop + deltaTop));
+      }
+      pinchMoveDx = 0;
+      pinchMoveDy = 0;
+    };
+
     previewOverlay.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1) return;
+      const img = previewOverlay.querySelector('.yhn-preview-img');
+      if (e.touches.length === 2) {
+        pinching = true;
+        suppressSingleUntilAllUp = true;
+        touchAxis = '';
+        touchDeltaX = 0;
+        previewSwipedAt = Date.now();
+        if (pinchRaf) { cancelAnimationFrame(pinchRaf); pinchRaf = 0; }
+        pinchPending = null;
+        const m = getTouchPairMetrics(e.touches);
+        pinchStartDist = Math.max(10, m.dist);
+        pinchStartScale = previewState.scale || 1;
+        pinchTargetScale = pinchStartScale;
+        pinchStartMidX = m.midX;
+        pinchStartMidY = m.midY;
+        pinchMoveDx = 0;
+        pinchMoveDy = 0;
+        if (img) {
+          img.style.transition = 'none';
+          img.style.transform = '';
+          img.style.opacity = '1';
+          const rect = img.getBoundingClientRect();
+          pinchStartRectLeft = rect.left;
+          pinchStartRectTop = rect.top;
+          pinchOriginX = Math.max(0, Math.min(rect.width, m.midX - rect.left));
+          pinchOriginY = Math.max(0, Math.min(rect.height, m.midY - rect.top));
+          img.style.transformOrigin = `${pinchOriginX}px ${pinchOriginY}px`;
+        }
+        return;
+      }
+      if (pinching || e.touches.length !== 1 || suppressSingleUntilAllUp) return;
       touchStartX = e.touches[0].clientX;
       touchStartY = e.touches[0].clientY;
       touchStartTime = Date.now();
       touchAxis = '';
       touchDeltaX = 0;
-      const img = previewOverlay.querySelector('.yhn-preview-img');
       if (img) img.style.transition = 'none';
     }, { passive: true });
     previewOverlay.addEventListener('touchmove', (e) => {
-      if (e.touches.length !== 1) return;
+      if (pinching && e.touches.length === 2) {
+        e.preventDefault();
+        previewSwipedAt = Date.now();
+        const m = getTouchPairMetrics(e.touches);
+        const nextScale = Math.max(0.5, Math.min(5, pinchStartScale * (m.dist / pinchStartDist)));
+        pinchTargetScale = nextScale;
+        pinchMoveDx = Math.round((m.midX - pinchStartMidX) * 0.6);
+        pinchMoveDy = Math.round((m.midY - pinchStartMidY) * 0.6);
+        pinchPending = { scale: nextScale, dx: pinchMoveDx, dy: pinchMoveDy };
+        if (!pinchRaf) pinchRaf = requestAnimationFrame(flushPinchFrame);
+        return;
+      }
+      if (pinching || e.touches.length !== 1 || suppressSingleUntilAllUp) return;
       const dx = e.touches[0].clientX - touchStartX;
       const dy = e.touches[0].clientY - touchStartY;
       if (!touchAxis) {
@@ -4227,6 +4374,16 @@ ${endNoticeStyle}</style>
       }
     }, { passive: false });
     previewOverlay.addEventListener('touchend', (e) => {
+      if (pinching) {
+        if (e.touches.length < 2) finishPinch();
+        return;
+      }
+      if (suppressSingleUntilAllUp) {
+        touchAxis = '';
+        touchDeltaX = 0;
+        if (e.touches.length === 0) suppressSingleUntilAllUp = false;
+        return;
+      }
       const img = previewOverlay.querySelector('.yhn-preview-img');
       if (touchAxis === 'x') {
         const dx = touchDeltaX;
@@ -4262,6 +4419,12 @@ ${endNoticeStyle}</style>
           lastTapTime = now;
         }
       }
+    }, { passive: true });
+    previewOverlay.addEventListener('touchcancel', () => {
+      if (pinching) finishPinch();
+      suppressSingleUntilAllUp = false;
+      touchAxis = '';
+      touchDeltaX = 0;
     }, { passive: true });
 
     // 鼠标悬浮帖子链接 140ms 自动静默预拉取，点击时几乎 0 延迟秒开
@@ -5091,6 +5254,8 @@ ${endNoticeStyle}</style>
       background: rgba(0, 0, 0, 0.88);
       display: none; align-items: center; justify-content: center;
       user-select: none;
+      touch-action: pan-x pan-y;
+      overscroll-behavior: contain;
     }
     .yhn-preview-stage {
       width: 100%; height: 100%;
@@ -5115,6 +5280,7 @@ ${endNoticeStyle}</style>
       max-width: 90vw; max-height: 84vh;
       border-radius: 6px;
       user-select: none; -webkit-user-drag: none;
+      transform-origin: center center;
       will-change: transform, opacity;
     }
     .yhn-preview-toolbar {

@@ -721,19 +721,93 @@ async function upgrades(l) {
   for (let i=0;i<100 && !(pvImg.complete && pvImg.naturalWidth>0);i++) await wait(10);
   await wait(20);
   const stage = pv.querySelector('.yhn-preview-stage');
+  const fireTouch = (target, type, points = []) => {
+    const ev = new w.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'touches', { value: points.map(([clientX, clientY]) => ({ clientX, clientY })) });
+    target.dispatchEvent(ev);
+    return ev;
+  };
   assert(pvImg.naturalWidth===400 && pvImg.naturalHeight===2840,'long natural size '+pvImg.naturalWidth+'x'+pvImg.naturalHeight);
   assert(stage.classList.contains('is-scrollable'),'long image auto width mode');
+  const pvTouchAction = w.getComputedStyle(pv).touchAction;
+  const stageTouchAction = w.getComputedStyle(stage).touchAction;
+  assert(pvTouchAction.includes('pan-x') && pvTouchAction.includes('pan-y'),'modal touch-action '+pvTouchAction);
+  assert(stageTouchAction.includes('pan-x') && stageTouchAction.includes('pan-y'),'scrollable stage touch-action '+stageTouchAction);
+  assert(w.getComputedStyle(pvImg).willChange.includes('transform'),'preview img will-change transform');
+  for (const gestureType of ['gesturestart', 'gesturechange', 'gestureend']) {
+    assert(pv.dispatchEvent(new w.Event(gestureType, { bubbles: true, cancelable: true })) === false, 'prevent '+gestureType);
+  }
   const width1 = pvImg.getBoundingClientRect().width;
   assert(width1 > 300,'long image displayed wide enough: '+width1);
   pv.querySelector('[data-preview-zoom="0.25"]').click();
   const width2 = pvImg.getBoundingClientRect().width;
   assert(width2 > width1,'zoom increases width '+width2+' > '+width1);
+  pv.querySelector('[data-preview-reset]').click();
+  assert(Math.abs(pvImg.getBoundingClientRect().width - width1) < 2, 'zoom reset restores width');
+
+  // 双指捏合：锁定双指中心 origin、仅 GPU transform 零回流、touchcancel 清理
+  const pinchWidthStyle = pvImg.style.width;
+  const pinchRect = pvImg.getBoundingClientRect();
+  const pinchX = pinchRect.left + pinchRect.width / 2;
+  const pinchY = pinchRect.top + Math.min(160, pinchRect.height / 2);
+  fireTouch(pvImg, 'touchstart', [[pinchX - 30, pinchY], [pinchX + 30, pinchY]]);
+  assert(pvImg.style.transformOrigin.includes('px'), 'pinch locks transform origin: ' + pvImg.style.transformOrigin);
+  const pinchMove = fireTouch(pvImg, 'touchmove', [[pinchX - 70, pinchY + 18], [pinchX + 70, pinchY + 18]]);
+  assert(pinchMove.defaultPrevented, 'pinch touchmove prevents default');
+  await wait(45);
+  assert(pvImg.style.transform.includes('translate3d') && /scale\(/.test(pvImg.style.transform), 'pinch GPU transform ' + pvImg.style.transform);
+  assert(pvImg.style.width === pinchWidthStyle, 'pinch does not trigger layout width change');
+  assert(pv.querySelector('[data-preview-reset]').textContent !== '100%', 'pinch updates zoom label');
+  fireTouch(pvImg, 'touchcancel', []);
+  await wait(30);
+  assert(pvImg.style.transform === '' && pvImg.style.transformOrigin === '', 'touchcancel clears pinch transform');
+  await wait(380);
   stage.click();
   assert(pv.style.display === 'none' && pv.innerHTML === '','blank click closes preview');
   l.root.click();
   assert(s.showDetail && l.root.style.display === 'flex','click-through does not close post modal');
   l.closePostDetail();
-  log('PASS 灯箱：长图自动适宽滚动 / 缩放 / 点空白先关图且防穿透');
+  log('PASS 灯箱：长图自动适宽滚动 / 缩放 / 双指捏合 GPU 零回流 / gesture 与 touchcancel 清理 / 点空白防穿透');
+
+  // 多图灯箱：捏合后残余单指不误触切图，全部抬起后单指滑动恢复正常
+  const smallSrc = (fill) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="${fill}"/></svg>`);
+  const post3 = setup(l, 3);
+  post3.contentHtml = `<p>正文</p><img src="${smallSrc('#ddd')}"><img src="${smallSrc('#eee')}">`;
+  post3.endNotice = '';
+  l.renderPostDetail();
+  const multiImg = l.q('.yhn-post-content-body img');
+  assert(multiImg, 'multi fixture image');
+  multiImg.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+  const pv3 = w.document.querySelector('.yhn-preview-modal');
+  assert(pv3 && pv3.style.display !== 'none' && pv3.querySelector('.yhn-pv-counter')?.textContent === '1 / 2', 'multi preview opened');
+  const img3 = pv3.querySelector('.yhn-preview-img');
+  for (let i = 0; i < 100 && !(img3.complete && img3.naturalWidth > 0); i++) await wait(10);
+  await wait(20);
+  const r3 = img3.getBoundingClientRect();
+  const x3 = r3.left + r3.width / 2;
+  const y3 = r3.top + r3.height / 2;
+  fireTouch(img3, 'touchstart', [[x3 - 30, y3], [x3 + 30, y3]]);
+  fireTouch(img3, 'touchmove', [[x3 - 31, y3], [x3 + 31, y3]]);
+  await wait(40);
+  assert(/scale\(/.test(img3.style.transform), 'multi pinch GPU transform ' + img3.style.transform);
+  fireTouch(pv3, 'touchend', [[x3 + 31, y3]]);
+  await wait(20);
+  assert(img3.style.transform === '' && img3.style.transformOrigin === '', 'pinch end clears transform');
+  const residualMove = fireTouch(img3, 'touchmove', [[x3 - 110, y3]]);
+  assert(!img3.style.transform.includes('translate3d') && residualMove.defaultPrevented === false, 'residual finger does not drag image');
+  fireTouch(img3, 'touchend', []);
+  await wait(40);
+  assert(pv3.querySelector('.yhn-pv-counter').textContent === '1 / 2', 'residual finger does not switch image');
+  fireTouch(img3, 'touchstart', [[x3 + 70, y3]]);
+  const swipeMove = fireTouch(img3, 'touchmove', [[x3 - 10, y3]]);
+  assert(swipeMove.defaultPrevented && img3.style.transform.includes('translate3d(-80px'), 'swipe drags after pinch ended ' + img3.style.transform);
+  fireTouch(img3, 'touchend', []);
+  await wait(360);
+  assert(pv3.querySelector('.yhn-pv-counter').textContent === '2 / 2', 'swipe switches after all fingers lifted ' + pv3.querySelector('.yhn-pv-counter').textContent);
+  pv3.querySelector('.yhn-preview-stage').click();
+  assert(pv3.style.display === 'none' && pv3.innerHTML === '', 'multi preview closes');
+  l.closePostDetail();
+  log('PASS 多图灯箱：捏合后残余单指不误触切图 / 全抬起后滑动切图恢复');
 
   // 问题4：已删除/无权限帖子解析、缓存清理与专属状态卡
   const unavailableHtml = '<div class="title">温馨提示</div><div class="tip">您没有权限操作，或者帖子已删除。</div><div class="btBox"><div class="bt1"><a href="/bbs/book_list.aspx?siteid=1000&classid=177&lpage=1&id=1618070">返回</a></div></div><div class="btBox"><div class="bt1"><a href="/">返回首页</a></div></div>';
