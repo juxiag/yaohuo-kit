@@ -6,7 +6,9 @@
 
 安装 [Tampermonkey (油猴)](https://www.tampermonkey.net/) 或 ScriptCat 后，点击下方链接即可安装并支持自动更新：
 
-👉 **[点击安装 yaohuo-kit.user.js](https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js)**
+👉 **[点击安装正式版 yaohuo-kit.user.js](https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js)**
+
+🧪 **[点击安装在线测试版 yaohuo-kit.beta.user.js (Beta 分支)](https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js)**（独立命名空间与本地存储，不覆盖正式版；测试时请在油猴中暂时关闭正式版）
 
 ## 效果展示
 
@@ -52,11 +54,12 @@
 
 ## 本地开发
 
-`main` 是现有用户的安装和更新来源。日常开发只在本地 `codex/test` 分支，唯一源码是 `yaohuo-kit.user.js`。使用 Node.js 和 Git，不需要安装 npm 依赖。
+`main` 是正式版用户的安装和更新来源。日常开发与在线测试均在 `beta` 分支，唯一源码是 `yaohuo-kit.user.js`。使用 Node.js 和 Git，不需要安装 npm 依赖。
 
 | 命令 | 用途 |
 | --- | --- |
-| `node dev.mjs build` | 生成 `yaohuo-kit.test.user.js`，只把这个文件装进油猴进行内测。 |
+| `node dev.mjs build` | 生成本地忽略的 `yaohuo-kit.test.user.js`，供本机快速内测。 |
+| `node dev.mjs beta` | 生成可提交至远程 `beta` 分支的 `yaohuo-kit.beta.user.js`（支持在线安装与 Beta 通道独立自动更新）。 |
 | `node dev.mjs lab` | 用本地 `main` 对照当前工作区，运行回归和性能测试。 |
 | `node dev.mjs lab 3f202da` | 指定一个接口兼容的本地历史提交作为基准，无需切换分支。 |
 | `node dev.mjs check` | 检查版本、更新地址、隔离配置、构建产物与 Git 基线，运行浏览器回归。 |

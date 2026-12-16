@@ -11,9 +11,13 @@ const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 const sourceFile = 'yaohuo-kit.user.js';
 const outputFile = 'yaohuo-kit.test.user.js';
 const output = new URL(outputFile, import.meta.url);
+const betaFile = 'yaohuo-kit.beta.user.js';
+const betaOutput = new URL(betaFile, import.meta.url);
 const project = 'https://github.com/juxiag/yaohuo-kit';
 const updateURL = `https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/${sourceFile}`;
+const betaUpdateURL = `https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/${betaFile}`;
 const testNamespace = 'local.yaohuo-kit.test';
+const betaNamespace = `${project}/beta`;
 
 function meta(text, key) {
   const header = text.split('// ==/UserScript==', 1)[0];
@@ -46,12 +50,31 @@ function testBuild(source, version, serial) {
   return test;
 }
 
+function betaBuild(source, version, serial) {
+  const next = `${version}-beta.${serial}`;
+  let beta = source;
+  for (const [key, value] of Object.entries({
+    name: 'Yaohuo Kit 妖火增强脚本 [Beta]', namespace: betaNamespace,
+    version: next, downloadURL: betaUpdateURL, updateURL: betaUpdateURL
+  })) {
+    beta = beta.replace(new RegExp(`^(// @${key}[ \\t]+).+$`, 'm'), (_, prefix) => prefix + value);
+    assert.equal(meta(beta, key), value);
+  }
+  beta = replaceOnce(beta, `|| '${version}';`, `|| '${next}';`);
+  beta = replaceOnce(beta, `const RAW_SCRIPT_URL = '${updateURL}';`, `const RAW_SCRIPT_URL = '${betaUpdateURL}';`);
+  beta = replaceOnce(beta, "const STORAGE_PREFIX = 'yaohuo-next-';", "const STORAGE_PREFIX = 'yaohuo-beta-';");
+  beta = replaceOnce(beta, "const FAB_LABEL = '⚙ Yaohuo Kit';", "const FAB_LABEL = '⚙ Yaohuo Kit Beta';");
+  assert(!beta.includes(updateURL) && !beta.includes('yaohuo-next-'), 'Beta 版仍引用正式更新地址或存储');
+  new Script(beta, { filename: betaFile });
+  return beta;
+}
+
 function run() {
   const [command, ref, ...extra] = process.argv.slice(2);
-  if (!['build', 'lab', 'check'].includes(command) || extra.length || (ref && command !== 'lab')) {
-    throw Error('用法：node dev.mjs build | lab [本地 Git 版本] | check');
+  if (!['build', 'beta', 'lab', 'check'].includes(command) || extra.length || (ref && command !== 'lab')) {
+    throw Error('用法：node dev.mjs build | beta | lab [本地 Git 版本] | check');
   }
-  assert.equal(git('branch', '--show-current').trim(), 'codex/test', '仅允许在 codex/test 分支运行');
+  assert.equal(git('branch', '--show-current').trim(), 'beta', '仅允许在 beta 分支运行');
   assert(!git('ls-files', '--', outputFile).trim(), '测试产物不能纳入 Git');
   assert.equal(git('check-ignore', '--', outputFile).trim(), outputFile, '请先忽略测试产物');
 
@@ -81,6 +104,26 @@ function run() {
       writeFileSync(output, test);
     }
     console.log(`${outputFile} v${meta(test, 'version')} (${previous === test ? '无变化' : '已生成'})`);
+    return;
+  }
+
+  if (command === 'beta') {
+    const prevBeta = existsSync(betaOutput) ? readFileSync(betaOutput, 'utf8') : '';
+    let betaSerial = 1;
+    if (prevBeta) {
+      assert.equal(meta(prevBeta, 'namespace'), betaNamespace, '拒绝覆盖非 Beta 文件');
+      const old = meta(prevBeta, 'version').split('-beta.');
+      if (old[0] === version) {
+        betaSerial = Number(old[1]);
+        assert(Number.isSafeInteger(betaSerial) && betaSerial > 0, '已有 Beta 版序号无效');
+      }
+    }
+    let beta = betaBuild(source, version, betaSerial);
+    if (prevBeta !== beta) {
+      if (prevBeta && meta(prevBeta, 'version') === meta(beta, 'version')) beta = betaBuild(source, version, betaSerial + 1);
+      writeFileSync(betaOutput, beta);
+    }
+    console.log(`${betaFile} v${meta(beta, 'version')} (${prevBeta === beta ? '无变化' : '已生成'})`);
     return;
   }
 

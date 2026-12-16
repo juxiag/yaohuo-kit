@@ -3191,14 +3191,38 @@ ${endNoticeStyle}</style>
 
   // ==================== 更新检查（每 12 小时自动静默检查 + 手动检查） ====================
   function compareSemver(a, b) {
-    const pa = String(a || '0').split('.').map(Number);
-    const pb = String(b || '0').split('.').map(Number);
-    const len = Math.max(pa.length, pb.length);
-    for (let i = 0; i < len; i++) {
-      const va = pa[i] || 0;
-      const vb = pb[i] || 0;
-      if (va > vb) return 1;
-      if (va < vb) return -1;
+    const split = (v) => {
+      const s = String(v || '0').trim();
+      const idx = s.indexOf('-');
+      return {
+        core: (idx >= 0 ? s.slice(0, idx) : s).split('.').map((n) => Number(n) || 0),
+        pre: idx >= 0 ? s.slice(idx + 1).split('.') : []
+      };
+    };
+    const va = split(a);
+    const vb = split(b);
+    const coreLen = Math.max(va.core.length, vb.core.length);
+    for (let i = 0; i < coreLen; i++) {
+      const ca = va.core[i] || 0;
+      const cb = vb.core[i] || 0;
+      if (ca !== cb) return ca > cb ? 1 : -1;
+    }
+    if (!va.pre.length && !vb.pre.length) return 0;
+    if (!va.pre.length) return 1;
+    if (!vb.pre.length) return -1;
+    const preLen = Math.max(va.pre.length, vb.pre.length);
+    for (let i = 0; i < preLen; i++) {
+      const pa = va.pre[i];
+      const pb = vb.pre[i];
+      if (pa === undefined) return -1;
+      if (pb === undefined) return 1;
+      const na = /^\d+$/.test(pa) ? Number(pa) : null;
+      const nb = /^\d+$/.test(pb) ? Number(pb) : null;
+      if (na !== null && nb !== null) {
+        if (na !== nb) return na > nb ? 1 : -1;
+      } else if (pa !== pb) {
+        return pa > pb ? 1 : -1;
+      }
     }
     return 0;
   }
@@ -3208,7 +3232,31 @@ ${endNoticeStyle}</style>
     if (!btn) return;
     const hasNew = !!(state.updateInfo && state.updateInfo.hasUpdate);
     btn.classList.toggle('has-update', hasNew);
-    btn.textContent = hasNew ? `${FAB_LABEL} · 有更新` : FAB_LABEL;
+    if (hasNew) {
+      const ver = state.updateInfo.latest ? ` v${escHtml(state.updateInfo.latest)}` : '';
+      btn.innerHTML = `${escHtml(FAB_LABEL)}<span class="yhn-fab-update-pill"><span class="yhn-fab-dot"></span>更新${ver}</span>`;
+      btn.title = `发现新版本${ver}，点击前往更新`;
+    } else {
+      btn.textContent = FAB_LABEL;
+      btn.title = '打开 Yaohuo Kit 脚本设置';
+    }
+  }
+
+  function positionFabGroup() {
+    const group = appRoot && appRoot.querySelector('.yhn-fab-group');
+    if (!group) return;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    if (document.body.classList.contains('yhn-hide-origin-post') || vw <= 768) {
+      group.style.right = '';
+      return;
+    }
+    const rect = document.body.getBoundingClientRect();
+    if (rect.width > 0 && rect.width < vw - 40) {
+      const rightOffset = Math.max(16, Math.round(vw - rect.right + 14));
+      group.style.right = `${rightOffset}px`;
+    } else {
+      group.style.right = '';
+    }
   }
 
   function checkForUpdates(manual = false) {
@@ -3235,7 +3283,7 @@ ${endNoticeStyle}</style>
     }
 
     const handleText = (text) => {
-      const m = String(text || '').match(/^\/\/\s+@version\s+(\d+\.\d+\.\d+)[ \t]*\r?$/m);
+      const m = String(text || '').match(/^\/\/\s+@version\s+(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)[ \t]*\r?$/m);
       if (!m) {
         if (manual) showToast('检查更新失败：未解析到版本号', 'error');
         return;
@@ -3554,6 +3602,7 @@ ${endNoticeStyle}</style>
   function enterStandalonePost() {
     state.isStandalone = true;
     document.body.classList.add('yhn-hide-origin-post');
+    positionFabGroup();
     openPostDetail(state.pageInfo.pageData.id, location.href, document.title, true);
   }
 
@@ -3563,6 +3612,7 @@ ${endNoticeStyle}</style>
     state.showDetail = false;
     resetDetailJobs();
     document.body.classList.remove('yhn-hide-origin-post');
+    positionFabGroup();
     renderPostDetail();
   }
 
@@ -5083,7 +5133,36 @@ ${endNoticeStyle}</style>
       background: rgba(37, 99, 235, 0.08); border-color: var(--yhn-primary);
     }
     .yhn-fab.has-update {
-      border-color: var(--yhn-primary); color: var(--yhn-primary); font-weight: 600;
+      border-color: rgba(239, 68, 68, 0.45);
+      color: var(--yhn-text);
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .yhn-fab-update-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.45;
+      white-space: nowrap;
+    }
+    .yhn-fab-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #fff;
+      animation: yhn-pulse-dot 1.6s ease-in-out infinite;
+    }
+    @keyframes yhn-pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.75); }
     }
 
     /* Reddit 专属元素默认隐藏（仅在 Reddit 风格显示，零额外网络请求） */
@@ -5554,7 +5633,10 @@ ${endNoticeStyle}</style>
     setBtn.id = 'yhn-setting-fab';
     setBtn.className = 'yhn-fab';
     setBtn.textContent = FAB_LABEL;
-    setBtn.onclick = openSettingModal;
+    setBtn.onclick = () => {
+      if (state.updateInfo && state.updateInfo.hasUpdate) state.settingTab = 3;
+      openSettingModal();
+    };
     fabGroup.appendChild(setBtn);
 
     modalOverlay = document.createElement('div');
@@ -5590,6 +5672,8 @@ ${endNoticeStyle}</style>
     document.body.appendChild(appRoot);
 
     applyThemeAndStyle();
+    positionFabGroup();
+    window.addEventListener('resize', positionFabGroup);
     bindEvents();
     enhanceMemberPage();
 

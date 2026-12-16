@@ -1,0 +1,5702 @@
+// ==UserScript==
+// @name         Yaohuo Kit 妖火增强脚本 [Beta]
+// @namespace    https://github.com/juxiag/yaohuo-kit/beta
+// @version      1.11.2-beta.1
+// @author       juxiag
+// @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
+// @license      GPL-3.0
+// @icon         https://yaohuo.me/favicon.ico
+// @homepage     https://github.com/juxiag/yaohuo-kit
+// @homepageURL  https://github.com/juxiag/yaohuo-kit
+// @supportURL   https://github.com/juxiag/yaohuo-kit/issues
+// @downloadURL  https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js
+// @updateURL    https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js
+// @match        https://yaohuo.me/*
+// @match        https://*.yaohuo.me/*
+// @grant        GM_addStyle
+// @grant        GM_openInTab
+// @grant        GM_registerMenuCommand
+// @grant        GM_xmlhttpRequest
+// @connect      *
+// @run-at       document-end
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  if (window.__YAOHUO_NEXT_LOADED__) return;
+  window.__YAOHUO_NEXT_LOADED__ = true;
+
+  // ==================== 常量与枚举 ====================
+  const PageType = {
+    Home: 'Home',
+    ForumIndex: 'ForumIndex',
+    List: 'List',
+    Post: 'Post',
+    Replies: 'Replies',
+    Member: 'Member',
+    Inbox: 'Inbox',
+    MyFile: 'MyFile'
+  };
+
+  const CommentDisplayType = {
+    FloorInFloorNoCallUser: 0, // 楼中楼（隐藏重复引用）
+    FloorInFloor: 1,           // 楼中楼（保留引用）
+    FloorInFloorNested: 2,     // 冗余楼中楼
+    New: 3,                    // 最新（倒序）
+    OnlyOp: 4,                 // 只看楼主
+    Origin: 5                  // 妖火原版（正序）
+  };
+
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.2-beta.1';
+  const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
+  const FAB_LABEL = '⚙ Yaohuo Kit Beta';
+  const STORAGE_PREFIX = 'yaohuo-beta-';
+
+  const STORAGE_KEYS = {
+    CONFIG: STORAGE_PREFIX + 'config-v1',
+    TAGS: STORAGE_PREFIX + 'tags-v1',
+    CACHE: STORAGE_PREFIX + 'post-cache-v1',
+    UPDATE: STORAGE_PREFIX + 'update-v1',
+    UID: STORAGE_PREFIX + 'uid',
+    USERNAME: STORAGE_PREFIX + 'uname'
+  };
+
+  // ==================== GM 兼容包装 ====================
+  const gmAddStyle = (css) => {
+    try {
+      if (typeof GM_addStyle === 'function') {
+        GM_addStyle(css);
+        return;
+      }
+    } catch (e) {}
+    const style = document.createElement('style');
+    style.textContent = css;
+    (document.head || document.documentElement).appendChild(style);
+  };
+
+  const gmOpenInTab = (url, active = false) => {
+    try {
+      if (typeof GM_openInTab === 'function') {
+        GM_openInTab(url, { active });
+        return;
+      }
+    } catch (e) {}
+    window.open(url, '_blank', 'noopener');
+  };
+
+  const gmRegisterMenu = (name, fn) => {
+    try {
+      if (typeof GM_registerMenuCommand === 'function') {
+        GM_registerMenuCommand(name, fn);
+      }
+    } catch (e) {}
+  };
+
+  // ==================== 工具函数 ====================
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const escHtml = (s) => String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+  const stopEvent = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const parseHtmlToDoc = (htmlText) => new DOMParser().parseFromString(htmlText, 'text/html');
+
+  function getDefaultConfig() {
+    return {
+      showToolbar: true,
+      autoOpenDetail: true,
+      openTag: true,
+      clickPostItemOpenDetail: true,
+      closePostDetailBySpace: true,
+      contentAutoCollapse: true,
+      autoCollapseImages: true,
+      groupDuplicateReplies: true,
+      collapseEatMeatReplies: true,
+      openMode: 'modal', // modal | newTab | default
+      commentDisplayType: CommentDisplayType.FloorInFloorNoCallUser,
+      newTabOpenActive: false,
+      base64: true,
+      postWidth: '',
+      customBgColor: '',
+      maxAutoFetchPages: 4,
+      takeOverInbox: true,
+      uiStyle: 'default', // default | reddit | card | minimal
+      redditLineMode: 'pair', // default | pair
+      themeMode: 'auto', // auto | light | dark
+      replyTimeFormat: 'relative' // exact | relative
+    };
+  }
+
+  function loadConfig() {
+    const def = getDefaultConfig();
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.CONFIG);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const merged = Object.assign(def, parsed);
+        // 兼容旧版开关配置自动迁移为 openMode
+        if (!parsed.openMode) {
+          if (parsed.clickPostItemOpenDetail === false) {
+            merged.openMode = parsed.newTabOpen ? 'newTab' : 'default';
+          } else {
+            merged.openMode = 'modal';
+          }
+        }
+        return merged;
+      }
+    } catch (e) {}
+    return def;
+  }
+
+  function saveConfig(cfg) {
+    try { localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(cfg)); } catch (e) {}
+  }
+
+  function loadTags() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.TAGS);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return {};
+  }
+
+  function saveTags(tags) {
+    const clean = {};
+    Object.keys(tags).forEach((k) => {
+      if (Array.isArray(tags[k]) && tags[k].length) clean[k] = tags[k];
+    });
+    try { localStorage.setItem(STORAGE_KEYS.TAGS, JSON.stringify(clean)); } catch (e) {}
+  }
+
+  const cacheCutoff = () => Date.now() - 3 * 24 * 3600 * 1000;
+
+  function loadPostCache() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.CACHE);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      const cutoff = cacheCutoff();
+      const out = {};
+      Object.keys(parsed).forEach((k) => {
+        if (parsed[k] && parsed[k].ts > cutoff) out[k] = parsed[k];
+      });
+      return out;
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function savePostCache(cache) {
+    try {
+      const cutoff = cacheCutoff();
+      const keys = Object.keys(cache).filter((k) => {
+        if (cache[k].ts > cutoff) return true;
+        delete cache[k];
+        return false;
+      });
+      if (keys.length > 120) {
+        keys.sort((a, b) => cache[b].ts - cache[a].ts);
+        keys.slice(100).forEach((k) => delete cache[k]);
+      }
+      localStorage.setItem(STORAGE_KEYS.CACHE, JSON.stringify(cache));
+    } catch (e) {}
+  }
+
+  function getDefaultPost(extra = {}) {
+    return Object.assign({
+      id: '',
+      classid: '',
+      siteid: '1000',
+      href: '',
+      title: '',
+      contentHtml: '',
+      endNotice: '',
+      unavailableNotice: '',
+      unavailableBackUrl: '',
+      paibiHtml: '',
+      xuanshangHtml: '',
+      createDate: '',
+      clickCount: 0,
+      replyCount: 0,
+      totalReplies: 0,
+      totalPages: 1,
+      loadedPages: 1,
+      hasMorePages: false,
+      nextPageToLoad: 2,
+      node: { title: '', url: '' },
+      member: { username: '', uid: '', level: '', isOnline: false, medalsHtml: '' },
+      actions: { reportUrl: '', rewardUrl: '', allRepliesUrl: '', favForm: null, replyForm: null },
+      isFavorite: false,
+      replyList: [],
+      nestedReplies: [],
+      byFloor: new Map(),
+      completedAhead: new Set()
+    }, extra);
+  }
+
+  function detectPageType(loc = window.location) {
+    const pathname = (loc.pathname || '').toLowerCase();
+    const params = new URLSearchParams(loc.search || '');
+    if (pathname === '/' || pathname === '/default.aspx') return { pageType: PageType.Home, pageData: {} };
+    if (pathname === '/bbs/' || pathname === '/bbs/default.aspx') return { pageType: PageType.ForumIndex, pageData: {} };
+    const bbsMatch = pathname.match(/^\/bbs-(\d+)\.html$/i);
+    if (bbsMatch) return { pageType: PageType.Post, pageData: { id: bbsMatch[1], classid: params.get('classid') || '' } };
+    if (pathname.includes('/bbs/book_view.aspx')) return { pageType: PageType.Post, pageData: { id: params.get('id') || '', classid: params.get('classid') || '' } };
+    if (pathname.includes('/bbs/book_list')) return { pageType: PageType.List, pageData: { classid: params.get('classid') || '0' } };
+    if (pathname.includes('/bbs/book_re.aspx')) return { pageType: PageType.Replies, pageData: { id: params.get('id') || '', classid: params.get('classid') || '' } };
+    if (pathname.includes('/bbs/userinfo.aspx')) return { pageType: PageType.Member, pageData: { uid: params.get('touserid') || '' } };
+    if (pathname.includes('/bbs/messagelist.aspx')) return { pageType: PageType.Inbox, pageData: {} };
+    if (pathname.includes('/myfile.aspx')) return { pageType: PageType.MyFile, pageData: {} };
+    return { pageType: null, pageData: {} };
+  }
+
+  function parseTopicLink(a) {
+    if (!a || !a.href) return null;
+    try {
+      const u = new URL(a.href, location.origin);
+      if (u.origin !== location.origin) return null;
+      const m = u.pathname.match(/^\/bbs-(\d+)\.html$/i);
+      if (m) return { id: m[1], href: u.href, title: (a.textContent || '').trim() };
+      if (u.pathname.toLowerCase().includes('/bbs/book_view.aspx')) {
+        const id = u.searchParams.get('id');
+        if (id) return { id, href: u.href, title: (a.textContent || '').trim() };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function detectCurrentUser() {
+    const user = { isLogin: false, uid: '', username: '' };
+    const spaceLink = document.querySelector('a[href*="/bbs/userinfo.aspx?touserid="]');
+    const myFileLink = document.querySelector('a[href="/myfile.aspx"], a[href*="/bbs/messagelist.aspx"]');
+    if (spaceLink && (document.querySelector('div.top2') || myFileLink)) {
+      const m = spaceLink.getAttribute('href').match(/touserid=(\d+)/i);
+      if (m) user.uid = m[1];
+      user.isLogin = true;
+    }
+    const welcome = document.querySelector('div.welcome');
+    if (welcome && welcome.textContent.includes('欢迎您：')) {
+      const m = welcome.textContent.match(/欢迎您：([^\s]+)/);
+      if (m) user.username = m[1];
+      user.isLogin = true;
+    }
+    if (document.querySelector('form[name="f"][action*="book_re.aspx"]')) {
+      user.isLogin = true;
+    }
+    if (user.uid) {
+      try { localStorage.setItem(STORAGE_KEYS.UID, user.uid); } catch (e) {}
+    } else {
+      try { user.uid = localStorage.getItem(STORAGE_KEYS.UID) || ''; } catch (e) {}
+    }
+    if (user.username) {
+      try { localStorage.setItem(STORAGE_KEYS.USERNAME, user.username); } catch (e) {}
+    } else {
+      try { user.username = localStorage.getItem(STORAGE_KEYS.USERNAME) || ''; } catch (e) {}
+    }
+    return user;
+  }
+
+  function isDarkMode(themeMode) {
+    if (themeMode === 'dark') return true;
+    if (themeMode === 'light') return false;
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+
+  function isContentImage(img) {
+    if (!img || img.tagName !== 'IMG') return false;
+    if (img.closest('.CopyButton, .CopyIcon')) return false;
+    const src = img.getAttribute('src') || '';
+    if (img.classList.contains('ubbemoji')) return false;
+    if (/(^|\/)(face|NetCSS\/Emoji|NetCSS\/SVG|NetImages|XinZhang|bbs\/medal)\//i.test(src)) return false;
+    const w = Number(img.getAttribute('width') || 0);
+    if (w > 0 && w <= 64) return false;
+    return true;
+  }
+
+  // 将连续多图（含 UBB 直出图、<a>包图、以及 .attachment-plain 附件图）整理为类 TG 横排宫格
+  function buildTelegramImageAlbums(container) {
+    if (!container || !state.config.autoCollapseImages) return;
+    const MAX_VISIBLE = 6;
+
+    const createAlbumNode = (imgEntries, opts = {}) => {
+      const { allowPortraitAuto = true, forceFoldBar = false } = opts;
+      const total = imgEntries.length;
+      const hiddenCount = Math.max(0, total - MAX_VISIBLE);
+      const visibleCount = Math.min(total, MAX_VISIBLE);
+      const gridClass = (total === 2 || total === 4) ? 'cols-2' : 'cols-3';
+
+      const album = document.createElement('div');
+      album.className = `yhn-tg-album ${hiddenCount > 0 || forceFoldBar ? 'is-collapsed' : ''} ${total >= 2 ? 'is-swipeable' : ''}`;
+      album.dataset.total = String(total);
+      album.dataset.albumId = `alb_${Math.random().toString(36).slice(2, 9)}`;
+
+      const grid = document.createElement('div');
+      grid.className = `yhn-tg-grid ${gridClass}`;
+
+      const ratios = new Array(total).fill(null);
+      const tiles = [];
+      // 仅当所有可见图都是比例相近的普通竖图时才进入全高并排模式，避免同宽不同高出现大片留白
+      const syncAlbumPortraitMode = () => {
+        const visibleRatios = ratios.slice(0, visibleCount);
+        const allLoaded = visibleCount > 0 && visibleRatios.every((r) => typeof r === 'number');
+        let portrait = false;
+        if (allowPortraitAuto && allLoaded) {
+          const minR = Math.min(...visibleRatios);
+          const maxR = Math.max(...visibleRatios);
+          portrait = minR > 1.35 && maxR <= 3.2 && (maxR / minR) <= 1.55;
+        }
+        album.classList.toggle('is-portrait', portrait);
+        tiles.forEach((tile, idx) => {
+          const ratio = ratios[idx];
+          const wantBadge = !portrait && typeof ratio === 'number' && ratio >= 2.2;
+          const existing = tile.querySelector('.yhn-tg-long-badge');
+          if (wantBadge && !existing) {
+            const badge = document.createElement('span');
+            badge.className = 'yhn-tg-long-badge';
+            badge.textContent = '长图';
+            tile.appendChild(badge);
+          } else if (!wantBadge && existing) {
+            existing.remove();
+          }
+        });
+      };
+
+      imgEntries.forEach((entry, idx) => {
+        const tile = document.createElement('div');
+        tile.className = `yhn-tg-tile ${idx >= MAX_VISIBLE ? 'yhn-tg-extra' : ''}`;
+        tile.dataset.albumIndex = String(idx);
+
+        const cleanImg = document.createElement('img');
+        cleanImg.src = entry.src;
+        cleanImg.setAttribute('referrerpolicy', 'no-referrer');
+        cleanImg.setAttribute('loading', 'lazy');
+        cleanImg.setAttribute('decoding', 'async');
+        cleanImg.className = 'yhn-tg-img';
+        tile.appendChild(cleanImg);
+        tiles[idx] = tile;
+        if (allowPortraitAuto) {
+          const onLoad = () => {
+            ratios[idx] = cleanImg.naturalHeight / Math.max(1, cleanImg.naturalWidth);
+            syncAlbumPortraitMode();
+          };
+          if (cleanImg.complete && cleanImg.naturalWidth > 0) onLoad();
+          else cleanImg.addEventListener('load', onLoad, { once: true });
+        }
+
+        if (entry.note) {
+          const cap = document.createElement('div');
+          cap.className = 'yhn-tg-cap';
+          cap.textContent = entry.note;
+          tile.appendChild(cap);
+        }
+
+        if (hiddenCount > 0 && idx === MAX_VISIBLE - 1) {
+          const moreOverlay = document.createElement('div');
+          moreOverlay.className = 'yhn-tg-more-mask';
+          moreOverlay.textContent = `+${hiddenCount}`;
+          moreOverlay.dataset.tgExpand = '1';
+          tile.appendChild(moreOverlay);
+        }
+        grid.appendChild(tile);
+      });
+
+      album.appendChild(grid);
+
+      if (hiddenCount > 0) {
+        const footer = document.createElement('div');
+        footer.className = 'yhn-tg-footer';
+        footer.innerHTML = `<span class="yhn-tg-count">🖼️ 共 ${total} 张图片（已折叠 ${hiddenCount} 张）</span><span class="yhn-tg-toggle" data-tg-toggle="1">展开全部 ▾</span>`;
+        album.appendChild(footer);
+      }
+      return album;
+    };
+
+    // 1. 先处理妖火附件图片容器 .attachment-plain（如 bbs-1617027.html 的多张竖长截图）
+    container.querySelectorAll('.attachment-plain').forEach((plain) => {
+      const infos = Array.from(plain.querySelectorAll('.attachmentinfo'));
+      const entries = [];
+      infos.forEach((info) => {
+        const im = info.querySelector('.attachmentimage img, img');
+        if (im && isContentImage(im)) {
+          const noteEl = info.querySelector('.attachmentNote');
+          entries.push({
+            src: im.getAttribute('src') || im.src,
+            isPortrait: im.classList.contains('yh-portrait'),
+            note: noteEl ? noteEl.textContent.trim() : ''
+          });
+        }
+      });
+      if (entries.length >= 2) {
+        const album = createAlbumNode(entries);
+        plain.parentNode.insertBefore(album, plain);
+        plain.remove();
+      }
+    });
+
+    // 2. 再处理连续的直出 <img> 或 <a><img></a> 节点（允许中间间隔空白文本或 <br>）
+    const extractDirectImg = (node) => {
+      if (node.nodeType !== 1) return null;
+      if (isContentImage(node)) return node;
+      if (node.tagName === 'A' && node.children.length === 1 && isContentImage(node.children[0])) {
+        return node.children[0];
+      }
+      return null;
+    };
+
+    const children = Array.from(container.childNodes);
+    const runs = [];
+    let currentRun = [];
+
+    const flushRun = () => {
+      const imgs = currentRun.map((n) => extractDirectImg(n)).filter(Boolean);
+      if (imgs.length >= 2) {
+        runs.push({ nodes: currentRun.slice(), imgs });
+      }
+      currentRun = [];
+    };
+
+    children.forEach((node) => {
+      if (extractDirectImg(node)) {
+        currentRun.push(node);
+      } else if (
+        currentRun.length > 0 &&
+        ((node.nodeType === 3 && !node.textContent.trim()) ||
+         (node.nodeType === 1 && node.tagName === 'BR'))
+      ) {
+        currentRun.push(node);
+      } else {
+        flushRun();
+      }
+    });
+    flushRun();
+
+    runs.forEach(({ nodes, imgs }) => {
+      const entries = imgs.map((im) => ({
+        src: im.getAttribute('src') || im.src,
+        isPortrait: im.classList.contains('yh-portrait'),
+        note: ''
+      }));
+      const album = createAlbumNode(entries);
+      const firstNode = nodes[0];
+      if (firstNode && firstNode.parentNode) {
+        firstNode.parentNode.insertBefore(album, firstNode);
+        nodes.forEach((n) => n.remove());
+      }
+    });
+
+  }
+
+  // 主帖正文单图/穿插大图：标记独立块级排版，并在图片加载后识别竖屏图（原版前端动态加 .yh-portrait，fetch 的静态 HTML 没有）
+  function enhancePostBodyImages(container) {
+    if (!container) return;
+    container.querySelectorAll('img').forEach((im) => {
+      if (im.closest('.yhn-tg-album') || !isContentImage(im)) return;
+      im.classList.add('yhn-article-img');
+      if (im.hasAttribute('width') || im.hasAttribute('height')) return;
+      const syncPortrait = () => {
+        if (!im.naturalWidth || !im.naturalHeight) return;
+        im.classList.toggle('yh-portrait', im.naturalHeight > im.naturalWidth);
+      };
+      if (im.complete && im.naturalWidth > 0) syncPortrait();
+      else im.addEventListener('load', syncPortrait, { once: true });
+    });
+  }
+
+  function prepareImages(dom) {
+    if (!dom) return;
+    dom.querySelectorAll('a').forEach((a) => {
+      const href = a.getAttribute('href') || '';
+      if (a.children.length === 0 && a.textContent.trim() === href && /\.(png|jpe?g|gif|webp)(\?.*)?$/i.test(href)) {
+        const img = document.createElement('img');
+        img.src = href;
+        img.setAttribute('referrerpolicy', 'no-referrer');
+        a.textContent = '';
+        a.appendChild(img);
+      }
+    });
+    dom.querySelectorAll('img').forEach((im) => {
+      if (!im.getAttribute('loading')) im.setAttribute('loading', 'lazy');
+      if (!im.getAttribute('decoding')) im.setAttribute('decoding', 'async');
+    });
+  }
+
+  // ==================== 妖火解析器 ====================
+  const YaohuoParser = {
+    parsePostDocument(doc, post) {
+      const titleBar = doc.querySelector('div.title');
+      if (titleBar) {
+        const boardLinks = titleBar.querySelectorAll('a[href*="book_list.aspx"]');
+        if (boardLinks.length) {
+          const lastBoard = boardLinks[boardLinks.length - 1];
+          post.node.title = lastBoard.textContent.trim();
+          post.node.url = lastBoard.getAttribute('href') || '/bbs/';
+          const cm = post.node.url.match(/classid=(\d+)/i);
+          if (cm && !post.classid) post.classid = cm[1];
+        }
+      }
+
+      const contentBox = doc.querySelector('#book-view-content') || doc.querySelector('div.content');
+      if (!contentBox && !doc.querySelector('.bbscontent')) {
+        const titleEl = doc.querySelector('div.title');
+        const titleText = titleEl ? titleEl.textContent.trim() : '';
+        const tipEl = doc.querySelector('.tip') || Array.from(doc.querySelectorAll('.tipmini'))
+          .find((el) => !el.closest('.viewContent, .recontent, .reline, .forum-post'));
+        const tipText = tipEl ? tipEl.textContent.trim() : '';
+        const titleHint = /温馨提示|提示信息/.test(titleText);
+        const tipHint = /已删除|没有权限|不存在|已被删除|无法查看|审核中|无权/.test(tipText);
+        if (tipEl && tipText && (titleHint || tipHint)) {
+          post.unavailableNotice = tipText;
+          const backLink = doc.querySelector('.btBox a[href*="book_list.aspx"]');
+          if (backLink) post.unavailableBackUrl = backLink.getAttribute('href') || '';
+          if (!post.title || /^(提示信息|温馨提示)(?:\s*-\s*妖火茶馆)?$/.test(post.title.trim())) {
+            post.title = '帖子已删除或无权限';
+          }
+          post.contentHtml = '';
+          return [];
+        }
+      }
+      if (contentBox) {
+        const paibi = contentBox.querySelector('.paibi');
+        post.paibiHtml = paibi ? paibi.outerHTML : '';
+        const xuanshang = contentBox.querySelector('.xuanshang');
+        post.xuanshangHtml = xuanshang ? xuanshang.outerHTML : '';
+
+        const postInfo = contentBox.querySelector('.Postinfo');
+        if (postInfo) {
+          const cloneInfo = postInfo.cloneNode(true);
+          const yue = cloneInfo.querySelector('.yueduliang');
+          if (yue) {
+            const m = yue.textContent.match(/(\d+)/);
+            if (m) post.clickCount = Number(m[1]);
+            yue.remove();
+          }
+          const pTime = cloneInfo.querySelector('.Postime');
+          if (pTime) {
+            const dt = pTime.querySelector('.DateAndTime');
+            post.createDate = (dt ? dt.textContent : pTime.textContent.replace('[时间]', '')).trim();
+            pTime.remove();
+          }
+          const biao = cloneInfo.querySelector('.biaotiwenzi');
+          if (biao) biao.remove();
+          const parsedTitle = cloneInfo.textContent.replace(/^\[标题\]\s*/, '').trim();
+          if (parsedTitle) post.title = parsedTitle;
+        }
+
+        const bbscontent = contentBox.querySelector('.bbscontent');
+        const body = (bbscontent || contentBox).cloneNode(true);
+        if (!bbscontent) body.querySelectorAll('.Postinfo, .paibi, .xuanshang').forEach((el) => el.remove());
+        prepareImages(body);
+        post.contentHtml = body.innerHTML;
+      }
+
+      const opBox = doc.querySelector('div.louzhuxinxi');
+      if (opBox) {
+        const nickLink = opBox.querySelector('.louzhunicheng a');
+        if (nickLink) {
+          post.member.username = nickLink.textContent.trim();
+          const um = (nickLink.getAttribute('href') || '').match(/touserid=(\d+)/i);
+          if (um) post.member.uid = um[1];
+        } else {
+          const nickSpan = opBox.querySelector('.louzhunicheng');
+          if (nickSpan) post.member.username = nickSpan.textContent.trim();
+        }
+        const levelEl = opBox.querySelector('.dengji');
+        if (levelEl) post.member.level = levelEl.textContent.trim();
+        post.member.isOnline = !!opBox.querySelector('.online img[alt="ONLINE"]');
+
+        const reportA = opBox.querySelector('a[href*="Report_add.aspx"]');
+        if (reportA) post.actions.reportUrl = reportA.getAttribute('href');
+        const rewardA = opBox.querySelector('a.showReward, a[href*="SendMoney"]');
+        if (rewardA) post.actions.rewardUrl = rewardA.getAttribute('href');
+
+        const favForm = opBox.querySelector('form.fav-form');
+        if (favForm) {
+          const fields = {};
+          favForm.querySelectorAll('input').forEach((inp) => {
+            if (inp.name) fields[inp.name] = inp.value;
+          });
+          const btn = favForm.querySelector('button[type="submit"], input[type="submit"]');
+          const btnText = btn ? (btn.textContent || btn.value || '').trim() : '收藏';
+          post.isFavorite = btnText.includes('取消');
+          post.actions.favForm = { action: favForm.getAttribute('action') || '/bbs/Share.aspx', fields };
+        }
+      }
+
+      // 已结束帖子提示：原版在 #book-view-content 之后、.louzhuxinxi 之前输出 .tipmini（仅保留已结束，过滤已编辑提示）
+      const endNotices = new Set();
+      doc.querySelectorAll('.tipmini').forEach((tip) => {
+        if (tip.closest('.viewContent, .recontent, .reline, .forum-post')) return;
+        const raw = (tip.textContent || '').trim();
+        if (!raw) return;
+        if (!/结束原因|已结束|结帖|锁帖|已锁|帖子已关闭/.test(raw)) return;
+        endNotices.add(raw);
+      });
+      post.endNotice = endNotices.size ? Array.from(endNotices)[0] : '';
+
+      const replyForm = doc.querySelector('form[name="f"][action*="book_re.aspx"]');
+      if (replyForm) {
+        const fields = {};
+        replyForm.querySelectorAll('input[type="hidden"]').forEach((inp) => {
+          if (inp.name) fields[inp.name] = inp.value;
+        });
+        if (fields.classid && !post.classid) post.classid = fields.classid;
+        if (fields.siteid) post.siteid = fields.siteid;
+        const fileReplyA = doc.querySelector('a.reply-file-link, a[href*="book_re_addfile.aspx"]');
+        post.actions.replyForm = {
+          action: replyForm.getAttribute('action') || `/bbs/book_re.aspx?siteid=${post.siteid}&classid=${post.classid}&id=${post.id}`,
+          fileReplyUrl: fileReplyA ? fileReplyA.getAttribute('href') : `/bbs/book_re_addfile.aspx?action=class&siteid=${post.siteid || '1000'}&classid=${post.classid || '0'}&id=${post.id}`,
+          fields
+        };
+      }
+
+      const allReLink = doc.querySelector('a.noafter[href*="book_re.aspx"], a[href*="book_re.aspx"][href*="getTotal="]');
+      if (allReLink) {
+        post.actions.allRepliesUrl = allReLink.getAttribute('href');
+        const hrefTotal = post.actions.allRepliesUrl.match(/getTotal=(\d+)/i);
+        const textTotal = allReLink.textContent.match(/(\d+)/);
+        if (hrefTotal) post.totalReplies = Math.max(post.totalReplies, Number(hrefTotal[1]));
+        else if (textTotal) post.totalReplies = Math.max(post.totalReplies, Number(textTotal[1]));
+        const cm = post.actions.allRepliesUrl.match(/classid=(\d+)/i);
+        if (cm && !post.classid) post.classid = cm[1];
+      }
+
+      if (!post.classid) {
+        const anyClassLink = doc.querySelector('a[href*="classid="]');
+        if (anyClassLink) {
+          const cm = (anyClassLink.getAttribute('href') || '').match(/classid=(\d+)/i);
+          if (cm) post.classid = cm[1];
+        }
+      }
+
+      const loadMoreTip = doc.querySelector('#ual_status_text, #KL_show_tip, .showpage');
+      if (loadMoreTip) {
+        const pm = loadMoreTip.textContent.match(/(\d+)\s*\/\s*(\d+)/);
+        if (pm) post.totalPages = Math.max(post.totalPages || 1, Number(pm[2]));
+      }
+
+      const pageReplies = this.parseRepliesFromDoc(doc, post.member.uid);
+      // 重要：fetch 静态 HTML 时妖火前端的 #ual_status_text 尚未注入，需根据 totalReplies / 当页条数兜底计算总页数
+      if (post.totalReplies > pageReplies.length && pageReplies.length > 0) {
+        post.totalPages = Math.max(post.totalPages || 1, Math.ceil(post.totalReplies / pageReplies.length));
+      }
+      return pageReplies;
+    },
+
+    parseRepliesFromDoc(doc, opUid) {
+      const items = [];
+      const calcSigFromNode = (el) => {
+        if (!el) return '';
+        const text = (el.textContent || '')
+          .toLowerCase()
+          .replace(/\s+/g, '')
+          .replace(/[！!。.~～,，…、？?·\-_=+]+$/g, '');
+        const imgs = Array.from(el.querySelectorAll('img'))
+          .map((im) => (im.getAttribute('src') || '').trim())
+          .filter(Boolean);
+        if (!text && !imgs.length) return '';
+        return `${text}||${imgs.join(',')}`;
+      };
+      doc.querySelectorAll('div.forum-post').forEach((node) => {
+        const floorAttr = node.getAttribute('data-floor');
+        const floorNumEl = node.querySelector('.floor-number');
+        const floor = Number(floorAttr || (floorNumEl ? floorNumEl.textContent.trim() : 0));
+        if (!floor) return;
+
+        const id = node.getAttribute('data-reply-id') || `f_${floor}`;
+        const nickLink = node.querySelector('.user-nick a');
+        const username = nickLink
+          ? nickLink.textContent.trim()
+          : (node.querySelector('.user-nick') ? node.querySelector('.user-nick').textContent.trim() : '匿名');
+        let uid = '';
+        if (nickLink) {
+          const m = (nickLink.getAttribute('href') || '').match(/touserid=(\d+)/i);
+          if (m) uid = m[1];
+        }
+        if (!uid) {
+          const idLink = node.querySelector('.user-id a');
+          if (idLink) {
+            const m = (idLink.getAttribute('href') || '').match(/mainuserid=(\d+)/i);
+            if (m) uid = m[1];
+          }
+        }
+        const dateEl = node.querySelector('.post-date');
+        const date = dateEl ? dateEl.textContent.trim() : '';
+
+        const contentEl = node.querySelector('.post-content');
+        let replyContentHtml = '';
+        let hideCallHtml = '';
+        let dupSig = '';
+        let replyFloor = -1;
+        let replyUsers = [];
+
+        if (contentEl) {
+          const cClone = contentEl.cloneNode(true);
+          // 清理妖火原版无作用的“查看对话”按钮（本脚本已自带上下文抽屉）
+          cClone.querySelectorAll('.reply-quote-chat').forEach((el) => el.remove());
+          prepareImages(cClone);
+          replyContentHtml = cClone.innerHTML;
+
+          const replayOther = contentEl.querySelector('.replay-other');
+          if (replayOther) {
+            const a = replayOther.querySelector('a');
+            if (a) {
+              const fm = (a.getAttribute('href') || '').match(/tofloor=(\d+)/i) || a.textContent.match(/(\d+)\s*楼/);
+              if (fm) replyFloor = Number(fm[1]);
+            }
+          }
+          const qNick = contentEl.querySelector('.reply-quote-nick');
+          if (qNick && qNick.textContent.trim()) replyUsers.push(qNick.textContent.trim());
+
+          const retext = cClone.querySelector('.retext');
+          if (retext) {
+            hideCallHtml = retext.innerHTML;
+            dupSig = calcSigFromNode(retext);
+          } else {
+            cClone.querySelectorAll('.reply-quote, .replay-other, .recolon').forEach((el) => el.remove());
+            hideCallHtml = cClone.innerHTML.trim() || replyContentHtml;
+            dupSig = calcSigFromNode(cClone);
+          }
+        }
+
+        items.push({
+          id,
+          floor,
+          username,
+          uid,
+          date,
+          isOp: !!(opUid && uid && String(opUid) === String(uid)),
+          isDup: false,
+          level: 0,
+          replyCount: 0,
+          replyFloor,
+          replyUsers,
+          reply_content: replyContentHtml,
+          hideCallUserReplyContent: hideCallHtml || replyContentHtml,
+          _dupSig: dupSig,
+          children: []
+        });
+      });
+
+      // 兼容妖火旧版/经典回帖模式（div.reline.list-reply 结构：.floornumber / .renick / .reother / .retext / .retime）
+      if (items.length === 0) {
+        const legacyNodes = doc.querySelectorAll('div.reline, div.list-reply');
+        let fallbackIdx = 0;
+        legacyNodes.forEach((node) => {
+          fallbackIdx++;
+          const rawText = node.textContent || '';
+          const floorNumEl = node.querySelector('.floornumber');
+          const replyLink = node.querySelector('a.replyicon, a[href*="book_re.aspx"][href*="reply="]');
+          const floorMatch =
+            (floorNumEl && floorNumEl.textContent.trim() ? [null, floorNumEl.textContent.trim()] : null) ||
+            (node.getAttribute('data-floor') ? [null, node.getAttribute('data-floor')] : null) ||
+            (replyLink ? (replyLink.getAttribute('href') || '').match(/[?&]reply=(\d+)/i) : null) ||
+            rawText.match(/\[(\d+)\s*楼\]/) ||
+            rawText.match(/(?:^|\s)(\d+)\s*楼/);
+          const floor = floorMatch ? Number(floorMatch[1]) : fallbackIdx;
+          if (!floor) return;
+
+          const nickLink = node.querySelector('.renick a, a[href*="userinfo.aspx?touserid="], a[href*="mainuserid="]');
+          const nickSpan = node.querySelector('.renick');
+          const username = nickLink
+            ? nickLink.textContent.trim()
+            : (nickSpan ? nickSpan.textContent.trim() : '妖友');
+          let uid = '';
+          if (nickLink) {
+            const um = (nickLink.getAttribute('href') || '').match(/(?:touserid|mainuserid)=(\d+)/i);
+            if (um) uid = um[1];
+          }
+          const timeEl = node.querySelector('.retime');
+          const dateMatch = rawText.match(/(\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2})/);
+          const date = timeEl ? timeEl.textContent.trim() : (dateMatch ? dateMatch[1] : '');
+
+          let replyFloor = -1;
+          const replyUsers = [];
+          const reotherEl = node.querySelector('.reother');
+          if (reotherEl) {
+            const qn = (reotherEl.getAttribute('data-qn') || '').trim();
+            if (qn) replyUsers.push(qn);
+            const toFloorLink = reotherEl.querySelector('a[href*="tofloor="]');
+            if (toFloorLink) {
+              const tfm = (toFloorLink.getAttribute('href') || '').match(/tofloor=(\d+)/i);
+              if (tfm) replyFloor = Number(tfm[1]);
+            } else {
+              const rfm = reotherEl.textContent.match(/(\d+)\s*楼/);
+              if (rfm) replyFloor = Number(rfm[1]);
+            }
+          } else {
+            const toFloorLink = node.querySelector('a[href*="tofloor="]');
+            if (toFloorLink) {
+              const tfm = (toFloorLink.getAttribute('href') || '').match(/tofloor=(\d+)/i);
+              if (tfm) replyFloor = Number(tfm[1]);
+            }
+          }
+
+          let hideCallHtml = '';
+          let fullReplyHtml = '';
+          let dupSig = '';
+          const retextEl = node.querySelector('.retext');
+          if (retextEl) {
+            const rClone = retextEl.cloneNode(true);
+            prepareImages(rClone);
+            hideCallHtml = rClone.innerHTML.trim();
+            dupSig = calcSigFromNode(rClone);
+            if (reotherEl) {
+              const qn = (reotherEl.getAttribute('data-qn') || '').trim();
+              const qt = (reotherEl.getAttribute('data-qt') || '').trim();
+              const quoteBlock = (qn || qt)
+                ? `<div class="reply-quote"><span class="reply-quote-nick">${escHtml(qn || (replyFloor > 0 ? replyFloor + '楼' : ''))}</span><span class="reply-quote-colon">:</span><span class="reply-quote-text">${escHtml(qt)}</span></div>`
+                : '';
+              const callPrefix = replyFloor > 0 ? `<span class="replay-other">回复${replyFloor}楼</span><span class="recolon">:</span>` : '';
+              fullReplyHtml = `${quoteBlock}${callPrefix}${hideCallHtml}`;
+            } else {
+              fullReplyHtml = hideCallHtml;
+            }
+          } else {
+            const cClone = node.cloneNode(true);
+            cClone.querySelectorAll('.floornumber, .replyicon, .renick, .reother, .recolon, .view-reply-time, .redate, .retime, a[href*="book_re.aspx"], a[href*="SendMoney"], a[href*="userinfo.aspx"]').forEach((el) => el.remove());
+            prepareImages(cClone);
+            hideCallHtml = cClone.innerHTML
+              .replace(/^\s*(?:\[\s*\d*\s*楼?\s*\]|\[\s*\]|\(\s*:?\s*|:\s*)+/g, '')
+              .replace(/\(\s*\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?\s*\)\s*$/g, '')
+              .replace(/\(\s*\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}\s*\)\s*$/g, '')
+              .trim() || node.innerHTML;
+            fullReplyHtml = hideCallHtml;
+            dupSig = calcSigFromNode(cClone);
+          }
+
+          items.push({
+            id: node.getAttribute('data-reply-id') || `legacy_${floor}`,
+            floor,
+            username,
+            uid,
+            date,
+            isOp: !!(opUid && uid && String(opUid) === String(uid)),
+            isDup: false,
+            level: 0,
+            replyCount: 0,
+            replyFloor,
+            replyUsers,
+            reply_content: fullReplyHtml || hideCallHtml,
+            hideCallUserReplyContent: hideCallHtml || fullReplyHtml,
+            _dupSig: dupSig,
+            children: []
+          });
+        });
+      }
+      return items;
+    },
+
+    async fetchReplyPage(post, pageNo) {
+      const url = `${location.origin}/bbs/book_re.aspx?action=class&siteid=${post.siteid || '1000'}&classid=${post.classid || '0'}&id=${post.id}&ot=0&page=${pageNo}`;
+      const res = await fetch(url, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const html = await res.text();
+      const doc = parseHtmlToDoc(html);
+      let totalPages = post.totalPages;
+      const tip = doc.querySelector('#KL_show_tip, .showpage');
+      if (tip) {
+        const m = tip.textContent.match(/(\d+)\s*\/\s*(\d+)/);
+        if (m) totalPages = Math.max(totalPages, Number(m[2]));
+      }
+      const replies = this.parseRepliesFromDoc(doc, post.member.uid);
+      if (!replies.length) throw new Error(`第 ${pageNo} 页未解析到回复`);
+      return { replies, totalPages };
+    },
+
+    buildReplyTrees(post, rawReplies) {
+      // 导出与平铺用原始楼层；展示树只复制结构，重复楼号保留先到的版本。
+      const byFloor = new Map();
+      for (const r of rawReplies) if (!byFloor.has(r.floor)) byFloor.set(r.floor, r);
+      const sorted = Array.from(byFloor.values()).sort((a, b) => a.floor - b.floor);
+      const roots = [];
+      let maxLevel = 0;
+      for (const r of sorted) {
+        const ref = r.replyFloor > 0 && byFloor.get(r.replyFloor);
+        if (ref && !r.replyUsers.length) r.replyUsers = [ref.username];
+        const parent = r.replyFloor < r.floor && ref;
+        const item = { ...r, children: [], level: parent ? parent.level + 1 : 0, replyCount: 0 };
+        byFloor.set(r.floor, item);
+        maxLevel = Math.max(maxLevel, item.level);
+        if (parent) {
+          parent.children.push(item);
+        } else {
+          roots.push(item);
+        }
+      }
+      // 父楼号严格小于子楼号，逆序时子树计数已完整。
+      for (let i = sorted.length - 1; i >= 0; i--) {
+        const item = byFloor.get(sorted[i].floor);
+        if (item.level) byFloor.get(item.replyFloor).replyCount += item.replyCount + 1;
+      }
+      return Object.assign(post, { replyList: sorted, replyCount: sorted.length, nestedReplies: roots, byFloor, maxLevel });
+    }
+  };
+
+  // ==================== 全局应用状态 ====================
+  const state = {
+    config: loadConfig(),
+    tags: loadTags(),
+    cache: loadPostCache(),
+    user: detectCurrentUser(),
+    pageInfo: detectPageType(),
+    post: getDefaultPost(),
+    showDetail: false,
+    isStandalone: false,
+    detailLoading: false,
+    bgFetchingPages: false,
+    loadingMore: false,
+    prefetchCache: new Map(), // url -> Promise<string> 悬浮预加载缓存
+    showRelation: false,
+    relationTarget: null,
+    isSticky: false,
+    collapsedFloors: new Set(),
+    hiddenFloors: new Set(),
+    expandedDupGroups: new Set(),
+    dupCollapsedCount: 0,
+    eatMeatItems: [],
+    eatMeatExpanded: false,
+    nativeStickyEl: null,
+    nativeReplyAnchor: null,
+    replyIframeEl: null,
+    replyIframeUrl: '',
+    iframeSubmitted: false,
+    replyTarget: null, // { floor, username, uid }
+    updateInfo: null, // { latest, hasUpdate, checkedAt }
+    settingTab: 0
+  };
+
+  // ==================== UI 根容器 ====================
+  let appRoot, modalOverlay, settingOverlay, inboxOverlay, tagOverlay, saveOverlay, previewOverlay, toastBox, b64Box;
+
+  function showToast(text, type = 'info') {
+    if (!toastBox) return;
+    const el = document.createElement('div');
+    el.className = `yhn-msg ${type}`;
+    el.textContent = text;
+    toastBox.appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+  }
+
+  function applyThemeAndStyle() {
+    if (!appRoot) return;
+    const dark = isDarkMode(state.config.themeMode);
+    appRoot.classList.toggle('yhn-dark', dark);
+    ['default', 'reddit', 'card', 'minimal'].forEach((s) => {
+      appRoot.classList.toggle(`yhn-style-${s}`, (state.config.uiStyle || 'default') === s);
+    });
+    if (state.config.customBgColor) {
+      document.body.style.backgroundColor = state.config.customBgColor;
+    }
+    if (state.replyIframeEl) {
+      styleReplyIframeDoc(state.replyIframeEl);
+    }
+  }
+
+  // 智能聚合重复/复读回复（保留 OP、保留有子回复的讨论楼；同内容 ≥ 3 条时折叠归组）
+  function groupDuplicateNodes(nodes) {
+    state.dupCollapsedCount = 0;
+    if (!state.config.groupDuplicateReplies || nodes.length < 3) return nodes;
+
+    const sigCounts = new Map();
+    nodes.forEach((n) => {
+      const hasChildren = visibleChildren(n).length > 0;
+      if (n.isOp || hasChildren) return;
+      const sig = n._dupSig;
+      if (!sig) return;
+      sigCounts.set(sig, (sigCounts.get(sig) || 0) + 1);
+    });
+
+    const groupsBySig = new Map();
+    const result = [];
+
+    nodes.forEach((n) => {
+      const hasChildren = visibleChildren(n).length > 0;
+      if (n.isOp || hasChildren) {
+        result.push(n);
+        return;
+      }
+      const sig = n._dupSig;
+      if (!sig || (sigCounts.get(sig) || 0) < 3) {
+        result.push(n);
+        return;
+      }
+      if (!groupsBySig.has(sig)) {
+        const cloneHead = { ...n, _dupGroupKey: `dg_${n.floor}`, _dupItems: [] };
+        groupsBySig.set(sig, cloneHead);
+        result.push(cloneHead);
+      } else {
+        groupsBySig.get(sig)._dupItems.push(n);
+        state.dupCollapsedCount++;
+      }
+    });
+
+    return result;
+  }
+
+  // ==================== 帖子详情渲染 ====================
+  const visible = (r) => !state.hiddenFloors.has(r.floor);
+  const visibleChildren = (r) => state.hiddenFloors.size ? r.children.filter(visible) : r.children;
+
+  const EAT_MEAT_WORDS = new Set([
+    '吃', '吃吃', '吃吃吃', '吃了', '吃肉', '来吃肉', '先吃肉', '吃一口', '吃口肉', '吃个肉',
+    '吃到了', '吃完了', '已吃', '开吃', '吃上', '吃上了',
+    '口乞', '口乞了', '口乞肉', '口乞口乞', 'chile', '7肉', '7了', '777', '肉', '肉肉', '肉肉肉', '肉肉肉肉',
+    '干饭', '水', '水水', '水水水', '水一个', '水一下', '水贴', '水帖',
+    '领了', '已领', '谢谢老板', '感谢老板', '感谢分享', '谢谢分享', '感谢', '谢谢', '多谢', '谢了',
+    '好人一生平安', '来晚了', '没了'
+  ]);
+  const EAT_MEAT_FALLBACK_RE = /^(?:(?:吃|肉|口乞|7|水|了|来|先|干饭){1,8}|7+|(?:吃|肉|口乞|水|吃肉|来吃肉|先吃肉)+\d{1,6})$/;
+  const EAT_MEAT_PLUS_NUM_RE = /^\+\s*\d{1,6}[.。,，!！?？~～…]*$/;
+  const EAT_QUOTE_HEAD_RE = /<([a-z][a-z0-9]*)\b[^>]*\bclass\s*=\s*(?:"[^"]*\b(?:replay-other|reother)\b[^"]*"|'[^']*\b(?:replay-other|reother)\b[^']*')[^>]*>[\s\S]*?<\/\1>/gi;
+
+  function stripEatMeatQuoteHeads(html) {
+    return String(html == null ? '' : html).replace(EAT_QUOTE_HEAD_RE, '');
+  }
+
+  function decodeEatMeatEntities(text) {
+    return String(text == null ? '' : text)
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#0*39;|&apos;/gi, "'")
+      .replace(/&#x([0-9a-f]+);/gi, (m, h) => {
+        try { return String.fromCodePoint(parseInt(h, 16)); } catch (e) { return m; }
+      })
+      .replace(/&#(\d+);/g, (m, d) => {
+        try { return String.fromCodePoint(Number(d)); } catch (e) { return m; }
+      })
+      .replace(/&amp;/gi, '&');
+  }
+
+  function normalizeEatMeatText(html) {
+    let text = stripEatMeatQuoteHeads(html);
+    text = text
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<[^>]*>/g, '');
+    text = decodeEatMeatEntities(text)
+      .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+      .replace(/\u3000/g, ' ')
+      .toLowerCase();
+    return text.replace(/[\s.。,，!！?？~～…·、;；:：()（）\[\]【】_\-+\/]/g, '');
+  }
+
+  function eatMeatPlainText(html) {
+    const text = stripEatMeatQuoteHeads(html)
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<[^>]*>/g, '');
+    return decodeEatMeatEntities(text).replace(/\s+/g, ' ').trim();
+  }
+
+  function hasEatMeatContentImage(html) {
+    const re = /<img\b[^>]*>/gi;
+    let m;
+    while ((m = re.exec(html))) {
+      const tag = m[0];
+      if (/ubbemoji/i.test(tag)) continue;
+      const srcMatch = tag.match(/\b(?:data-)?src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      const src = srcMatch ? (srcMatch[1] || srcMatch[2] || srcMatch[3] || '') : '';
+      if (!src) return true;
+      if (/face\//i.test(src) || /NetCSS\/Emoji/i.test(src)) continue;
+      return true;
+    }
+    return false;
+  }
+
+  function hasEatMeatExternalLink(html) {
+    const clean = stripEatMeatQuoteHeads(html);
+    const re = /<a\b([^>]*)>/gi;
+    let m;
+    while ((m = re.exec(clean))) {
+      const attrs = m[1];
+      const hrefMatch = attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      if (!hrefMatch) continue;
+      const href = hrefMatch[1] || hrefMatch[2] || hrefMatch[3] || '';
+      if (/tofloor=/i.test(href)) continue;
+      return true;
+    }
+    return false;
+  }
+
+  function isEatMeatReply(node) {
+    if (!node) return false;
+    if (!state.config.collapseEatMeatReplies) return false;
+    if (!state.post.paibiHtml) return false;
+    const dt = state.config.commentDisplayType;
+    if (dt === CommentDisplayType.OnlyOp || dt === CommentDisplayType.Origin) return false;
+    if (node.isOp) return false;
+    if (visibleChildren(node).length > 0) return false;
+    const rawHtml = String(node.hideCallUserReplyContent || node.reply_content || '');
+    if (hasEatMeatContentImage(rawHtml)) return false;
+    if (hasEatMeatExternalLink(rawHtml)) return false;
+    const plain = eatMeatPlainText(rawHtml).replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+    if (EAT_MEAT_PLUS_NUM_RE.test(plain)) return true;
+    const norm = normalizeEatMeatText(rawHtml);
+    if (!norm || norm.length > 12) return false;
+    return EAT_MEAT_WORDS.has(norm) || EAT_MEAT_FALLBACK_RE.test(norm);
+  }
+
+  function getDisplayReplies() {
+    const dt = state.config.commentDisplayType;
+    const { replyList, nestedReplies, byFloor, member } = state.post;
+    state.eatMeatItems = [];
+    let out = replyList;
+    if (dt === CommentDisplayType.FloorInFloorNoCallUser || dt === CommentDisplayType.FloorInFloor) {
+      out = nestedReplies;
+    } else if (dt === CommentDisplayType.FloorInFloorNested) {
+      out = replyList.map((r) => {
+        const node = byFloor.get(r.floor);
+        return node.level ? { ...r, isDup: true } : node;
+      });
+    } else if (dt === CommentDisplayType.New) {
+      out = replyList.slice().reverse();
+    } else if (dt === CommentDisplayType.OnlyOp) {
+      state.dupCollapsedCount = 0;
+      return replyList.filter((r) => visible(r) && (r.isOp || (member.username && r.username === member.username)));
+    }
+    out = state.hiddenFloors.size ? out.filter(visible) : out;
+    if (dt !== CommentDisplayType.OnlyOp && dt !== CommentDisplayType.Origin &&
+      state.config.collapseEatMeatReplies && state.post.paibiHtml) {
+      const eatMeatItems = [];
+      const normalItems = [];
+      out.forEach((n) => {
+        if (isEatMeatReply(n)) eatMeatItems.push(n);
+        else normalItems.push(n);
+      });
+      state.eatMeatItems = eatMeatItems;
+      out = normalItems;
+    }
+    return groupDuplicateNodes(out);
+  }
+
+  function getDisplayModeLabel(dt) {
+    switch (dt) {
+      case CommentDisplayType.FloorInFloorNoCallUser: return '楼中楼';
+      case CommentDisplayType.FloorInFloor: return '楼中楼(含引用)';
+      case CommentDisplayType.FloorInFloorNested: return '冗余楼中楼';
+      case CommentDisplayType.Origin: return '妖火原版';
+      default: return '楼中楼';
+    }
+  }
+
+  function renderUserTagsHtml(key, name) {
+    if (!state.config.openTag || !key) return '';
+    const arr = state.tags[key] || [];
+    const pills = arr.map((t) =>
+      `<span class="yhn-user-tag">${escHtml(t)}<span class="yhn-tag-del" data-del-tag-key="${escHtml(key)}" data-del-tag-val="${escHtml(t)}">×</span></span>`
+    ).join('');
+    return `${pills}<span class="yhn-add-tag" data-add-tag-key="${escHtml(key)}" data-add-tag-name="${escHtml(name || key)}" title="给用户打标签">+标签</span>`;
+  }
+
+  const RD_DOT_COLORS = ['#c26d3a', '#4f7cac', '#5b8a72', '#8c6bb1', '#b56576', '#6d8b74', '#b07d62', '#52796f'];
+
+  // 柔和且色相拉开的对话色板：与冷灰公共主干明显区分，同时不刺眼
+  const RD_PAIR_COLORS = [
+    '#5b8fd9', '#4da885', '#8b74d6', '#d47392',
+    '#42a3b8', '#d98b54', '#6d9c52'
+  ];
+
+  function getRdDotColor(seed) {
+    const s = String(seed || '0');
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+    return RD_DOT_COLORS[Math.abs(h) % RD_DOT_COLORS.length];
+  }
+
+  // Reddit 风格楼中楼连线色：同一对讨论者 (A, B) 无论谁回谁共用同一种颜色，不同人连接用不同颜色
+  function getRdPairColor(userA, userB) {
+    const a = String(userA || '').trim();
+    const b = String(userB || '').trim();
+    const key = [a, b].sort().join('|');
+    let h = 0;
+    for (let i = 0; i < key.length; i++) h = ((h << 5) - h + key.charCodeAt(i)) | 0;
+    return RD_PAIR_COLORS[Math.abs(h) % RD_PAIR_COLORS.length];
+  }
+
+  function parseYaohuoDate(raw, now = new Date()) {
+    const text = String(raw == null ? '' : raw).trim();
+    if (!text) return null;
+    const base = now instanceof Date ? now : new Date(now);
+    if (isNaN(base.getTime())) return null;
+    const nowMs = base.getTime();
+    const mk = (y, m, d, hh = 0, mm = 0, ss = 0) => {
+      const dt = new Date(y, m - 1, d, hh, mm, ss);
+      return isNaN(dt.getTime()) ? null : dt;
+    };
+    let m;
+    if ((m = text.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/))) {
+      return mk(+m[1], +m[2], +m[3], +m[4], +m[5], +(m[6] || 0));
+    }
+    if ((m = text.match(/^(\d{1,2})[-\/](\d{1,2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/))) {
+      let dt = mk(base.getFullYear(), +m[1], +m[2], +m[3], +m[4], +(m[5] || 0));
+      if (dt && dt.getTime() - nowMs > 24 * 3600 * 1000) {
+        dt = mk(base.getFullYear() - 1, +m[1], +m[2], +m[3], +m[4], +(m[5] || 0));
+      }
+      return dt;
+    }
+    if ((m = text.match(/^(今天|昨天|前天)\s*(\d{1,2}):(\d{2})(?::(\d{2}))?$/))) {
+      const offset = m[1] === '今天' ? 0 : (m[1] === '昨天' ? 1 : 2);
+      const day = new Date(base.getFullYear(), base.getMonth(), base.getDate() - offset);
+      return mk(day.getFullYear(), day.getMonth() + 1, day.getDate(), +m[2], +m[3], +(m[4] || 0));
+    }
+    if ((m = text.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/))) {
+      const dt = mk(base.getFullYear(), base.getMonth() + 1, base.getDate(), +m[1], +m[2], +(m[3] || 0));
+      if (dt && dt.getTime() - nowMs > 24 * 3600 * 1000) dt.setDate(dt.getDate() - 1);
+      return dt;
+    }
+    return null;
+  }
+
+  function formatReplyDate(raw, mode = state.config.replyTimeFormat, now = new Date()) {
+    const text = String(raw == null ? '' : raw).trim();
+    if (!text) return raw == null ? '' : raw;
+    if (mode !== 'relative') return raw;
+    if (/刚刚|分钟前|小时前|天前|个月前|年前/.test(text)) return text;
+    const dt = parseYaohuoDate(text, now);
+    if (!dt) return raw;
+    const base = now instanceof Date ? now : new Date(now);
+    const diffSec = Math.floor((base.getTime() - dt.getTime()) / 1000);
+    if (diffSec < 0) return diffSec > -120 ? '刚刚' : raw;
+    if (diffSec < 60) return '刚刚';
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}分钟前`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}小时前`;
+    if (diffSec < 30 * 86400) return `${Math.floor(diffSec / 86400)}天前`;
+    if (diffSec < 365 * 86400) return `${Math.floor(diffSec / (30 * 86400))}个月前`;
+    return `${Math.floor(diffSec / (365 * 86400))}年前`;
+  }
+
+  function renderReplyDateHtml(raw, cls = 'yhn-date') {
+    const text = formatReplyDate(raw);
+    const title = state.config.replyTimeFormat === 'relative' && text !== raw && raw != null
+      ? ` title="${escHtml(raw)}"` : '';
+    return `<span class="${cls}"${title}>${escHtml(text)}</span>`;
+  }
+
+  function renderCommentNode(c) {
+    return renderComment(c, null);
+  }
+
+  function renderComment(c, view) {
+    const collapsed = state.collapsedFloors.has(c.floor);
+    const useClean = state.config.commentDisplayType === CommentDisplayType.FloorInFloorNoCallUser && c.level > 0;
+    const html = useClean ? c.hideCallUserReplyContent : c.reply_content;
+    const tagKey = c.uid || c.username;
+    const children = visibleChildren(c);
+    // 分段解析深链，避免浏览器在 HTML 嵌套上限处把子楼提升为兄弟楼。
+    const childrenHtml = (!collapsed && children.length)
+      ? ((c.level + 1) % 64 === 0
+        ? `<div class="yhn-children" data-next-tree="${c.floor}"></div>`
+        : `<div class="yhn-children">${children.map(renderCommentNode).join('')}</div>`)
+      : '';
+
+    const level = c.level || 0;
+    const depth = Math.min(level, 5);
+    const hasChildren = children.length > 0;
+    const childCount = c.replyCount || children.length;
+    const firstChar = escHtml((Array.from(String(c.username || '?').trim())[0] || '?').toUpperCase());
+    const dotBg = getRdDotColor(c.uid || c.username);
+    const selfKey = c.uid || c.username || String(c.floor);
+    // 同一父楼下若只有一对讨论者（如 A <-> B），整条竖线 + 圆弧分支统一用该讨论对的柔和莫兰迪色；
+    // 若父楼下有多位不同人回复，则该层公共竖线与其直接圆弧统一保持柔和中性色（杜绝一段一段拼接感），
+    // 各自继续展开的两人讨论子支线再使用各自讨论对的柔和专属色。
+    const calcTrunkColor = (node) => {
+      if (!node) return '';
+      const ch = visibleChildren(node);
+      if (!ch.length) return '';
+      const nk = node.uid || node.username || String(node.floor);
+      const pairColors = new Set(ch.map((x) => getRdPairColor(nk, x.uid || x.username || String(x.floor))));
+      return pairColors.size === 1 ? Array.from(pairColors)[0] : '';
+    };
+    const usePairColors = state.config.redditLineMode !== 'default';
+    const parentNode = usePairColors && c.level > 0 && c.replyFloor > 0 ? state.post.byFloor.get(c.replyFloor) : null;
+    const rdBranchColor = parentNode ? calcTrunkColor(parentNode) : '';
+    const rdTrunkColor = usePairColors && hasChildren ? calcTrunkColor(c) : '';
+    const rdStyleParts = [];
+    if (rdBranchColor) rdStyleParts.push(`--yhn-rd-branch:${rdBranchColor}`);
+    if (rdTrunkColor) rdStyleParts.push(`--yhn-rd-trunk:${rdTrunkColor}`);
+    const rdStyleAttr = rdStyleParts.length ? ` style="${rdStyleParts.join(';')}"` : '';
+
+    const dupItems = c._dupItems || [];
+    const dupGroupKey = c._dupGroupKey || '';
+    const dupExpanded = dupGroupKey && state.expandedDupGroups.has(dupGroupKey);
+    let dupBarHtml = '';
+    if (!collapsed && dupItems.length) {
+      const sampleNames = Array.from(new Set(dupItems.map((d) => d.username))).slice(0, 3).join('、');
+      const moreTail = dupItems.length > 3 ? ` 等 ${dupItems.length} 人` : '';
+      dupBarHtml = `
+        <div class="yhn-dup-box ${dupExpanded ? 'is-open' : ''}">
+          <div class="yhn-dup-bar" data-toggle-dup="${escHtml(dupGroupKey)}">
+            <span class="yhn-dup-badge">🔁 +${dupItems.length} 条相同回复</span>
+            <span class="yhn-dup-names">${escHtml(sampleNames)}${escHtml(moreTail)}</span>
+            <span class="yhn-dup-toggle">${dupExpanded ? '收起 ▴' : '展开全部 ▾'}</span>
+          </div>
+          ${dupExpanded ? `
+            <div class="yhn-dup-list">
+              ${dupItems.map((d) => `
+                <div class="yhn-dup-row yhn-floor-${d.floor}">
+                  <a class="yhn-username" href="${d.uid ? '/bbs/userinfo.aspx?touserid=' + escHtml(d.uid) : 'javascript:void(0)'}" target="_blank">${escHtml(d.username)}</a>
+                  ${renderReplyDateHtml(d.date)}
+                  <span class="yhn-floor">#${d.floor}</span>
+                  ${state.user.isLogin ? `<span class="yhn-tool yhn-dup-reply" data-reply-floor="${d.floor}">回复</span>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    const classes = `yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : 'yhn-level-sub'} ${c.isOp ? 'is-op-comment' : ''} ${hasChildren ? 'has-children' : 'no-children'} ${collapsed ? 'is-collapsed' : ''} ${level >= 3 ? 'yhn-cap-mb' : ''} ${level >= 4 ? 'yhn-deep-mb' : ''} ${level >= 5 ? 'yhn-cap-pc' : ''} ${level >= 6 ? 'yhn-deep-pc' : ''}`;
+    const replyParent = level >= 4 && c.replyFloor > 0 ? state.post.byFloor.get(c.replyFloor) : null;
+    const replyToTagHtml = replyParent
+      ? `<span class="yhn-reply-to-tag" title="回复 #${replyParent.floor}楼">↪ ${escHtml(replyParent.username || '')} #${replyParent.floor}</span>`
+      : '';
+    const inner = `
+        <div class="yhn-author">
+          <div class="yhn-author-left">
+            <span class="yhn-rd-dot" style="background:${dotBg}" aria-hidden="true">${firstChar}</span>
+            ${collapsed ? `<span class="yhn-expand-tag" data-toggle-collapse="${c.floor}" title="展开"><span class="yhn-rd-plus">⊕</span> 展开${childCount ? ` (${childCount + 1} 条)` : ''}</span>` : ''}
+            <a class="yhn-username ${c.isOp ? 'is-op' : ''}" href="${c.uid ? '/bbs/userinfo.aspx?touserid=' + escHtml(c.uid) : 'javascript:void(0)'}" target="_blank">${escHtml(c.username)}</a>
+            ${c.isOp ? `<span class="yhn-badge op">楼主</span>` : ''}
+            ${c.isDup ? `<span class="yhn-badge dup">DUP</span>` : ''}
+            ${replyToTagHtml}
+            ${renderReplyDateHtml(c.date)}
+            ${renderUserTagsHtml(tagKey, c.username)}
+          </div>
+          <div class="yhn-author-right">
+            <div class="yhn-author-tools">
+              ${state.user.isLogin ? `<span class="yhn-tool" data-reply-floor="${c.floor}">回复</span>` : ''}
+            </div>
+            <span class="yhn-floor">#${c.floor}</span>
+          </div>
+        </div>
+        ${!collapsed ? `
+          <div class="yhn-comment-body">
+            <div class="yhn-expand-line" data-toggle-collapse="${c.floor}" title="点击折叠/展开此楼"></div>
+            <div class="yhn-comment-main">
+              <div class="yhn-html-wrap"><div class="yhn-html-body">${html}</div></div>
+              <div class="yhn-mb-meta-bar">
+                ${renderReplyDateHtml(c.date, 'yhn-mb-date')}
+                <span class="yhn-mb-acts">
+                  ${state.user.isLogin ? `<span class="yhn-mb-act primary" data-reply-floor="${c.floor}">回复</span>` : ''}
+                </span>
+              </div>
+              ${dupBarHtml}
+              ${childrenHtml}
+            </div>
+          </div>
+        ` : ''}
+      `;
+    if (view) {
+      view.className = classes;
+      view.dataset.level = String(level);
+      if (rdBranchColor) view.style.setProperty('--yhn-rd-branch', rdBranchColor);
+      else view.style.removeProperty('--yhn-rd-branch');
+      if (rdTrunkColor) view.style.setProperty('--yhn-rd-trunk', rdTrunkColor);
+      else view.style.removeProperty('--yhn-rd-trunk');
+      view.innerHTML = inner;
+      if (!collapsed) enhanceContent(view);
+      return;
+    }
+    return `
+      <div class="${classes}" data-floor="${c.floor}" data-depth="${depth}" data-level="${level}"${rdStyleAttr}>${inner}</div>
+    `;
+  }
+
+  function renderRelationPanelHtml() {
+    if (!state.showRelation || !state.relationTarget) return '';
+    const { replyList, byFloor } = state.post;
+    const chain = new Set();
+    const todo = [state.relationTarget.floor];
+    // 树只收录向前引用；单独保留异常逆向边，环由集合截断。
+    const reverse = new Map();
+    for (const r of replyList) {
+      if (r.replyFloor <= r.floor) continue;
+      if (!reverse.has(r.replyFloor)) reverse.set(r.replyFloor, []);
+      reverse.get(r.replyFloor).push(r.floor);
+    }
+    while (todo.length) {
+      const r = byFloor.get(todo.pop());
+      if (!r || chain.has(r.floor)) continue;
+      chain.add(r.floor);
+      if (r.replyFloor > 0) todo.push(r.replyFloor);
+      for (const child of r.children) todo.push(child.floor);
+      for (const f of reverse.get(r.floor) || []) todo.push(f);
+    }
+    const list = replyList.filter((r) => chain.has(r.floor));
+
+    return `
+      <div class="yhn-relation-panel">
+        <div class="yhn-cell yhn-flex-between">
+          <b>上下文对话 (${list.length})</b>
+          <span class="yhn-close-x" data-close-relation="1">✕</span>
+        </div>
+        <div class="yhn-relation-list">
+          ${list.map((r) => `
+            <div class="yhn-single-comment ${r.username === state.relationTarget.username ? 'right' : ''}">
+              <div class="yhn-sc-head">
+                <span class="yhn-username ${r.isOp ? 'is-op' : ''}">${escHtml(r.username)}</span>
+                ${r.isOp ? `<span class="yhn-badge op">楼主</span>` : ''}
+                ${renderReplyDateHtml(r.date)}
+                <span class="yhn-floor yhn-clickable" data-jump-floor="${r.floor}" title="跳转到此楼">#${r.floor}</span>
+              </div>
+              <div class="yhn-html-body">${r.reply_content}</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function updateRelationPanel(target = null) {
+    state.relationTarget = target;
+    state.showRelation = !!target;
+    const main = modalOverlay.firstElementChild;
+    if (!main) return;
+    const actions = main.lastElementChild;
+    const old = actions.previousElementSibling;
+    if (old?.classList.contains('yhn-relation-panel')) old.remove();
+    if (target) {
+      actions.insertAdjacentHTML('beforebegin', renderRelationPanelHtml().trim());
+      enhanceContent(actions.previousElementSibling);
+    }
+  }
+
+  let displayedRoots = [];
+  function renderEatMeatCardHtml() {
+    const items = state.eatMeatItems || [];
+    if (!items.length) return '';
+    const sampleNames = Array.from(new Set(items.map((d) => d.username).filter(Boolean))).slice(0, 3).join('、');
+    const moreTail = items.length > 3 ? ` 等 ${items.length} 人` : '';
+    const expanded = state.eatMeatExpanded === true;
+    return `
+      <div class="yhn-eat-box ${expanded ? 'is-open' : ''}">
+        <div class="yhn-eat-bar" data-toggle-eat-card="1">
+          <span class="yhn-eat-badge">🍖 已折叠 ${items.length} 条吃肉回复</span>
+          <span class="yhn-eat-names">${escHtml(sampleNames)}${escHtml(moreTail)}</span>
+          <span class="yhn-eat-toggle">${expanded ? '收起 ▴' : '展开全部 ▾'}</span>
+        </div>
+        ${expanded ? `
+          <div class="yhn-eat-list">
+            ${items.map((d) => {
+              const word = Array.from(eatMeatPlainText(d.hideCallUserReplyContent || d.reply_content || '')).slice(0, 16).join('');
+              return `
+                <div class="yhn-eat-row yhn-floor-${d.floor}">
+                  <a class="yhn-username" href="${d.uid ? '/bbs/userinfo.aspx?touserid=' + escHtml(d.uid) : 'javascript:void(0)'}" target="_blank">${escHtml(d.username)}</a>
+                  <span class="yhn-eat-word">${escHtml(word)}</span>
+                  ${renderReplyDateHtml(d.date)}
+                  <span class="yhn-floor">#${d.floor}</span>
+                  ${state.user.isLogin ? `<span class="yhn-tool yhn-dup-reply" data-reply-floor="${d.floor}">回复</span>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function renderCommentBoxInnerHtml() {
+    const p = state.post;
+    flushPages(p);
+    const dt = state.config.commentDisplayType;
+    const replies = getDisplayReplies();
+    displayedRoots = replies;
+    const nestedActive = [
+      CommentDisplayType.FloorInFloorNoCallUser,
+      CommentDisplayType.FloorInFloor,
+      CommentDisplayType.FloorInFloorNested,
+      CommentDisplayType.Origin
+    ].includes(dt);
+
+    return `
+      <div class="yhn-cell yhn-flex-between">
+        <div class="yhn-reply-header-left">
+          <b>${p.totalReplies || p.replyCount}</b> 条回复
+          ${state.bgFetchingPages
+            ? `<span class="yhn-sub-hint">（正在后台补全其余楼层...）</span>`
+            : (p.replyCount < p.totalReplies ? `<span class="yhn-sub-hint">（已加载 ${p.replyCount} 条，第 ${p.loadedPages}/${p.totalPages} 页）</span>` : '')}
+          ${state.dupCollapsedCount > 0
+            ? `<span class="yhn-dup-summary" data-toggle-group-dup="1" title="点击临时切换是否展开全部重复回复">重复 ${state.dupCollapsedCount} 条</span>`
+            : (!state.config.groupDuplicateReplies ? `<span class="yhn-dup-summary muted" data-toggle-group-dup="1" title="点击开启重复回复聚合">已关闭复读</span>` : '')}
+          ${state.eatMeatItems.length > 0
+            ? `<span class="yhn-eat-summary" data-toggle-eat-meat-cfg="1" title="点击临时切换是否展开全部吃肉回复">🍖 吃肉 ${state.eatMeatItems.length} 条</span>`
+            : (p.paibiHtml && !state.config.collapseEatMeatReplies
+              ? `<span class="yhn-eat-summary muted" data-toggle-eat-meat-cfg="1" title="点击开启派币帖吃肉回复折叠">已关闭吃肉</span>`
+              : '')}
+        </div>
+        ${state.config.showToolbar ? `
+          <div class="yhn-display-type">
+            <div class="yhn-dt-btn ${dt === CommentDisplayType.New ? 'active' : ''}" data-set-dt="${CommentDisplayType.New}">最新</div>
+            <div class="yhn-dt-btn ${dt === CommentDisplayType.OnlyOp ? 'active' : ''}" data-set-dt="${CommentDisplayType.OnlyOp}">只看楼主</div>
+            <div class="yhn-dt-drop-wrap">
+              <div class="yhn-dt-btn ${nestedActive ? 'active' : ''}" data-toggle-dt-menu="1">${getDisplayModeLabel(dt)} ▾</div>
+              <div class="yhn-dt-menu" style="display:none">
+                <div class="yhn-dt-item ${dt === CommentDisplayType.FloorInFloorNoCallUser ? 'active' : ''}" data-set-dt="${CommentDisplayType.FloorInFloorNoCallUser}">楼中楼</div>
+                <div class="yhn-dt-item ${dt === CommentDisplayType.FloorInFloor ? 'active' : ''}" data-set-dt="${CommentDisplayType.FloorInFloor}">楼中楼(含引用)</div>
+                <div class="yhn-dt-item ${dt === CommentDisplayType.FloorInFloorNested ? 'active' : ''}" data-set-dt="${CommentDisplayType.FloorInFloorNested}">冗余楼中楼</div>
+                <div class="yhn-dt-item ${dt === CommentDisplayType.Origin ? 'active' : ''}" data-set-dt="${CommentDisplayType.Origin}">妖火原版</div>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+
+      ${state.detailLoading || (state.bgFetchingPages && replies.length === 0)
+        ? `<div class="yhn-center-pad"><div class="yhn-loading large"></div></div>`
+        : (replies.length
+            ? `<div class="yhn-comments">${replies.map(renderCommentNode).join('')}</div>`
+            : (state.eatMeatItems.length > 0
+                ? ''
+                : (p.totalReplies > 0 && p.actions.allRepliesUrl
+                    ? `<div class="yhn-empty">未能自动解析当前皮肤的回复结构，<a href="${escHtml(p.actions.allRepliesUrl)}" target="_blank" style="color:var(--yhn-primary)">点击查看原版全部 ${p.totalReplies} 条回复 ↗</a></div>`
+                    : `<div class="yhn-empty">目前尚无回复</div>`)))}
+
+      ${renderEatMeatCardHtml()}
+
+      ${p.hasMorePages && !state.detailLoading ? `
+        <div class="yhn-load-more-bar">
+          <button type="button" class="yhn-btn small" data-load-more="1" ${state.loadingMore || state.bgFetchingPages ? 'disabled' : ''}>
+            ${state.loadingMore ? '加载中...' : `加载下一页（${p.nextPageToLoad}/${p.totalPages}）`}
+          </button>
+          <button type="button" class="yhn-btn link small" data-load-all="1" ${state.loadingMore ? 'disabled' : ''} style="margin-left:8px">
+            加载全部剩余页（完善楼中楼）
+          </button>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  // 仅局部刷新评论区，不重绘主帖卡片、图片与底部原版回复框（避免闪烁与二次加载）
+  function renderCommentsOnly() {
+    if (!modalOverlay || !state.showDetail) return;
+    const commentBox = modalOverlay.querySelector('.yhn-comment-box');
+    if (!commentBox) return renderPostDetail();
+    commentBox.innerHTML = renderCommentBoxInnerHtml();
+    enhanceContent(commentBox);
+    if (state.showRelation) updateRelationPanel(state.relationTarget);
+  }
+
+  function updateComment(button) {
+    const current = button.closest('.yhn-comment');
+    const floor = Number(current?.dataset.floor);
+    if (!floor) return renderCommentsOnly();
+    // 冗余模式同一楼既可能是独立根，也可能在另一棵子树中。
+    const views = state.config.commentDisplayType === CommentDisplayType.FloorInFloorNested
+      ? modalOverlay.querySelectorAll(`.yhn-comment.yhn-floor-${floor}`) : [current];
+    for (const view of views) {
+      const node = view.classList.contains('yhn-level-0')
+        ? displayedRoots.find((r) => r.floor === floor) : state.post.byFloor.get(floor);
+      if (!node) return renderCommentsOnly();
+      renderComment(node, view);
+    }
+  }
+
+  let replyIframeObserver = null;
+  function scheduleLazyReplyIframe() {
+    if (replyIframeObserver) {
+      replyIframeObserver.disconnect();
+      replyIframeObserver = null;
+    }
+    const mount = document.getElementById('yhn-native-reply-mount');
+    if (!mount) return;
+    const url = getReplyIframeUrl();
+    if (state.replyIframeEl && state.replyIframeUrl === url) {
+      mountNativeReplyIframe();
+      return;
+    }
+    if (!state.bgFetchingPages) {
+      mount.innerHTML = '<div class="yhn-sub-hint" style="padding:18px 0;text-align:center;">正在准备原版回复框...</div>';
+      setTimeout(() => {
+        if (mount.isConnected && state.showDetail && !state.isStandalone && !state.replyIframeEl) mountNativeReplyIframe();
+      }, 120);
+      return;
+    }
+    mount.innerHTML = '<div class="yhn-sub-hint" style="padding:18px 0;text-align:center;">回复框将在浏览到底部或分页加载完成后自动就绪...</div>';
+    if (typeof IntersectionObserver !== 'undefined') {
+      replyIframeObserver = new IntersectionObserver((entries) => {
+        if (mount.isConnected && entries.some((e) => e.isIntersecting)) {
+          if (replyIframeObserver) {
+            replyIframeObserver.disconnect();
+            replyIframeObserver = null;
+          }
+          if (state.showDetail && !state.isStandalone) mountNativeReplyIframe();
+        }
+      }, { root: modalOverlay, rootMargin: '360px 0px' });
+      replyIframeObserver.observe(mount);
+    }
+  }
+
+  function replyHeading() {
+    const target = state.replyTarget;
+    return `<span>${target
+      ? `正在回复 <b>${escHtml(target.username || '')}</b> (#${target.floor}楼) <span class="yhn-link-btn" data-clear-reply-target="1" style="margin-left:8px">取消回复此楼</span>`
+      : '回复本帖'}</span>
+      <div>
+        ${state.isSticky ? `<span class="yhn-link-btn" data-toggle-sticky="1" style="margin-right:12px">取消停靠</span>` : ''}
+        <span class="yhn-link-btn" data-scroll-top="1">回到顶部</span>
+      </div>`;
+  }
+
+  function updateReplyBox() {
+    const box = modalOverlay.querySelector('.yhn-reply-box');
+    if (!box) return;
+    box.classList.toggle('sticky', state.isSticky);
+    box.firstElementChild.innerHTML = replyHeading();
+    if (state.isStandalone) {
+      syncNativeReplyTargetInputs(state.nativeStickyEl);
+      const mount = document.getElementById('yhn-native-reply-mount');
+      if (!mount || !state.nativeStickyEl || !mount.contains(state.nativeStickyEl)) {
+        mountNativeReplyBox();
+      }
+    } else {
+      const mount = document.getElementById('yhn-native-reply-mount');
+      if (!state.replyIframeEl || !state.replyIframeEl.isConnected ||
+        !mount || !mount.contains(state.replyIframeEl) ||
+        state.replyIframeUrl !== getReplyIframeUrl()) {
+        mountNativeReplyIframe();
+      }
+    }
+  }
+
+  function keepNativeReplyBoxAlive(reusedIframe = true) {
+    if (state.isStandalone) {
+      const mount = document.getElementById('yhn-native-reply-mount');
+      if (!mount) return;
+      if (!state.nativeStickyEl || !mount.contains(state.nativeStickyEl)) {
+        mountNativeReplyBox();
+      }
+      const sticky = state.nativeStickyEl;
+      if (!sticky) return;
+      sticky.style.display = '';
+      const form = sticky.querySelector('form[name="f"]');
+      if (form) form.style.display = '';
+      const replyBox = sticky.querySelector('.ubb-box.reply');
+      if (replyBox) replyBox.style.display = '';
+    } else if (reusedIframe && state.replyIframeEl) {
+      const iframe = state.replyIframeEl;
+      const doc = iframe.contentDocument;
+      const form = doc ? doc.querySelector('form[name="f"]') : null;
+      const formHeight = form ? Math.max(form.getBoundingClientRect().height || 0, form.scrollHeight || 0) : 0;
+      if (!iframe.isConnected || !form || formHeight <= 40) {
+        mountNativeReplyIframe(true);
+      } else if (typeof iframe.__yhnSyncHeight === 'function') {
+        iframe.__yhnSyncHeight();
+      }
+    }
+  }
+
+  function updateTags(key) {
+    modalOverlay.querySelectorAll('.yhn-add-tag').forEach((btn) => {
+      if (btn.dataset.addTagKey !== key) return;
+      while (btn.previousElementSibling?.classList.contains('yhn-user-tag')) btn.previousElementSibling.remove();
+      btn.outerHTML = renderUserTagsHtml(key, btn.dataset.addTagName);
+    });
+  }
+
+  function updateDetailOptions(key) {
+    if (!state.showDetail) return;
+    if (key === 'postWidth') modalOverlay.querySelector('.yhn-main-wrap').style.width = state.config.postWidth;
+    if (key === 'openTag') {
+      const { uid, username } = state.post.member;
+      const meta = modalOverlay.querySelector('.yhn-post-meta');
+      meta.querySelectorAll('.yhn-user-tag,.yhn-add-tag').forEach((el) => el.remove());
+      meta.insertAdjacentHTML('beforeend', renderUserTagsHtml(uid || username, username));
+    }
+    if (key === 'contentAutoCollapse' || key === 'autoCollapseImages') {
+      const body = modalOverlay.querySelector('.yhn-post-content-body');
+      if (body) {
+        const wrap = body.parentElement;
+        wrap.querySelector('.yhn-expand-btn')?.remove();
+        body.classList.remove('yhn-collapse-mask');
+        body.innerHTML = state.post.contentHtml || '<i>（暂无正文）</i>';
+        enhanceContent(wrap);
+      }
+    }
+    if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','groupDuplicateReplies','collapseEatMeatReplies','showToolbar','commentDisplayType','replyTimeFormat','redditLineMode'].includes(key)) {
+      renderCommentsOnly();
+      if (key === 'replyTimeFormat' && state.showRelation && state.relationTarget) {
+        updateRelationPanel(state.relationTarget);
+      }
+    }
+  }
+
+  function parseEndNotice(raw) {
+    const text = String(raw == null ? '' : raw).trim();
+    if (!text) return null;
+    let cleaned = text;
+    if (cleaned.startsWith('{') && cleaned.endsWith('}')) {
+      cleaned = cleaned.slice(1, -1).trim();
+    }
+    if (!cleaned) return null;
+    if (!/结束原因|已结束|结帖|锁帖|已锁|帖子已关闭/.test(cleaned)) return null;
+    const m = cleaned.match(/^(.*?)\s*结束原因\s*[:：]\s*([\s\S]*?)(?:\s+(\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}))?$/);
+    if (m) {
+      return {
+        kind: 'ended',
+        matched: true,
+        operator: (m[1] || '').trim(),
+        reason: (m[2] || '').trim(),
+        time: (m[3] || '').trim()
+      };
+    }
+    return { kind: 'ended', matched: false, operator: '', reason: cleaned, time: '' };
+  }
+
+  function renderEndNoticeHtml(raw) {
+    const info = parseEndNotice(raw);
+    if (!info) return '';
+    const safe = (v) => escHtml(v == null ? '' : String(v));
+    const reason = safe(info.reason);
+    const operator = safe(info.operator);
+    const time = safe(info.time);
+    let detail;
+    if (info.matched) {
+      const meta = [operator ? `操作人：${operator}` : '', time].filter(Boolean).join(' · ');
+      detail = `<div class="yhn-end-reason">结束原因：${reason}</div>${meta ? `<div class="yhn-end-meta">${meta}</div>` : ''}`;
+    } else {
+      detail = `<div class="yhn-end-reason">${reason}</div>`;
+    }
+    return `<div class="yhn-end-notice is-ended" role="status"><span class="yhn-end-badge">已结束</span><div class="yhn-end-detail">${detail}</div></div>`;
+  }
+
+  function renderPostDetail() {
+    if (!modalOverlay) return;
+    if (replyIframeObserver) {
+      replyIframeObserver.disconnect();
+      replyIframeObserver = null;
+    }
+
+    // 仅在切换整帖时重建外壳，阅读操作不移动原生编辑器。
+    if (state.nativeStickyEl && modalOverlay.contains(state.nativeStickyEl)) {
+      state.nativeStickyEl.remove();
+    }
+
+    if (!state.showDetail) {
+      modalOverlay.style.display = 'none';
+      modalOverlay.innerHTML = '';
+      if (!state.isStandalone) document.body.style.overflow = '';
+      return;
+    }
+
+    const p = state.post;
+    if (p.unavailableNotice) {
+      const isDeleted = /删除/.test(p.unavailableNotice);
+      const statusTitle = isDeleted ? '帖子已删除或无权限查看' : '无法查看该帖子';
+      const unavailableActions = state.isStandalone
+        ? `<a class="yhn-btn primary" href="${escHtml(p.unavailableBackUrl || '/bbs/')}">返回板块</a>
+           <a class="yhn-btn" href="/">返回首页</a>
+           <button type="button" class="yhn-btn" data-exit-standalone="1">查看原版提示</button>`
+        : `<button type="button" class="yhn-btn primary" data-close-modal="1">关闭弹窗</button>
+           ${p.unavailableBackUrl ? `<a class="yhn-btn" href="${escHtml(p.unavailableBackUrl)}">返回板块</a>` : ''}`;
+      modalOverlay.className = `yhn-post-detail ${state.isStandalone ? 'yhn-standalone' : ''}`;
+      modalOverlay.style.display = 'flex';
+      if (!state.isStandalone) document.body.style.overflow = 'hidden';
+      modalOverlay.innerHTML = `
+        <div class="yhn-main">
+          <div class="yhn-main-wrap" style="${state.config.postWidth ? 'width:' + escHtml(state.config.postWidth) : ''}">
+            <div class="yhn-box yhn-post-card">
+              <div class="yhn-post-header">
+                <div class="yhn-breadcrumb">
+                  <a href="/">妖火</a>
+                  <span>›</span>
+                  <a href="${escHtml(p.node.url || '/bbs/')}">${escHtml(p.node.title || '论坛')}</a>
+                  ${state.isStandalone ? `<span class="yhn-back-origin" data-exit-standalone="1">切换回妖火原版</span>` : ''}
+                </div>
+              </div>
+              <div class="yhn-unavailable-card">
+                <div class="yhn-unavailable-icon">🚫</div>
+                <div class="yhn-unavailable-title">${escHtml(statusTitle)}</div>
+                <div class="yhn-unavailable-msg">${escHtml(p.unavailableNotice)}</div>
+                <div class="yhn-unavailable-actions">${unavailableActions}</div>
+              </div>
+            </div>
+          </div>
+          <div class="yhn-side-actions">
+            ${!state.isStandalone ? `<div class="yhn-side-btn" data-close-modal="1" title="关闭 (ESC)">✕</div>` : ''}
+            ${!state.isStandalone ? `<div class="yhn-side-btn" data-open-newtab="1" title="新标签打开原帖">↗</div>` : ''}
+            <div class="yhn-side-btn" data-refresh-post="1" title="刷新帖子">↻</div>
+            <div class="yhn-side-btn" data-scroll-top="1" title="回到顶部">↑</div>
+          </div>
+        </div>
+      `;
+      enhanceContent(modalOverlay);
+      return;
+    }
+    const opTagKey = p.member.uid || p.member.username;
+
+    modalOverlay.className = `yhn-post-detail ${state.isStandalone ? 'yhn-standalone' : ''}`;
+    modalOverlay.style.display = 'flex';
+    if (!state.isStandalone) document.body.style.overflow = 'hidden';
+
+    modalOverlay.innerHTML = `
+      <div class="yhn-main">
+        <div class="yhn-main-wrap" style="${state.config.postWidth ? 'width:' + escHtml(state.config.postWidth) : ''}">
+          <!-- 帖子主卡片 -->
+          <div class="yhn-box yhn-post-card">
+            <div class="yhn-post-header">
+              <div class="yhn-breadcrumb">
+                <a href="/">妖火</a>
+                <span>›</span>
+                <a href="${escHtml(p.node.url || '/bbs/')}">${escHtml(p.node.title || '论坛')}</a>
+                ${state.isStandalone ? `<span class="yhn-back-origin" data-exit-standalone="1">切换回妖火原版</span>` : ''}
+              </div>
+              <h1 class="yhn-post-title">${escHtml(p.title || '加载中...')}</h1>
+              <div class="yhn-post-meta">
+                <a class="yhn-username is-op" href="${p.member.uid ? '/bbs/userinfo.aspx?touserid=' + escHtml(p.member.uid) : 'javascript:void(0)'}" target="_blank">${escHtml(p.member.username || '楼主')}</a>
+                <span class="yhn-badge op">楼主</span>
+                ${p.member.level ? `<span class="yhn-badge level">${escHtml(p.member.level)}</span>` : ''}
+                ${p.member.isOnline ? `<span class="yhn-badge online">在线</span>` : ''}
+                ${(p.createDate || p.clickCount) ? `<span class="yhn-post-meta-stats">${p.createDate ? `<span>${escHtml(p.createDate)}</span>` : ''}${p.createDate && p.clickCount ? `<span>·</span>` : ''}${p.clickCount ? `<span>${escHtml(p.clickCount)} 阅</span>` : ''}</span>` : ''}
+                ${renderUserTagsHtml(opTagKey, p.member.username)}
+              </div>
+              ${p.paibiHtml ? `<div class="yhn-banner">${p.paibiHtml}</div>` : ''}
+              ${p.xuanshangHtml ? `<div class="yhn-banner">${p.xuanshangHtml}</div>` : ''}
+            </div>
+
+            <div class="yhn-post-body">
+              ${p.endNotice ? renderEndNoticeHtml(p.endNotice) : ''}
+              ${state.detailLoading && !p.contentHtml
+                ? `<div class="yhn-center-pad"><div class="yhn-loading large"></div></div>`
+                : `<div class="yhn-html-wrap"><div class="yhn-html-body yhn-post-content-body">${p.contentHtml || '<i>（暂无正文）</i>'}</div></div>`}
+            </div>
+
+            <div class="yhn-toolbar">
+              ${state.user.isLogin ? `<span class="yhn-tool" data-focus-reply="1">💬 回复</span>` : ''}
+              ${p.actions.favForm ? `<span class="yhn-tool" data-toggle-fav="1">${p.isFavorite ? '★ 取消收藏' : '☆ 收藏'}</span>` : ''}
+              ${p.actions.rewardUrl ? `<a class="yhn-tool" href="${escHtml(p.actions.rewardUrl)}" target="_blank">💰 打赏</a>` : ''}
+              <span class="yhn-tool" data-copy-link="1">🔗 复制链接</span>
+              <span class="yhn-tool" data-open-save="1">💾 保存帖子</span>
+              ${p.actions.reportUrl ? `<a class="yhn-tool" href="${escHtml(p.actions.reportUrl)}" target="_blank">⚠️ 举报</a>` : ''}
+              ${p.actions.allRepliesUrl ? `<a class="yhn-tool" href="${escHtml(p.actions.allRepliesUrl)}" target="_blank">📄 原版全部回复</a>` : ''}
+            </div>
+          </div>
+
+          <!-- 回复区 -->
+          <div class="yhn-box yhn-comment-box">
+            ${renderCommentBoxInnerHtml()}
+          </div>
+
+          <!-- 底部回复框：100% 复用妖火原版回复框（独立页直接挂载原版 DOM；弹框页同源内嵌原版回复框并美化样式，绝不自动提交） -->
+          ${state.user.isLogin && p.actions.replyForm ? `
+            <div class="yhn-box yhn-reply-box ${state.isSticky ? 'sticky' : ''}">
+              <div class="yhn-cell yhn-flex-between">${replyHeading()}</div>
+              <div class="yhn-pad" id="yhn-reply-slot">
+                <div id="yhn-native-reply-mount"></div>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+
+        ${renderRelationPanelHtml()}
+
+        <!-- 右侧悬浮工具 -->
+        <div class="yhn-side-actions">
+          ${!state.isStandalone ? `<div class="yhn-side-btn" data-close-modal="1" title="关闭 (ESC)">✕</div>` : ''}
+          ${!state.isStandalone ? `<div class="yhn-side-btn" data-open-newtab="1" title="新标签打开原帖">↗</div>` : ''}
+          <div class="yhn-side-btn" data-refresh-post="1" title="刷新帖子">↻</div>
+          <div class="yhn-side-btn yhn-jump-box" title="跳转到指定楼层">
+            <input type="text" class="yhn-jump-input" placeholder="楼" />
+            <span data-jump-input="1">跳</span>
+          </div>
+          <div class="yhn-side-btn" data-scroll-top="1" title="回到顶部">↑</div>
+        </div>
+      </div>
+    `;
+
+    // 挂载妖火原版回复框（独立页挂载原版 div.sticky；弹框页按需延迟挂载同源美化 iframe，避免与分页抢占服务端会话锁）
+    if (state.user.isLogin && state.post.actions.replyForm) {
+      if (state.isStandalone) {
+        mountNativeReplyBox();
+      } else {
+        scheduleLazyReplyIframe();
+      }
+    }
+
+    enhanceContent(modalOverlay);
+  }
+
+  function enhanceContent(root) {
+    if (state.post.maxLevel >= 64) {
+      const pending = Array.from(root.querySelectorAll('.yhn-children[data-next-tree]'));
+      while (pending.length) {
+        const box = pending.pop();
+        const parent = state.post.byFloor.get(Number(box.dataset.nextTree));
+        delete box.dataset.nextTree;
+        if (!parent || box.closest('.yhn-html-body')) continue;
+        box.innerHTML = visibleChildren(parent).map(renderCommentNode).join('');
+        box.querySelectorAll('.yhn-children[data-next-tree]').forEach((el) => pending.push(el));
+      }
+    }
+    if (state.config.autoCollapseImages) {
+      root.querySelectorAll('.yhn-html-body').forEach((body) => {
+        if (!body.querySelector('img')) return;
+        buildTelegramImageAlbums(body);
+        body.querySelectorAll('.retext').forEach((rt) => buildTelegramImageAlbums(rt));
+      });
+    }
+    root.querySelectorAll('.yhn-post-content-body').forEach((body) => enhancePostBodyImages(body));
+
+    // 超长正文智能折叠：仅当高度 > 1500px 时才折叠到 900px（至少节省 600px，绝不只折一点点）
+    if (state.config.contentAutoCollapse) {
+      const long = Array.from(root.querySelectorAll('.yhn-html-wrap > .yhn-html-body'))
+        .filter((body) => body.getBoundingClientRect().height > 1500);
+      for (const body of long) {
+        body.classList.add('yhn-collapse-mask');
+        const btn = document.createElement('div');
+        btn.className = 'yhn-expand-btn';
+        btn.textContent = '展开全文';
+        btn.onclick = (ev) => {
+          ev.stopPropagation();
+          body.classList.remove('yhn-collapse-mask');
+          btn.remove();
+        };
+        body.parentElement.appendChild(btn);
+      }
+    }
+  }
+
+  let hoverTimer;
+  function fetchHtmlWithPrefetch(url, bypassPrefetch = false) {
+    clearTimeout(hoverTimer);
+    if (bypassPrefetch) state.prefetchCache.delete(url);
+    if (!bypassPrefetch && state.prefetchCache.has(url)) {
+      const p = state.prefetchCache.get(url);
+      state.prefetchCache.delete(url);
+      return p;
+    }
+    return fetch(url, { credentials: 'same-origin' }).then((res) => {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    });
+  }
+
+  // 一次打开只属于一个 post 对象；同帖刷新也会使旧任务失效。
+  const isCurrent = (post) => state.showDetail && state.post === post;
+
+  function resetDetailJobs() {
+    replyRefreshTimers.forEach(clearTimeout);
+    replyRefreshTimers = [];
+    state.bgFetchingPages = state.loadingMore = state.iframeSubmitted = false;
+    state.showRelation = false;
+    state.relationTarget = state.replyTarget = state.replyIframeEl = null;
+    state.replyIframeUrl = '';
+    displayedRoots = [];
+  }
+
+  async function openPostDetail(id, href, title = '', fromCurrentDoc = false, isRefresh = false) {
+    resetDetailJobs();
+    state.eatMeatItems = [];
+    state.eatMeatExpanded = false;
+    const cached = !isRefresh && state.cache[id]?.ts > cacheCutoff() ? state.cache[id] : null;
+    const post = getDefaultPost({
+      id, href: href || `${location.origin}/bbs-${id}.html`,
+      title: cached?.title || title, contentHtml: cached?.contentHtml || ''
+    });
+    state.post = post;
+    state.showDetail = true;
+    state.detailLoading = !fromCurrentDoc && !cached;
+    state.collapsedFloors.clear();
+    state.hiddenFloors.clear();
+    state.expandedDupGroups.clear();
+    if (!state.isStandalone && !window.history.state?.yhnModal) {
+      window.history.pushState({ yhnModal: true }, '', post.href);
+    }
+    try {
+      let doc = document;
+      if (!fromCurrentDoc) {
+        renderPostDetail();
+        const html = await fetchHtmlWithPrefetch(post.href, isRefresh);
+        if (!isCurrent(post)) return;
+        doc = parseHtmlToDoc(html);
+      }
+      const replies = YaohuoParser.parsePostDocument(doc, post);
+      if (post.actions.replyForm || post.actions.favForm) state.user.isLogin = true;
+      if (post.unavailableNotice) {
+        if (state.cache[id]) { delete state.cache[id]; savePostCache(state.cache); }
+      } else if (!fromCurrentDoc && post.contentHtml) {
+        state.cache[id] = { title: post.title, contentHtml: post.contentHtml, ts: Date.now() };
+        savePostCache(state.cache);
+      }
+      const missingFirst = !replies.length && post.totalReplies > 0 && !!post.classid;
+      post.loadedPages = missingFirst ? 0 : 1;
+      post.nextPageToLoad = post.loadedPages + 1;
+      post.hasMorePages = post.loadedPages < post.totalPages;
+      YaohuoParser.buildReplyTrees(post, replies);
+      state.detailLoading = false;
+      state.bgFetchingPages = !!post.classid && post.hasMorePages && (missingFirst || autoLimit() > 1);
+      renderPostDetail();
+      if (state.bgFetchingPages) return loadPages('auto');
+    } catch (err) {
+      if (!isCurrent(post)) return;
+      state.detailLoading = state.bgFetchingPages = false;
+      showToast('帖子加载失败：' + err.message, 'error');
+      renderPostDetail();
+    }
+  }
+
+  const autoLimit = () => Math.max(1, Number(state.config.maxAutoFetchPages) || 4);
+
+  // 装载途中仅积累增量。显示、导出或任务结束时，合并到最新楼层，避免覆盖新内容。
+  function flushPages(post) {
+    if (!post.pendingReplies?.length) return;
+    YaohuoParser.buildReplyTrees(post, post.replyList.concat(post.pendingReplies));
+    post.pendingReplies = null;
+  }
+
+  function acceptPage(post, page, { replies, totalPages }) {
+    post.totalPages = Math.max(post.totalPages, totalPages || 1);
+    if (page === 1) post.totalPages = Math.max(post.totalPages, Math.ceil(post.totalReplies / replies.length));
+    if (!post.pendingReplies) post.pendingReplies = [];
+    for (const r of replies) post.pendingReplies.push(r);
+    // 只推进连续成功的页码；乱序成功的页跨过缺口后立即释放。
+    post.completedAhead.add(page);
+    while (post.completedAhead.delete(post.nextPageToLoad)) post.nextPageToLoad++;
+    post.loadedPages = post.nextPageToLoad - 1;
+    post.hasMorePages = post.loadedPages < post.totalPages;
+  }
+
+  async function loadPages(mode) {
+    const post = state.post;
+    const auto = mode === 'auto';
+    if (!isCurrent(post) || state.loadingMore || !post.hasMorePages) return;
+    if (!auto && state.bgFetchingPages) {
+      if (mode === 'all') post.loadAllAfterAuto = true;
+      return;
+    }
+    if (!auto) {
+      state.loadingMore = true;
+      const bar = modalOverlay.querySelector('.yhn-load-more-bar');
+      if (bar) {
+        bar.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        bar.firstElementChild.textContent = '加载中...';
+      }
+    }
+    const limit = autoLimit();
+    let cursor = post.nextPageToLoad;
+    let failed = false;
+    try {
+      while (isCurrent(post) && post.hasMorePages) {
+        const page = auto ? cursor : post.nextPageToLoad;
+        if (auto && page > Math.min(limit, post.totalPages)) break;
+        const batch = [page];
+        if (auto && page > 1 && page < Math.min(limit, post.totalPages)) batch.push(page + 1);
+        cursor += batch.length;
+        const results = await Promise.allSettled(batch.map((n) => YaohuoParser.fetchReplyPage(post, n)));
+        if (!isCurrent(post)) return;
+        results.forEach((result, i) => {
+          if (result.status === 'fulfilled') acceptPage(post, batch[i], result.value);
+          else failed = true;
+        });
+        if (mode === 'next' || (failed && (!auto || page === 1))) break;
+        if (auto && page === 1 && post.hasMorePages && limit > 1) renderCommentsOnly();
+        if (!auto && post.hasMorePages) await sleep(220);
+      }
+    } finally {
+      if (isCurrent(post)) {
+        state.bgFetchingPages = state.loadingMore = false;
+        renderCommentsOnly();
+        if (auto && !state.isStandalone && state.user.isLogin && post.actions.replyForm && !state.replyIframeEl) {
+          mountNativeReplyIframe();
+        }
+      }
+    }
+    if (!isCurrent(post)) return;
+    if (auto && post.loadAllAfterAuto && post.hasMorePages) return loadPages('all');
+    if (failed) showToast(`第 ${post.nextPageToLoad} 页加载失败，可点击加载下一页重试`, 'error');
+    else if (mode === 'all') showToast(`已加载全部 ${post.totalPages} 页回复`, 'success');
+  }
+
+  function closePostDetail(fromHistory = false) {
+    if (state.isStandalone || !state.showDetail) return;
+    state.showDetail = false;
+    resetDetailJobs();
+    renderPostDetail();
+    if (!fromHistory && window.history.state?.yhnModal) window.history.back();
+  }
+
+  function getNativeStickyBox() {
+    if (state.nativeStickyEl) return state.nativeStickyEl;
+    const form = document.querySelector('form[name="f"]');
+    const box = form ? (form.closest('div.sticky') || form.parentElement) : null;
+    if (box) state.nativeStickyEl = box;
+    return box;
+  }
+
+  function mountNativeReplyBox() {
+    const mount = document.getElementById('yhn-native-reply-mount');
+    const sticky = getNativeStickyBox();
+    if (!mount || !sticky) return;
+    if (!state.nativeReplyAnchor && sticky.parentNode) {
+      const anchor = document.createComment('yhn-native-reply-anchor');
+      sticky.parentNode.insertBefore(anchor, sticky);
+      state.nativeReplyAnchor = anchor;
+    }
+    sticky.classList.add('yhn-native-mounted');
+    mount.appendChild(sticky);
+    syncNativeReplyTargetInputs(sticky);
+
+    // 监听妖火官方 AJAX 回帖成功事件 yh:reply-posted（0ms 瞬间插入自己的新回复）
+    bindNativeReplyPostedListener(document);
+  }
+
+  function handleNativeReplyPostedEvent(ev) {
+    if (!state.showDetail || ev.currentTarget !== (state.isStandalone ? document : state.replyIframeEl?.contentDocument)) return;
+    const payload = ev && ev.detail && ev.detail.payload;
+    const replyHtml = payload && payload.reply && payload.reply.html;
+    state.iframeSubmitted = false;
+    state.replyTarget = null;
+
+    if (replyHtml) {
+      const p = state.post;
+      const fragDoc = parseHtmlToDoc(replyHtml);
+      const parsed = YaohuoParser.parseRepliesFromDoc(fragDoc, p.member.uid);
+      if (parsed.length) {
+        // 合并新回复并重建楼中楼树
+        const existingFloors = new Set(p.replyList.map((r) => r.floor));
+        const newItems = parsed.filter((r) => !existingFloors.has(r.floor));
+        const merged = parsed.concat(p.replyList);
+        YaohuoParser.buildReplyTrees(p, merged);
+        p.totalReplies = Math.max(p.totalReplies + newItems.length, p.replyList.length);
+        renderCommentsOnly();
+        const prevIframeUrl = state.replyIframeUrl;
+        updateReplyBox();
+        keepNativeReplyBoxAlive(state.replyIframeUrl === prevIframeUrl);
+        const newestFloor = parsed[0].floor;
+        const rewardMsg = (payload.toast || payload.message || '').replace(/<[^>]+>/g, '').trim();
+        showToast(rewardMsg ? `回复成功（#${newestFloor}楼）：${rewardMsg}` : `回复成功！已刷新 #${newestFloor} 楼`, 'success');
+        setTimeout(() => isCurrent(p) && jumpToFloor(newestFloor), 120);
+        return;
+      }
+    }
+    // 兜底：若事件中未带 reply.html（如审核中/特殊形态），走动态接口拉取最新第 1 页
+    schedulePostReplyRefresh();
+  }
+
+  function bindNativeReplyPostedListener(targetDoc) {
+    if (!targetDoc || targetDoc.__yhnPostedEventBound) return;
+    targetDoc.__yhnPostedEventBound = true;
+    targetDoc.addEventListener('yh:reply-posted', handleNativeReplyPostedEvent);
+  }
+
+  function restoreNativeReplyBox() {
+    const sticky = getNativeStickyBox();
+    if (sticky && state.nativeReplyAnchor && state.nativeReplyAnchor.parentNode) {
+      sticky.classList.remove('yhn-native-mounted');
+      state.nativeReplyAnchor.parentNode.insertBefore(sticky, state.nativeReplyAnchor);
+      state.nativeReplyAnchor.remove();
+      state.nativeReplyAnchor = null;
+    }
+  }
+
+  function scrollToAndFocusReplyBox() {
+    const post = state.post;
+    if (!state.isStandalone && state.user.isLogin && state.post.actions.replyForm) {
+      mountNativeReplyIframe();
+    }
+    const box = modalOverlay.querySelector('.yhn-reply-box');
+    if (box) {
+      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    setTimeout(() => {
+      if (!isCurrent(post)) return;
+      if (state.isStandalone) {
+        const input = modalOverlay.querySelector('#yhn-native-reply-mount .ubb-wys, #yhn-native-reply-mount textarea');
+        if (input) input.focus();
+      } else if (state.replyIframeEl && state.replyIframeEl.contentDocument) {
+        const input = state.replyIframeEl.contentDocument.querySelector('.ubb-wys, textarea');
+        if (input) input.focus();
+      }
+    }, 220);
+  }
+
+  function syncNativeReplyTargetInputs(sticky) {
+    const form = sticky && sticky.querySelector('form[name="f"]');
+    if (!form) return;
+    const setHidden = (name, val) => {
+      let inp = form.querySelector(`input[name="${name}"]`);
+      if (val) {
+        if (!inp) {
+          inp = document.createElement('input');
+          inp.type = 'hidden';
+          inp.name = name;
+          form.appendChild(inp);
+        }
+        inp.value = String(val);
+      } else if (inp) {
+        inp.remove();
+      }
+    };
+    if (state.replyTarget) {
+      setHidden('reply', state.replyTarget.floor);
+      setHidden('touserid', state.replyTarget.uid || '');
+    } else {
+      setHidden('reply', '');
+      setHidden('touserid', '');
+    }
+  }
+
+  function getReplyIframeUrl() {
+    const p = state.post;
+    const siteid = p.siteid || '1000';
+    const classid = p.classid || '0';
+    if (state.replyTarget && state.replyTarget.floor > 0) {
+      return `${location.origin}/bbs/Book_re.aspx?siteid=${siteid}&classid=${classid}&lpage=1&page=1&reply=${state.replyTarget.floor}&id=${p.id}&touserid=${state.replyTarget.uid || ''}&ot=0`;
+    }
+    return `${location.origin}/bbs/book_re.aspx?siteid=${siteid}&classid=${classid}&id=${p.id}&ot=0`;
+  }
+
+  let replyRefreshTimers = [];
+  function schedulePostReplyRefresh() {
+    const post = state.post;
+    replyRefreshTimers.forEach((t) => clearTimeout(t));
+    replyRefreshTimers = [];
+    const baseMaxFloor = state.post.replyList.length ? Math.max(...state.post.replyList.map((r) => r.floor)) : 0;
+    let found = false;
+    [700, 1800, 3200].forEach((delay) => {
+      const tid = setTimeout(async () => {
+        if (found || !isCurrent(post)) return;
+        const ok = await refreshLatestReplies(true, baseMaxFloor);
+        if (ok && isCurrent(post)) {
+          found = true;
+          replyRefreshTimers.forEach((t) => clearTimeout(t));
+          replyRefreshTimers = [];
+        }
+      }, delay);
+      replyRefreshTimers.push(tid);
+    });
+  }
+
+  async function refreshLatestReplies(highlightNewest = false, expectedBaseFloor = null) {
+    const p = state.post;
+    if (!p || !p.id) return false;
+    const prevMaxFloor = expectedBaseFloor !== null
+      ? expectedBaseFloor
+      : (p.replyList.length ? Math.max(...p.replyList.map((r) => r.floor)) : 0);
+    try {
+      // 直接请求动态 book_re.aspx 第 1 页（绕过 .html 静态缓存，确保立刻拿到自己刚发的回复）
+      const url = p.classid
+        ? `${location.origin}/bbs/book_re.aspx?action=class&siteid=${p.siteid || '1000'}&classid=${p.classid}&id=${p.id}&ot=0&page=1&_yhn_ts=${Date.now()}`
+        : `${p.href || `${location.origin}/bbs-${p.id}.html`}${(p.href || '').includes('?') ? '&' : '?'}_yhn_ts=${Date.now()}`;
+      const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok) return false;
+      const doc = parseHtmlToDoc(await res.text());
+      if (!isCurrent(p)) return false;
+      const freshPage1 = YaohuoParser.parseRepliesFromDoc(doc, p.member.uid);
+      if (!freshPage1.length) return false;
+      const merged = freshPage1.concat(p.replyList);
+      YaohuoParser.buildReplyTrees(p, merged);
+      p.totalReplies = Math.max(p.totalReplies, p.replyList.length);
+      const newMaxFloor = p.replyList.length ? Math.max(...p.replyList.map((r) => r.floor)) : 0;
+      if (newMaxFloor > prevMaxFloor) {
+        state.replyTarget = null;
+        renderCommentsOnly();
+        const prevIframeUrl = state.replyIframeUrl;
+        updateReplyBox();
+        keepNativeReplyBoxAlive(state.replyIframeUrl === prevIframeUrl);
+        if (highlightNewest) {
+          showToast(`回复成功！已刷新 #${newMaxFloor} 楼`, 'success');
+          setTimeout(() => isCurrent(p) && jumpToFloor(newMaxFloor), 140);
+        }
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function styleReplyIframeDoc(iframe) {
+    if (iframe !== state.replyIframeEl || !iframe.isConnected) return;
+    try {
+      const doc = iframe.contentDocument;
+      if (!doc || !doc.body) return;
+
+      const hasForm = !!doc.querySelector('form[name="f"]');
+      const bodyText = doc.body.textContent || '';
+      const isSuccessPage = !hasForm && (bodyText.includes('回复成功') || bodyText.includes('返回主题'));
+
+      // 只要刚才用户手动提交过回复（无论妖火跳转到提示页还是直接重定向回 book_re.aspx），都立刻刷新最新回复！
+      if (state.iframeSubmitted || isSuccessPage) {
+        const needReload = isSuccessPage || (state.iframeSubmitted && !hasForm);
+        state.iframeSubmitted = false;
+        state.replyTarget = null;
+        refreshLatestReplies(true);
+        if (needReload) {
+          mountNativeReplyIframe(true);
+          return;
+        }
+      }
+
+      // 绑定妖火官方 AJAX 回帖成功事件 yh:reply-posted（0ms 直接解析 payload.reply.html 插入楼中楼）
+      bindNativeReplyPostedListener(doc);
+
+      // 兼容非 AJAX 同步表单提交跳转
+      const form = doc.querySelector('form[name="f"]');
+      if (form && !form.__yhnBound) {
+        form.__yhnBound = true;
+        form.addEventListener('submit', () => {
+          state.iframeSubmitted = true;
+        }, true);
+      }
+
+      const dark = isDarkMode(state.config.themeMode);
+      let styleEl = doc.getElementById('yhn-iframe-skin');
+      if (!styleEl) {
+        styleEl = doc.createElement('style');
+        styleEl.id = 'yhn-iframe-skin';
+        (doc.head || doc.documentElement).appendChild(styleEl);
+      }
+
+      styleEl.textContent = `
+        html, body {
+          margin: 0 !important;
+          padding: 2px !important;
+          background: transparent !important;
+          overflow: hidden !important;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+        }
+        body > *:not(.viewContent):not(#emoticon-container),
+        .viewContent > *:not(.sticky),
+        .sticky .reply-order-slot,
+        .sticky .replyother {
+          display: none !important;
+        }
+        .viewContent {
+          margin: 0 !important;
+          padding: 0 !important;
+          background: transparent !important;
+          border: none !important;
+          box-shadow: none !important;
+          overflow: visible !important;
+        }
+        .sticky {
+          position: static !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          background: transparent !important;
+          box-shadow: none !important;
+          border: none !important;
+          overflow: visible !important;
+        }
+        .ubb-box.reply {
+          border-radius: 8px !important;
+          border: 1px solid ${dark ? '#2a3441' : '#e2e8f0'} !important;
+          background: ${dark ? '#18202a' : '#ffffff'} !important;
+          overflow: visible !important;
+        }
+        .ubb-bar {
+          background: ${dark ? '#1f2a37' : '#f8fafc'} !important;
+          border-bottom: 1px solid ${dark ? '#2a3441' : '#e2e8f0'} !important;
+          border-radius: 8px 8px 0 0 !important;
+        }
+        .ubb-wys {
+          min-height: 96px !important;
+          color: ${dark ? '#e6edf3' : '#1e293b'} !important;
+          background: transparent !important;
+          font-size: 14px !important;
+        }
+        #replyActions { margin-top: 8px !important; }
+        .reply-submit-btn {
+          background: ${dark ? '#4c8dff' : '#2563eb'} !important;
+          color: #fff !important;
+          border: none !important;
+          border-radius: 6px !important;
+          padding: 6px 16px !important;
+          font-size: 13px !important;
+          cursor: pointer !important;
+        }
+        .reply-file-link {
+          color: ${dark ? '#79c0ff' : '#2563eb'} !important;
+          font-size: 13px !important;
+        }
+        .ubb-pop, #emoticon-container, .emoticon-popup {
+          position: relative !important;
+          top: auto !important;
+          left: auto !important;
+          right: auto !important;
+          bottom: auto !important;
+          transform: none !important;
+          width: 100% !important;
+          max-width: 100% !important;
+          max-height: none !important;
+          margin: 6px 0 !important;
+          box-sizing: border-box !important;
+          z-index: 99999 !important;
+        }
+        .ubb-pop .ubb-emoji-grid, .ubb-pop .ubb-emoji-list {
+          max-height: 280px !important;
+          overflow-y: auto !important;
+        }
+      `;
+
+      const syncHeight = () => {
+        const bodyH = doc.body ? Math.ceil(doc.body.scrollHeight + 12) : 240;
+        const sticky = doc.querySelector('.sticky');
+        const stickyH = sticky ? Math.ceil(sticky.getBoundingClientRect().height + 16) : 240;
+        iframe.style.height = Math.max(bodyH, stickyH, 230) + 'px';
+      };
+      iframe.__yhnSyncHeight = syncHeight;
+      syncHeight();
+      setTimeout(syncHeight, 250);
+
+      if (!doc.__yhnObs) {
+        doc.__yhnObs = true;
+        const mo = new MutationObserver(() => requestAnimationFrame(syncHeight));
+        mo.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+        doc.addEventListener('click', () => {
+          setTimeout(syncHeight, 30);
+          setTimeout(syncHeight, 150);
+        }, true);
+        doc.addEventListener('input', () => setTimeout(syncHeight, 50), true);
+      }
+    } catch (e) {}
+  }
+
+  function mountNativeReplyIframe(forceReload = false) {
+    const mount = document.getElementById('yhn-native-reply-mount');
+    if (!mount) return;
+    const url = getReplyIframeUrl();
+    if (!forceReload && state.replyIframeUrl === url && state.replyIframeEl?.parentNode === mount) return;
+    if (forceReload || !state.replyIframeEl || state.replyIframeUrl !== url) {
+      if (forceReload) state.iframeSubmitted = false;
+      const iframe = document.createElement('iframe');
+      iframe.className = 'yhn-reply-iframe';
+      iframe.src = forceReload ? `${url}${url.includes('?') ? '&' : '?'}_yhn_r=${Date.now()}` : url;
+      iframe.onload = () => styleReplyIframeDoc(iframe);
+      state.replyIframeEl = iframe;
+      state.replyIframeUrl = url;
+    } else {
+      styleReplyIframeDoc(state.replyIframeEl);
+    }
+    mount.innerHTML = '';
+    mount.appendChild(state.replyIframeEl);
+  }
+
+  function jumpToFloor(floorVal, relationPanel = null) {
+    const list = state.post.replyList;
+    if (!list.length) return showToast('暂无回复可跳转', 'warning');
+    let target = Number(floorVal);
+    if (!target || isNaN(target)) target = list[list.length - 1].floor;
+    const el = modalOverlay.querySelector(`.yhn-floor-${target}`);
+    if (!el) return showToast(`未在已加载回复中找到 #${target} 楼`, 'warning');
+    let anchor = el;
+    if (relationPanel && getComputedStyle(relationPanel).position === 'fixed') {
+      updateRelationPanel();
+      // 父楼包含整棵回复树，居中楼头才能看到目标正文。
+      anchor = el.querySelector('.yhn-author') || el;
+    }
+    anchor.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('yhn-ding');
+    setTimeout(() => el.classList.remove('yhn-ding'), 2000);
+  }
+
+  async function toggleFavorite() {
+    const post = state.post;
+    const favForm = state.post.actions && state.post.actions.favForm;
+    if (!favForm) return showToast('未找到收藏表单', 'warning');
+    try {
+      const params = new URLSearchParams(favForm.fields);
+      await fetch(new URL(favForm.action, location.origin).href, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: params.toString()
+      });
+      if (!isCurrent(post)) return;
+      state.post.isFavorite = !state.post.isFavorite;
+      showToast(state.post.isFavorite ? '已收藏' : '已取消收藏', 'success');
+      const btn = modalOverlay.querySelector('[data-toggle-fav]');
+      if (btn) btn.textContent = post.isFavorite ? '★ 取消收藏' : '☆ 收藏';
+    } catch (e) {
+      if (isCurrent(post)) showToast('收藏操作失败', 'error');
+    }
+  }
+
+  // ==================== 设置弹窗 ====================
+  function openSettingModal() {
+    renderSettingModal(true);
+  }
+
+  function renderSettingModal(show) {
+    if (!show) {
+      settingOverlay.style.display = 'none';
+      settingOverlay.innerHTML = '';
+      return;
+    }
+    const c = state.config;
+    const t = state.settingTab;
+    const sw = (key, val) => `<div class="yhn-switch ${val ? 'active' : ''}" data-cfg-toggle="${key}"></div>`;
+
+    let bodyHtml = '';
+    if (t === 0) {
+      const openDesc = c.openMode === 'modal'
+        ? '在当前列表直接弹出楼中楼卡片，不跳转页面'
+        : (c.openMode === 'newTab' ? '点击帖子时在浏览器新标签页打开' : '保持妖火原版当前页直接跳转');
+      bodyHtml = `
+        <div class="yhn-row">
+          <div>
+            <div>帖子打开方式</div>
+            <div class="yhn-row-desc">${openDesc}</div>
+          </div>
+          <div class="yhn-radio-group">
+            <span class="${c.openMode === 'modal' ? 'active' : ''}" data-cfg-set="openMode" data-val="modal">弹窗打开</span>
+            <span class="${c.openMode === 'newTab' ? 'active' : ''}" data-cfg-set="openMode" data-val="newTab">新标签页</span>
+            <span class="${c.openMode === 'default' ? 'active' : ''}" data-cfg-set="openMode" data-val="default">当前页</span>
+          </div>
+        </div>
+        ${c.openMode === 'newTab' ? `
+          <div class="yhn-row">
+            <div>
+              <div>打开后立即切换过去</div>
+              <div class="yhn-row-desc">关闭则在后台静默打开新标签页</div>
+            </div>
+            ${sw('newTabOpenActive', c.newTabOpenActive)}
+          </div>
+        ` : ''}
+      `;
+    } else if (t === 1) {
+      const styleDescMap = {
+        default: '经典默认：保留原版柔和钢蓝与清爽单色引导线',
+        reddit: 'Reddit 风格：彩虹层级引导竖线 + 紧凑社区对话树 + 橙红点缀',
+        card: '精致卡片：每条主楼独立微浮卡片，子回复柔和内嵌，层次分明',
+        minimal: '极简阅读：去边框大留白与轻虚线引导，长时间刷帖更护眼'
+      };
+      const curStyle = c.uiStyle || 'default';
+      bodyHtml = `
+        <div class="yhn-row">
+          <div>
+            <div>楼中楼视觉风格</div>
+            <div class="yhn-row-desc">${styleDescMap[curStyle] || styleDescMap.default}</div>
+          </div>
+          <div class="yhn-radio-group">
+            <span class="${curStyle === 'default' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="default">经典默认</span>
+            <span class="${curStyle === 'reddit' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="reddit">Reddit</span>
+            <span class="${curStyle === 'card' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="card">精致卡片</span>
+            <span class="${curStyle === 'minimal' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="minimal">极简阅读</span>
+          </div>
+        </div>
+        <div class="yhn-row">
+          <div>
+            <div>Reddit 楼中楼连线</div>
+            <div class="yhn-row-desc">仅 Reddit 风格生效：默认单色连线，或按两人讨论对区分多彩连线</div>
+          </div>
+          <div class="yhn-radio-group">
+            <span class="${c.redditLineMode === 'default' ? 'active' : ''}" data-cfg-set="redditLineMode" data-val="default">默认连线</span>
+            <span class="${(c.redditLineMode || 'pair') === 'pair' ? 'active' : ''}" data-cfg-set="redditLineMode" data-val="pair">多彩连线</span>
+          </div>
+        </div>
+        <div class="yhn-row">
+          <div>
+            <div>回复时间显示格式</div>
+            <div class="yhn-row-desc">切换显示具体时间或「几分钟前 / 几天前」相对时间（悬停可看完整时间）</div>
+          </div>
+          <div class="yhn-radio-group">
+            <span class="${(c.replyTimeFormat || 'relative') === 'exact' ? 'active' : ''}" data-cfg-set="replyTimeFormat" data-val="exact">具体时间</span>
+            <span class="${c.replyTimeFormat === 'relative' ? 'active' : ''}" data-cfg-set="replyTimeFormat" data-val="relative">相对时间</span>
+          </div>
+        </div>
+        <div class="yhn-row">
+          <span>默认回复展示方式</span>
+          <select class="yhn-input" data-cfg-select="commentDisplayType">
+            <option value="${CommentDisplayType.FloorInFloorNoCallUser}" ${c.commentDisplayType === 0 ? 'selected' : ''}>楼中楼</option>
+            <option value="${CommentDisplayType.FloorInFloor}" ${c.commentDisplayType === 1 ? 'selected' : ''}>楼中楼(含引用)</option>
+            <option value="${CommentDisplayType.FloorInFloorNested}" ${c.commentDisplayType === 2 ? 'selected' : ''}>冗余楼中楼</option>
+            <option value="${CommentDisplayType.New}" ${c.commentDisplayType === 3 ? 'selected' : ''}>最新</option>
+            <option value="${CommentDisplayType.OnlyOp}" ${c.commentDisplayType === 4 ? 'selected' : ''}>只看楼主</option>
+            <option value="${CommentDisplayType.Origin}" ${c.commentDisplayType === 5 ? 'selected' : ''}>妖火原版</option>
+          </select>
+        </div>
+        <div class="yhn-row"><span>详情页显示回复切换栏</span>${sw('showToolbar', c.showToolbar)}</div>
+        <div class="yhn-row"><span>单独打开帖子页时默认使用增强视图</span>${sw('autoOpenDetail', c.autoOpenDetail)}</div>
+        <div class="yhn-row"><span>点击两侧空白处关闭弹框</span>${sw('closePostDetailBySpace', c.closePostDetailBySpace)}</div>
+        <div class="yhn-row"><span>正文超长自动折叠（仅超长帖生效）</span>${sw('contentAutoCollapse', c.contentAutoCollapse)}</div>
+        <div class="yhn-row"><span>多图自动折叠为类 TG 宫格（支持灯箱切图）</span>${sw('autoCollapseImages', c.autoCollapseImages)}</div>
+        <div class="yhn-row"><span>相同/复读回复自动聚合折叠（≥3条生效）</span>${sw('groupDuplicateReplies', c.groupDuplicateReplies)}</div>
+        <div class="yhn-row"><span>派币帖自动折叠「吃肉」灌水回复</span>${sw('collapseEatMeatReplies', c.collapseEatMeatReplies)}</div>
+        <div class="yhn-row">
+          <span>单次自动拉取最大页数（防频控）</span>
+          <input type="number" min="1" max="15" class="yhn-input small" data-cfg-input="maxAutoFetchPages" value="${c.maxAutoFetchPages}" />
+        </div>
+        <div class="yhn-row">
+          <span>主题宽度（如 860px / 68vw）</span>
+          <input type="text" class="yhn-input" data-cfg-input="postWidth" value="${escHtml(c.postWidth)}" placeholder="默认 820px" />
+        </div>
+      `;
+    } else if (t === 2) {
+      bodyHtml = `
+        <div class="yhn-row"><span>开启用户标签（本地保存）</span>${sw('openTag', c.openTag)}</div>
+        <div class="yhn-row"><span>划词显示 Base64 解码框</span>${sw('base64', c.base64)}</div>
+        <div class="yhn-row"><span>点击信箱时以弹框查看</span>${sw('takeOverInbox', c.takeOverInbox)}</div>
+        <div class="yhn-row">
+          <span>主题配色</span>
+          <div class="yhn-radio-group">
+            <span class="${c.themeMode === 'auto' ? 'active' : ''}" data-cfg-set="themeMode" data-val="auto">跟随系统</span>
+            <span class="${c.themeMode === 'light' ? 'active' : ''}" data-cfg-set="themeMode" data-val="light">浅色</span>
+            <span class="${c.themeMode === 'dark' ? 'active' : ''}" data-cfg-set="themeMode" data-val="dark">深色</span>
+          </div>
+        </div>
+        <div class="yhn-row">
+          <span>自定义页面背景色</span>
+          <input type="text" class="yhn-input" data-cfg-input="customBgColor" value="${escHtml(c.customBgColor)}" placeholder="如 #f5f7fa" />
+        </div>
+        <div class="yhn-row">
+          <span>清理本地预览缓存</span>
+          <button type="button" class="yhn-btn small" data-clear-cache="1">清理缓存</button>
+        </div>
+      `;
+    } else {
+      const u = state.updateInfo;
+      const updateStatusHtml = !RAW_SCRIPT_URL
+        ? '<div class="yhn-update-banner">本地测试版，更新已关闭</div>'
+        : u
+        ? (u.hasUpdate
+            ? `<div class="yhn-update-banner has-new"><span>🎉 发现新版本 <b>v${escHtml(u.latest)}</b>（当前 v${SCRIPT_VERSION}）</span><button type="button" class="yhn-btn small" data-install-update="1">一键更新</button></div>`
+            : `<div class="yhn-update-banner"><span>✅ 当前已是最新版本 v${SCRIPT_VERSION}</span><button type="button" class="yhn-btn link small" data-check-update="1">重新检查</button></div>`)
+        : `<div class="yhn-update-banner"><span>当前版本：<b>v${SCRIPT_VERSION}</b></span><button type="button" class="yhn-btn small" data-check-update="1">检查更新</button></div>`;
+      bodyHtml = `
+        <div class="yhn-about">
+          <h3>Yaohuo Kit v${SCRIPT_VERSION} (妖火增强脚本)</h3>
+          ${updateStatusHtml}
+          <p>纯原生零外部 CDN 依赖实现，适配妖火网 PC/移动端浏览器（<a href="https://github.com/juxiag/yaohuo-kit" target="_blank" style="color:var(--yhn-primary)">GitHub 仓库</a>）：</p>
+          <ul>
+            <li>弹框快速看帖，支持悬浮预加载、渐进秒开与 ESC / 返回键关闭</li>
+            <li>基于妖火精确楼层引用构建楼中楼嵌套与上下文对话抽屉，支持 4 套视觉风格切换</li>
+            <li>图片点击灯箱缩放、多图类 TG 宫格自动折叠、一键保存帖子（MD/PDF/HTML/长图）</li>
+            <li><b>安全声明：</b>绝不包含任何自动回复、自动发帖或自动刷楼逻辑。</li>
+          </ul>
+        </div>
+      `;
+    }
+
+    settingOverlay.style.display = 'flex';
+    settingOverlay.innerHTML = `
+      <div class="yhn-setting-box">
+        <div class="yhn-setting-head">
+          <span>Yaohuo Kit 脚本设置</span>
+          <span class="yhn-close-x" data-close-setting="1">✕</span>
+        </div>
+        <div class="yhn-setting-body">
+          <div class="yhn-setting-tabs">
+            <div class="yhn-tab ${t === 0 ? 'active' : ''}" data-setting-tab="0">列表</div>
+            <div class="yhn-tab ${t === 1 ? 'active' : ''}" data-setting-tab="1">主题</div>
+            <div class="yhn-tab ${t === 2 ? 'active' : ''}" data-setting-tab="2">其他</div>
+            <div class="yhn-tab ${t === 3 ? 'active' : ''}" data-setting-tab="3">关于</div>
+          </div>
+          <div class="yhn-setting-content">${bodyHtml}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ==================== 信箱弹框 ====================
+  async function openInboxModal() {
+    inboxOverlay.style.display = 'flex';
+    inboxOverlay.innerHTML = `
+      <div class="yhn-inbox-box">
+        <div class="yhn-setting-head"><span>妖火信箱</span><span class="yhn-close-x" data-close-inbox="1">✕</span></div>
+        <div class="yhn-center-pad"><div class="yhn-loading"></div></div>
+      </div>
+    `;
+    try {
+      const res = await fetch(`${location.origin}/bbs/messagelist.aspx`, { credentials: 'same-origin' });
+      const doc = parseHtmlToDoc(await res.text());
+      const rows = [];
+      doc.querySelectorAll('a.msglist-row').forEach((a) => {
+        const text = (a.querySelector('.msglist-text') || a).textContent.trim();
+        const from = a.querySelector('.msglist-from') ? a.querySelector('.msglist-from').textContent.trim() : '';
+        const time = a.querySelector('.msglist-time') ? a.querySelector('.msglist-time').textContent.trim() : '';
+        rows.push({ href: a.getAttribute('href'), text, from, time });
+      });
+      inboxOverlay.innerHTML = `
+        <div class="yhn-inbox-box">
+          <div class="yhn-setting-head">
+            <span>妖火信箱 (${rows.length})</span>
+            <div>
+              <a href="/bbs/messagelist.aspx" target="_blank" style="font-size:13px;margin-right:12px;color:var(--yhn-primary)">完整信箱 ↗</a>
+              <span class="yhn-close-x" data-close-inbox="1">✕</span>
+            </div>
+          </div>
+          <div class="yhn-inbox-list">
+            ${rows.length ? rows.map((m) => `
+              <a class="yhn-inbox-item" href="${escHtml(m.href)}" target="_blank">
+                <div class="yhn-inbox-text">${escHtml(m.text)}</div>
+                <div class="yhn-inbox-meta"><span>${escHtml(m.from)}</span><span>${escHtml(m.time)}</span></div>
+              </a>
+            `).join('') : `<div class="yhn-empty">暂无消息</div>`}
+          </div>
+        </div>
+      `;
+    } catch (e) {
+      showToast('加载信箱失败', 'error');
+      inboxOverlay.style.display = 'none';
+    }
+  }
+
+  // ==================== 保存帖子（Markdown / PDF / HTML / 长图 PNG） ====================
+  function sanitizeFilename(name) {
+    return String(name || 'yaohuo-post')
+      .replace(/[\\/:*?"<>|\r\n]+/g, '_')
+      .trim()
+      .slice(0, 60) || 'yaohuo-post';
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      a.remove();
+      URL.revokeObjectURL(url);
+    }, 1000);
+  }
+
+  function htmlToMarkdown(html) {
+    if (!html) return '';
+    const doc = parseHtmlToDoc(`<div>${html}</div>`);
+    const root = doc.body.firstChild;
+
+    const walk = (node) => {
+      if (node.nodeType === 3) {
+        return node.textContent;
+      }
+      if (node.nodeType !== 1) return '';
+      const tag = node.tagName.toUpperCase();
+
+      if (node.classList.contains('CopyButton') || node.classList.contains('reply-quote-chat')) return '';
+      if (tag === 'BR') return '\n';
+      if (tag === 'HR') return '\n---\n';
+
+      if (tag === 'PRE') {
+        const codeEl = node.querySelector('code') || node;
+        const codeText = codeEl.textContent.replace(/\n$/, '');
+        return `\n\`\`\`\n${codeText}\n\`\`\`\n\n`;
+      }
+      if (tag === 'CODE') {
+        return '`' + node.textContent + '`';
+      }
+      if (tag === 'IMG') {
+        const src = node.getAttribute('src') || '';
+        if (!src) return '';
+        const absUrl = new URL(src, location.origin).href;
+        const alt = node.getAttribute('alt') || '图片';
+        return `![${alt}](${absUrl})`;
+      }
+      if (tag === 'A') {
+        const href = node.getAttribute('href') || '';
+        const inner = Array.from(node.childNodes).map(walk).join('').trim();
+        if (!href || href.startsWith('javascript:')) return inner;
+        const absUrl = new URL(href, location.origin).href;
+        return inner ? `[${inner}](${absUrl})` : absUrl;
+      }
+      if (tag === 'STRONG' || tag === 'B') {
+        const inner = Array.from(node.childNodes).map(walk).join('').trim();
+        return inner ? `**${inner}**` : '';
+      }
+      if (tag === 'EM' || tag === 'I') {
+        const inner = Array.from(node.childNodes).map(walk).join('').trim();
+        if (node.classList.contains('rq-ph')) return `[${inner}] `;
+        return inner ? `*${inner}*` : '';
+      }
+      if (tag === 'BLOCKQUOTE' || node.classList.contains('reply-quote')) {
+        const inner = Array.from(node.childNodes).map(walk).join('').trim().replace(/\n/g, '\n> ');
+        return inner ? `\n> ${inner}\n\n` : '';
+      }
+      if (/^H[1-6]$/.test(tag)) {
+        const lv = Number(tag[1]);
+        const inner = Array.from(node.childNodes).map(walk).join('').trim();
+        return `\n${'#'.repeat(lv)} ${inner}\n\n`;
+      }
+      if (tag === 'LI') {
+        const inner = Array.from(node.childNodes).map(walk).join('').trim();
+        return `- ${inner}\n`;
+      }
+
+      const inner = Array.from(node.childNodes).map(walk).join('');
+      if (['P', 'DIV', 'SECTION', 'UL', 'OL'].includes(tag)) {
+        return inner.trim() ? `${inner.trim()}\n\n` : '';
+      }
+      return inner;
+    };
+
+    return walk(root).replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function exportPostAsMarkdown(includeReplies) {
+    const p = state.post;
+    flushPages(p);
+    const lines = [
+      `# ${p.title || '妖火帖子'}`,
+      '',
+      `- **板块**：${p.node.title || '妖火论坛'}`,
+      `- **楼主**：${p.member.username || '未知'}${p.member.uid ? ` (ID:${p.member.uid})` : ''}`,
+      `- **时间**：${p.createDate || '未知'}`,
+      `- **阅读**：${p.clickCount || 0}  |  **回复**：${p.totalReplies || p.replyCount}`,
+      `- **原帖链接**：${p.href || `${location.origin}/bbs-${p.id}.html`}`,
+      '',
+      '---',
+      '',
+      htmlToMarkdown(p.contentHtml) || '（无正文内容）',
+      ''
+    ];
+
+    if (includeReplies && p.replyList.length) {
+      lines.push('---', '', `## 回复列表（共 ${p.replyList.length} 条已加载）`, '');
+      p.replyList.forEach((r) => {
+        const opMark = r.isOp ? ' [楼主]' : '';
+        const refMark = r.replyFloor > 0 ? `（回复 #${r.replyFloor}楼）` : '';
+        lines.push(`### #${r.floor}楼 ${r.username}${r.uid ? ` (#${r.uid})` : ''}${opMark} · ${r.date}${refMark}`);
+        lines.push('');
+        lines.push(htmlToMarkdown(r.hideCallUserReplyContent || r.reply_content) || '（空）');
+        lines.push('');
+      });
+    }
+
+    const md = lines.join('\n');
+    const filename = `${sanitizeFilename(p.title)}_bbs-${p.id}.md`;
+    downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), filename);
+    showToast(`已导出 Markdown：${filename}`, 'success');
+  }
+
+  function buildPrintableHtml(includeReplies, forPrint = false) {
+    const p = state.post;
+    flushPages(p);
+    const repliesHtml = (includeReplies && p.replyList.length)
+      ? `<section class="replies"><h2>回复列表（共 ${p.replyList.length} 条）</h2>${p.replyList.map((r) => `
+          <article class="reply">
+            <div class="reply-head">
+              <span class="nick ${r.isOp ? 'op' : ''}">${escHtml(r.username)}</span>
+              ${r.uid ? `<span class="meta">#${escHtml(r.uid)}</span>` : ''}
+              ${r.isOp ? `<span class="badge">楼主</span>` : ''}
+              <span class="meta">${escHtml(r.date)}</span>
+              <span class="floor">#${r.floor}楼</span>
+            </div>
+            <div class="reply-body">${r.reply_content}</div>
+          </article>
+        `).join('')}</section>`
+      : '';
+
+    const endNoticeHtml = p.endNotice ? renderEndNoticeHtml(p.endNotice) : '';
+    const endNoticeStyle = p.endNotice ? `
+  .yhn-end-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 9px 14px; margin-bottom: 14px; border-radius: 10px; font-size: 13px; line-height: 1.5; border: 1px solid #e2e8f0; background: #f8fafc; color: #1e293b; }
+  .yhn-end-notice.is-ended { align-items: flex-start; background: linear-gradient(90deg, rgba(245,158,11,0.11), rgba(245,158,11,0.04)); border-color: rgba(217,119,6,0.24); color: #78350f; }
+  .yhn-end-notice.is-edited { background: linear-gradient(90deg, rgba(37,99,235,0.065), rgba(37,99,235,0.02)); border-color: rgba(37,99,235,0.18); color: #1e293b; }
+  .yhn-end-badge { flex-shrink: 0; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; letter-spacing: 0.02em; white-space: nowrap; background: #f1f5f9; color: #64748b; }
+  .yhn-end-notice.is-ended .yhn-end-badge { background: #d97706; color: #fff; margin-top: 1px; }
+  .yhn-end-notice.is-edited .yhn-end-badge { background: rgba(37,99,235,0.12); color: #2563eb; }
+  .yhn-end-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .yhn-end-reason { font-weight: 600; word-break: break-word; }
+  .yhn-end-meta { font-size: 12px; opacity: 0.82; word-break: break-word; }
+  .yhn-end-inline { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 5px; min-width: 0; }
+  .yhn-end-actor { font-weight: 600; color: #1e293b; }
+  .yhn-end-action { color: #64748b; }
+  .yhn-end-time { margin-left: auto; font-size: 12px; color: #94a3b8; font-variant-numeric: tabular-nums; white-space: nowrap; }
+` : '';
+
+    return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="referrer" content="no-referrer" />
+<title>${escHtml(p.title || '妖火帖子')}</title>
+<style>
+  @page { margin: 14mm; }
+  body {
+    max-width: 820px; margin: 0 auto; padding: 24px 18px 48px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14.5px; line-height: 1.75; color: #1e293b; background: #fff;
+  }
+  h1 { font-size: 22px; margin: 0 0 10px; line-height: 1.4; }
+  .post-meta { font-size: 13px; color: #64748b; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0; margin-bottom: 18px; }
+  .post-meta a { color: #2563eb; text-decoration: none; }
+  .post-body img, .reply-body img { max-width: 100%; height: auto; border-radius: 5px; }
+  .post-body img.ubbemoji, .reply-body img.ubbemoji { display: inline; vertical-align: middle; }
+  pre.CodeContainer, pre {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 12px;
+    overflow-x: auto; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-all;
+    break-inside: avoid;
+  }
+  .CopyButton, .reply-quote-chat { display: none !important; }
+  .replies { margin-top: 28px; border-top: 2px solid #e2e8f0; padding-top: 14px; }
+  .replies h2 { font-size: 16px; margin: 0 0 12px; color: #334155; }
+  .reply { padding: 12px 0; border-bottom: 1px solid #f1f5f9; break-inside: avoid; }
+  .reply-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 4px; }
+  .nick { font-weight: 600; color: #2b6cb0; }
+  .nick.op { color: #1d4ed8; }
+  .meta { font-size: 12px; color: #94a3b8; }
+  .badge { font-size: 11px; padding: 0 5px; border-radius: 4px; background: rgba(37,99,235,0.12); color: #2563eb; font-weight: 600; }
+  .floor { margin-left: auto; font-size: 12px; color: #64748b; background: #f1f5f9; padding: 1px 7px; border-radius: 10px; }
+  .reply-quote { background: #f8fafc; border-left: 3px solid #2563eb; padding: 5px 10px; margin: 0 0 6px; font-size: 12.5px; color: #64748b; }
+  .rq-ph { font-style: normal; font-size: 11px; padding: 0 4px; margin-right: 4px; border-radius: 3px; background: rgba(37,99,235,0.1); color: #2563eb; }
+${endNoticeStyle}</style>
+</head>
+<body>
+  <header>
+    <h1>${escHtml(p.title || '妖火帖子')}</h1>
+    <div class="post-meta">
+      板块：${escHtml(p.node.title || '妖火论坛')} · 楼主：<b>${escHtml(p.member.username || '未知')}</b>${p.member.uid ? ` (ID:${escHtml(p.member.uid)})` : ''} · ${escHtml(p.createDate || '')} · 阅 ${p.clickCount || 0} · <a href="${escHtml(p.href || `${location.origin}/bbs-${p.id}.html`)}" target="_blank">原帖链接</a>
+    </div>
+  </header>
+  <main class="post-body">${endNoticeHtml}${p.contentHtml || ''}</main>
+  ${repliesHtml}
+  ${forPrint ? `<script>window.addEventListener('load', () => { setTimeout(() => window.print(), 350); });</script>` : ''}
+</body>
+</html>`;
+  }
+
+  function exportPostAsHtml(includeReplies) {
+    const html = buildPrintableHtml(includeReplies, false);
+    const filename = `${sanitizeFilename(state.post.title)}_bbs-${state.post.id}.html`;
+    downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), filename);
+    showToast(`已导出离线网页：${filename}`, 'success');
+  }
+
+  function exportPostAsPdf(includeReplies) {
+    const html = buildPrintableHtml(includeReplies, true);
+    const win = window.open('', '_blank');
+    if (!win) {
+      return showToast('浏览器拦截了打印窗口，请允许弹窗后重试', 'warning');
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    showToast('已打开打印预览，请选择「另存为 PDF」', 'success');
+  }
+
+  function fetchImageAsBitmap(url) {
+    return new Promise((resolve) => {
+      const absUrl = new URL(url, location.origin).href;
+      const loadFromBlob = (blob) => {
+        const objUrl = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => { URL.revokeObjectURL(objUrl); resolve(img); };
+        img.onerror = () => { URL.revokeObjectURL(objUrl); resolve(null); };
+        img.src = objUrl;
+      };
+      if (typeof GM_xmlhttpRequest === 'function') {
+        GM_xmlhttpRequest({
+          method: 'GET',
+          url: absUrl,
+          responseType: 'blob',
+          headers: { Referer: '' },
+          onload: (res) => {
+            if (res.status >= 200 && res.status < 300 && res.response) loadFromBlob(res.response);
+            else resolve(null);
+          },
+          onerror: () => resolve(null)
+        });
+      } else {
+        fetch(absUrl).then((r) => r.ok ? r.blob() : null).then((b) => b ? loadFromBlob(b) : resolve(null)).catch(() => resolve(null));
+      }
+    });
+  }
+
+  async function exportPostAsImage(includeReplies) {
+    showToast('正在生成高清长图，请稍候...', 'info');
+    const p = state.post;
+    flushPages(p);
+    const width = 820;
+    const padX = 36;
+    const contentW = width - padX * 2;
+    const dpr = Math.min(window.devicePixelRatio || 2, 2);
+
+    // 临时 canvas 用于测量文本换行
+    const measureCanvas = document.createElement('canvas');
+    const mCtx = measureCanvas.getContext('2d');
+
+    const wrapLines = (text, font, maxW) => {
+      mCtx.font = font;
+      const out = [];
+      String(text || '').split('\n').forEach((para) => {
+        if (!para) { out.push(''); return; }
+        let line = '';
+        for (const ch of Array.from(para)) {
+          if (mCtx.measureText(line + ch).width > maxW && line) {
+            out.push(line);
+            line = ch;
+          } else {
+            line += ch;
+          }
+        }
+        if (line) out.push(line);
+      });
+      return out;
+    };
+
+    const blocks = [];
+    let y = 36;
+
+    // 标题
+    const titleFont = 'bold 24px "PingFang SC","Microsoft YaHei",sans-serif';
+    const titleLines = wrapLines(p.title || '妖火帖子', titleFont, contentW);
+    blocks.push({ type: 'text', lines: titleLines, font: titleFont, color: '#0f172a', lh: 34, y });
+    y += titleLines.length * 34 + 10;
+
+    // 元信息
+    const metaFont = '13px "PingFang SC","Microsoft YaHei",sans-serif';
+    const metaStr = `${p.node.title || '妖火论坛'} · 楼主：${p.member.username || '未知'}${p.member.uid ? ` (#${p.member.uid})` : ''} · ${p.createDate || ''} · ${p.clickCount || 0}阅`;
+    const metaLines = wrapLines(metaStr, metaFont, contentW);
+    blocks.push({ type: 'text', lines: metaLines, font: metaFont, color: '#64748b', lh: 20, y });
+    y += metaLines.length * 20 + 16;
+    blocks.push({ type: 'hr', y });
+    y += 18;
+
+    // 解析正文文本与图片（最多嵌入 10 张正文图避免 canvas 超限）
+    const bodyDoc = parseHtmlToDoc(`<div>${p.contentHtml || ''}</div>`);
+    bodyDoc.querySelectorAll('.CopyButton').forEach((el) => el.remove());
+    const bodyFont = '15px "PingFang SC","Microsoft YaHei",sans-serif';
+    const bodyText = (bodyDoc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+    if (bodyText) {
+      const bLines = wrapLines(bodyText, bodyFont, contentW);
+      blocks.push({ type: 'text', lines: bLines, font: bodyFont, color: '#1e293b', lh: 26, y });
+      y += bLines.length * 26 + 14;
+    }
+
+    const imgEls = Array.from(bodyDoc.querySelectorAll('img')).filter((im) => isContentImage(im)).slice(0, 10);
+    for (const im of imgEls) {
+      const src = im.getAttribute('src');
+      if (!src) continue;
+      const bmp = await fetchImageAsBitmap(src);
+      if (bmp && bmp.width > 0 && bmp.height > 0) {
+        const scale = Math.min(1, contentW / bmp.width, 460 / bmp.height);
+        const dw = Math.round(bmp.width * scale);
+        const dh = Math.round(bmp.height * scale);
+        blocks.push({ type: 'img', img: bmp, x: padX, y, w: dw, h: dh });
+        y += dh + 14;
+      }
+    }
+
+    // 回复区（最多绘制前 30 条避免超出浏览器 Canvas 最大高度限制）
+    if (includeReplies && p.replyList.length) {
+      const maxReplies = Math.min(p.replyList.length, 30);
+      y += 8;
+      blocks.push({ type: 'hr', y });
+      y += 20;
+      const secFont = 'bold 16px "PingFang SC","Microsoft YaHei",sans-serif';
+      blocks.push({ type: 'text', lines: [`回复精选（展示 ${maxReplies}/${p.replyList.length} 条）`], font: secFont, color: '#334155', lh: 24, y });
+      y += 32;
+
+      const nickFont = 'bold 13px "PingFang SC","Microsoft YaHei",sans-serif';
+      const repFont = '14px "PingFang SC","Microsoft YaHei",sans-serif';
+      for (let i = 0; i < maxReplies; i++) {
+        const r = p.replyList[i];
+        const head = `#${r.floor}楼 ${r.username}${r.isOp ? ' [楼主]' : ''} · ${r.date}`;
+        blocks.push({ type: 'text', lines: [head], font: nickFont, color: r.isOp ? '#1d4ed8' : '#2b6cb0', lh: 20, y });
+        y += 22;
+        const rDoc = parseHtmlToDoc(`<div>${r.hideCallUserReplyContent || r.reply_content || ''}</div>`);
+        const rText = (rDoc.body.textContent || '').trim() || '[图片/表情]';
+        const rLines = wrapLines(rText, repFont, contentW - 12);
+        blocks.push({ type: 'text', lines: rLines, font: repFont, color: '#1e293b', lh: 23, y, indent: 12 });
+        y += rLines.length * 23 + 14;
+        if (y > 12000) break;
+      }
+    }
+
+    // 底部水印
+    y += 8;
+    blocks.push({ type: 'hr', y });
+    y += 18;
+    blocks.push({ type: 'text', lines: [`保存自妖火网 · ${p.href || `${location.origin}/bbs-${p.id}.html`}`], font: metaFont, color: '#94a3b8', lh: 18, y });
+    y += 34;
+
+    const finalH = Math.min(y, 14000);
+    const canvas = document.createElement('canvas');
+    canvas.width = width * dpr;
+    canvas.height = finalH * dpr;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+
+    // 白底
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, finalH);
+
+    blocks.forEach((b) => {
+      if (b.type === 'hr') {
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padX, b.y);
+        ctx.lineTo(width - padX, b.y);
+        ctx.stroke();
+      } else if (b.type === 'text') {
+        ctx.font = b.font;
+        ctx.fillStyle = b.color;
+        ctx.textBaseline = 'top';
+        const x = padX + (b.indent || 0);
+        b.lines.forEach((line, idx) => {
+          ctx.fillText(line, x, b.y + idx * b.lh);
+        });
+      } else if (b.type === 'img') {
+        ctx.drawImage(b.img, b.x, b.y, b.w, b.h);
+      }
+    });
+
+    canvas.toBlob((blob) => {
+      if (!blob) return showToast('长图生成失败，请改用 PDF 或 Markdown 导出', 'error');
+      const filename = `${sanitizeFilename(p.title)}_bbs-${p.id}.png`;
+      downloadBlob(blob, filename);
+      showToast(`已保存长图：${filename}`, 'success');
+    }, 'image/png');
+  }
+
+  function openSaveModal() {
+    const p = state.post;
+    flushPages(p);
+    if (!p || !p.id) return showToast('当前没有可保存的帖子', 'warning');
+    saveOverlay.style.display = 'flex';
+    saveOverlay.innerHTML = `
+      <div class="yhn-confirm-card yhn-save-card">
+        <div class="yhn-setting-head" style="padding:0 0 12px;margin-bottom:12px">
+          <span>💾 保存帖子</span>
+          <span class="yhn-close-x" data-close-save="1">✕</span>
+        </div>
+        <div class="yhn-save-title">${escHtml(p.title || '妖火帖子')}</div>
+        <label class="yhn-save-opt">
+          <input type="checkbox" class="yhn-save-with-replies" checked />
+          <span>同时包含已加载的回复（当前 ${p.replyList.length}/${p.totalReplies || p.replyList.length} 条）</span>
+        </label>
+        <div class="yhn-save-grid">
+          <button type="button" class="yhn-save-item" data-export-fmt="md">
+            <b>📝 Markdown (.md)</b>
+            <span>适合 Obsidian / Notion / 笔记归档</span>
+          </button>
+          <button type="button" class="yhn-save-item" data-export-fmt="pdf">
+            <b>📄 导出 PDF</b>
+            <span>高清排版、文字可选、图片零跨域</span>
+          </button>
+          <button type="button" class="yhn-save-item" data-export-fmt="html">
+            <b>🌐 离线网页 (.html)</b>
+            <span>单文件归档，保留完整样式与代码块</span>
+          </button>
+          <button type="button" class="yhn-save-item" data-export-fmt="png">
+            <b>🖼️ 分享长图 (.png)</b>
+            <span>生成高清卡片长图，方便转发留档</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  // ==================== 更新检查（每 12 小时自动静默检查 + 手动检查） ====================
+  function compareSemver(a, b) {
+    const split = (v) => {
+      const s = String(v || '0').trim();
+      const idx = s.indexOf('-');
+      return {
+        core: (idx >= 0 ? s.slice(0, idx) : s).split('.').map((n) => Number(n) || 0),
+        pre: idx >= 0 ? s.slice(idx + 1).split('.') : []
+      };
+    };
+    const va = split(a);
+    const vb = split(b);
+    const coreLen = Math.max(va.core.length, vb.core.length);
+    for (let i = 0; i < coreLen; i++) {
+      const ca = va.core[i] || 0;
+      const cb = vb.core[i] || 0;
+      if (ca !== cb) return ca > cb ? 1 : -1;
+    }
+    if (!va.pre.length && !vb.pre.length) return 0;
+    if (!va.pre.length) return 1;
+    if (!vb.pre.length) return -1;
+    const preLen = Math.max(va.pre.length, vb.pre.length);
+    for (let i = 0; i < preLen; i++) {
+      const pa = va.pre[i];
+      const pb = vb.pre[i];
+      if (pa === undefined) return -1;
+      if (pb === undefined) return 1;
+      const na = /^\d+$/.test(pa) ? Number(pa) : null;
+      const nb = /^\d+$/.test(pb) ? Number(pb) : null;
+      if (na !== null && nb !== null) {
+        if (na !== nb) return na > nb ? 1 : -1;
+      } else if (pa !== pb) {
+        return pa > pb ? 1 : -1;
+      }
+    }
+    return 0;
+  }
+
+  function updateFabBadge() {
+    const btn = document.getElementById('yhn-setting-fab');
+    if (!btn) return;
+    const hasNew = !!(state.updateInfo && state.updateInfo.hasUpdate);
+    btn.classList.toggle('has-update', hasNew);
+    if (hasNew) {
+      const ver = state.updateInfo.latest ? ` v${escHtml(state.updateInfo.latest)}` : '';
+      btn.innerHTML = `${escHtml(FAB_LABEL)}<span class="yhn-fab-update-pill"><span class="yhn-fab-dot"></span>更新${ver}</span>`;
+      btn.title = `发现新版本${ver}，点击前往更新`;
+    } else {
+      btn.textContent = FAB_LABEL;
+      btn.title = '打开 Yaohuo Kit 脚本设置';
+    }
+  }
+
+  function positionFabGroup() {
+    const group = appRoot && appRoot.querySelector('.yhn-fab-group');
+    if (!group) return;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    if (document.body.classList.contains('yhn-hide-origin-post') || vw <= 768) {
+      group.style.right = '';
+      return;
+    }
+    const rect = document.body.getBoundingClientRect();
+    if (rect.width > 0 && rect.width < vw - 40) {
+      const rightOffset = Math.max(16, Math.round(vw - rect.right + 14));
+      group.style.right = `${rightOffset}px`;
+    } else {
+      group.style.right = '';
+    }
+  }
+
+  function checkForUpdates(manual = false) {
+    if (!RAW_SCRIPT_URL) return;
+    const CACHE_TTL = 12 * 3600 * 1000;
+    if (!manual) {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.UPDATE);
+        if (raw) {
+          const saved = JSON.parse(raw);
+          if (saved && Date.now() - saved.checkedAt < CACHE_TTL) {
+            state.updateInfo = {
+              latest: saved.latest,
+              hasUpdate: compareSemver(saved.latest, SCRIPT_VERSION) > 0,
+              checkedAt: saved.checkedAt
+            };
+            updateFabBadge();
+            return;
+          }
+        }
+      } catch (e) {}
+    } else {
+      showToast('正在检查 GitHub 最新版本...', 'info');
+    }
+
+    const handleText = (text) => {
+      const m = String(text || '').match(/^\/\/\s+@version\s+(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)[ \t]*\r?$/m);
+      if (!m) {
+        if (manual) showToast('检查更新失败：未解析到版本号', 'error');
+        return;
+      }
+      const latest = m[1].trim();
+      const hasUpdate = compareSemver(latest, SCRIPT_VERSION) > 0;
+      state.updateInfo = { latest, hasUpdate, checkedAt: Date.now() };
+      try { localStorage.setItem(STORAGE_KEYS.UPDATE, JSON.stringify(state.updateInfo)); } catch (e) {}
+      updateFabBadge();
+      if (settingOverlay && settingOverlay.style.display !== 'none') renderSettingModal(true);
+      if (hasUpdate) {
+        showToast(`发现 Yaohuo Kit 新版本 v${latest}，可在「设置 → 关于」一键更新`, 'success');
+      } else if (manual) {
+        showToast(`当前已是最新版本 v${SCRIPT_VERSION}`, 'success');
+      }
+    };
+
+    const url = `${RAW_SCRIPT_URL}?t=${Date.now()}`;
+    if (typeof GM_xmlhttpRequest === 'function') {
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url,
+        headers: { 'Cache-Control': 'no-cache' },
+        timeout: 8000,
+        onload: (res) => {
+          if (res.status >= 200 && res.status < 300) handleText(res.responseText);
+          else if (manual) showToast(`检查更新失败（HTTP ${res.status}）`, 'error');
+        },
+        onerror: () => { if (manual) showToast('检查更新失败，请检查网络连接', 'error'); },
+        ontimeout: () => { if (manual) showToast('检查更新超时，请稍后再试', 'warning'); }
+      });
+    } else {
+      fetch(url)
+        .then((r) => (r.ok ? r.text() : Promise.reject(r.status)))
+        .then(handleText)
+        .catch(() => { if (manual) showToast('检查更新失败，请检查网络连接', 'error'); });
+    }
+  }
+
+  // ==================== 添加用户标签弹窗 ====================
+  function openTagModal(key, name) {
+    tagOverlay.style.display = 'flex';
+    tagOverlay.innerHTML = `
+      <div class="yhn-confirm-card">
+        <h3>添加用户标签</h3>
+        <p style="margin:6px 0">用户：<b>${escHtml(name || key)}</b></p>
+        <input type="text" class="yhn-input full yhn-tag-input" placeholder="输入标签内容，回车确认" />
+        <div class="yhn-confirm-btns">
+          <button type="button" class="yhn-btn link small" data-close-tag="1">取消</button>
+          <button type="button" class="yhn-btn small" data-save-tag="1">确定</button>
+        </div>
+      </div>
+    `;
+    const inp = tagOverlay.querySelector('.yhn-tag-input');
+    inp.focus();
+    const save = () => {
+      const val = inp.value.trim();
+      if (!val) return showToast('请输入标签内容', 'warning');
+      const arr = state.tags[key] || [];
+      if (arr.includes(val)) return showToast('标签已存在', 'warning');
+      arr.push(val);
+      state.tags[key] = arr;
+      saveTags(state.tags);
+      tagOverlay.style.display = 'none';
+      if (state.showDetail) updateTags(key);
+      enhanceMemberPage();
+      showToast('标签已添加', 'success');
+    };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+    tagOverlay.querySelector('[data-save-tag]').onclick = save;
+  }
+
+  // ==================== 图片灯箱（支持相册左右切图、长图适宽滚动与缩放） ====================
+  const previewState = {
+    list: [],
+    index: 0,
+    scale: 1,
+    mode: 'fit', // fit | width
+    isLong: false,
+    naturalWidth: 0,
+    naturalHeight: 0,
+    prevBodyOverflow: null,
+    isSwapping: false
+  };
+  let lastPreviewCloseAt = 0;
+  let previewSwipedAt = 0;
+  let previewSwapToken = 0;
+  let previewPreloadNodes = [];
+
+  function preloadPreviewNeighbors() {
+    previewPreloadNodes = [];
+    const total = previewState.list.length;
+    if (total <= 1) return;
+    const seen = new Set();
+    [(previewState.index - 1 + total) % total, (previewState.index + 1) % total].forEach((idx) => {
+      const src = previewState.list[idx];
+      if (!src || seen.has(src)) return;
+      seen.add(src);
+      const im = new Image();
+      im.referrerPolicy = 'no-referrer';
+      im.decoding = 'async';
+      im.src = src;
+      previewPreloadNodes.push(im);
+    });
+  }
+
+  function closeImagePreview() {
+    lastPreviewCloseAt = Date.now();
+    previewSwapToken++;
+    previewState.isSwapping = false;
+    previewPreloadNodes = [];
+    previewState.list = [];
+    previewState.index = 0;
+    previewState.scale = 1;
+    previewState.mode = 'fit';
+    previewState.isLong = false;
+    previewState.naturalWidth = 0;
+    previewState.naturalHeight = 0;
+    previewOverlay.style.display = 'none';
+    previewOverlay.innerHTML = '';
+    if (previewState.prevBodyOverflow !== null) {
+      document.body.style.overflow = previewState.prevBodyOverflow;
+      previewState.prevBodyOverflow = null;
+    }
+  }
+
+  function applyPreviewImageLayout(resetScroll = false) {
+    if (!previewOverlay) return;
+    const stage = previewOverlay.querySelector('.yhn-preview-stage');
+    const img = previewOverlay.querySelector('.yhn-preview-img');
+    if (!stage || !img) return;
+    const preservedTransform = previewState.isSwapping ? img.style.transform : null;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    const nw = img.naturalWidth || previewState.naturalWidth || 0;
+    const nh = img.naturalHeight || previewState.naturalHeight || 0;
+    if (nw > 0 && nh > 0) {
+      previewState.naturalWidth = nw;
+      previewState.naturalHeight = nh;
+    }
+    const scale = Math.max(0.3, Math.min(5, previewState.scale || 1));
+    previewState.scale = scale;
+    let scrollable = false;
+    if (previewState.mode === 'width' && nw > 0) {
+      const mobile = vw <= 768;
+      const baseW = mobile
+        ? Math.round(vw * 0.96)
+        : Math.min(vw * 0.9, 760, Math.max(nw, 420));
+      img.style.maxWidth = 'none';
+      img.style.maxHeight = 'none';
+      img.style.width = Math.round(baseW * scale) + 'px';
+      img.style.height = 'auto';
+      img.style.transform = '';
+      scrollable = true;
+    } else if (scale !== 1 && nw > 0) {
+      const maxW = vw * 0.9;
+      const maxH = vh * 0.84;
+      const ratio = Math.min(1, maxW / nw, maxH / nh);
+      const baseW = Math.max(1, nw * ratio);
+      img.style.maxWidth = 'none';
+      img.style.maxHeight = 'none';
+      img.style.width = Math.round(baseW * scale) + 'px';
+      img.style.height = 'auto';
+      img.style.transform = '';
+      scrollable = scale > 1;
+    } else {
+      img.style.width = '';
+      img.style.height = '';
+      img.style.maxWidth = '';
+      img.style.maxHeight = '';
+      img.style.transform = '';
+      scrollable = false;
+    }
+    if (preservedTransform !== null) img.style.transform = preservedTransform;
+    stage.classList.toggle('is-scrollable', scrollable);
+    const modeBtn = previewOverlay.querySelector('[data-preview-fit]');
+    if (modeBtn) modeBtn.textContent = previewState.mode === 'width' ? '适宽' : '完整';
+    const scaleEl = previewOverlay.querySelector('[data-preview-reset]');
+    if (scaleEl) scaleEl.textContent = Math.round(scale * 100) + '%';
+    if (resetScroll) {
+      stage.scrollTop = 0;
+      stage.scrollLeft = 0;
+    }
+  }
+
+  function updatePreviewCounter() {
+    const counter = previewOverlay.querySelector('.yhn-pv-counter');
+    if (counter) counter.textContent = `${previewState.index + 1} / ${previewState.list.length}`;
+  }
+
+  function bindPreviewImageLoad(img) {
+    const onLoad = () => {
+      if (img !== previewOverlay.querySelector('.yhn-preview-img')) return;
+      previewState.naturalWidth = img.naturalWidth || 0;
+      previewState.naturalHeight = img.naturalHeight || 0;
+      const ratio = previewState.naturalHeight / Math.max(1, previewState.naturalWidth);
+      const isLong = previewState.naturalWidth > 0 && ratio >= 2.2;
+      previewState.isLong = isLong;
+      if (isLong) previewState.mode = 'width';
+      applyPreviewImageLayout(true);
+    };
+    img.addEventListener('load', onLoad);
+    if (img.complete && img.naturalWidth) onLoad();
+  }
+
+  function renderImagePreview() {
+    if (!previewState.list.length) {
+      previewOverlay.style.display = 'none';
+      previewOverlay.innerHTML = '';
+      return;
+    }
+    const src = previewState.list[previewState.index];
+    const multi = previewState.list.length > 1;
+    previewOverlay.style.display = 'flex';
+    previewOverlay.innerHTML = `
+      <div class="yhn-preview-stage">
+        <img class="yhn-preview-img" src="${escHtml(src)}" referrerpolicy="no-referrer" />
+      </div>
+      ${multi ? `<div class="yhn-preview-nav prev" data-preview-step="-1" title="上一张 (←)">‹</div>` : ''}
+      ${multi ? `<div class="yhn-preview-nav next" data-preview-step="1" title="下一张 (→)">›</div>` : ''}
+      <div class="yhn-preview-toolbar">
+        <button type="button" class="yhn-pv-btn" data-preview-zoom="-0.25" title="缩小">－</button>
+        <span class="yhn-pv-scale" data-preview-reset="1" title="重置缩放">100%</span>
+        <button type="button" class="yhn-pv-btn" data-preview-zoom="0.25" title="放大">＋</button>
+        <button type="button" class="yhn-pv-btn yhn-pv-mode" data-preview-fit="1" title="切换适宽/完整显示">适宽</button>
+        ${multi ? `<span class="yhn-pv-counter">${previewState.index + 1} / ${previewState.list.length}</span>` : ''}
+      </div>
+      <span class="yhn-preview-close" title="关闭 (ESC)">✕</span>
+    `;
+    const img = previewOverlay.querySelector('.yhn-preview-img');
+    bindPreviewImageLoad(img);
+    applyPreviewImageLayout(true);
+    updatePreviewCounter();
+    preloadPreviewNeighbors();
+  }
+
+  function openImagePreview(src, list = null, index = 0) {
+    previewSwapToken++;
+    previewState.isSwapping = false;
+    if (previewOverlay.style.display === 'none') {
+      previewState.prevBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+    previewState.list = (Array.isArray(list) && list.length) ? list : [src];
+    previewState.index = Math.max(0, Math.min(index, previewState.list.length - 1));
+    previewState.scale = 1;
+    previewState.mode = 'fit';
+    previewState.isLong = false;
+    previewState.naturalWidth = 0;
+    previewState.naturalHeight = 0;
+    renderImagePreview();
+  }
+
+  function stepImagePreview(delta) {
+    if (previewState.list.length <= 1) return;
+    const img = previewOverlay.querySelector('.yhn-preview-img');
+    if (!img) {
+      previewState.index = (previewState.index + delta + previewState.list.length) % previewState.list.length;
+      renderImagePreview();
+      return;
+    }
+    const token = ++previewSwapToken;
+    const outX = delta > 0 ? -70 : 70;
+    const inX = delta > 0 ? 70 : -70;
+    img.style.transition = 'transform 110ms ease-in, opacity 110ms ease-in';
+    img.style.transform = `translate3d(${outX}px, 0, 0)`;
+    img.style.opacity = '0.35';
+    setTimeout(() => {
+      if (token !== previewSwapToken || previewOverlay.style.display === 'none') return;
+      if (img !== previewOverlay.querySelector('.yhn-preview-img')) return;
+      previewState.index = (previewState.index + delta + previewState.list.length) % previewState.list.length;
+      previewState.scale = 1;
+      previewState.mode = 'fit';
+      previewState.isLong = false;
+      previewState.naturalWidth = 0;
+      previewState.naturalHeight = 0;
+      img.style.transition = 'none';
+      img.style.transform = '';
+      img.style.opacity = '0.35';
+      img.src = previewState.list[previewState.index];
+      applyPreviewImageLayout(true);
+      img.style.transform = `translate3d(${inX}px, 0, 0)`;
+      previewState.isSwapping = true;
+      updatePreviewCounter();
+      void img.offsetWidth;
+      img.style.transition = 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease-out';
+      img.style.transform = 'translate3d(0, 0, 0)';
+      img.style.opacity = '1';
+      preloadPreviewNeighbors();
+      setTimeout(() => {
+        if (token === previewSwapToken) previewState.isSwapping = false;
+      }, 180);
+    }, 110);
+  }
+
+  // ==================== 空间页用户标签增强 ====================
+  function enhanceMemberPage() {
+    if (state.pageInfo.pageType !== PageType.Member || !state.config.openTag) return;
+    const card = document.querySelector('.uinfo-profile-card');
+    if (!card) return;
+    let wrap = card.querySelector('.yhn-member-tags');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.className = 'yhn-member-tags';
+      card.appendChild(wrap);
+    }
+    const uid = state.pageInfo.pageData.uid;
+    const nick = ((card.querySelector('.uinfo-nickname') || {}).textContent || uid).trim();
+    const arr = state.tags[uid] || [];
+    wrap.innerHTML = `<span>标签：</span>` +
+      arr.map((t) => `<span class="yhn-user-tag">${escHtml(t)}</span>`).join('') +
+      `<span class="yhn-add-tag visible" style="margin-left:6px;cursor:pointer">+ 添加标签</span>`;
+    wrap.querySelector('.yhn-add-tag').onclick = () => openTagModal(uid, nick);
+  }
+
+  function enterStandalonePost() {
+    state.isStandalone = true;
+    document.body.classList.add('yhn-hide-origin-post');
+    positionFabGroup();
+    openPostDetail(state.pageInfo.pageData.id, location.href, document.title, true);
+  }
+
+  function exitStandalonePost() {
+    restoreNativeReplyBox();
+    state.isStandalone = false;
+    state.showDetail = false;
+    resetDetailJobs();
+    document.body.classList.remove('yhn-hide-origin-post');
+    positionFabGroup();
+    renderPostDetail();
+  }
+
+  function copyTextSafe(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(() => copyTextFallback(text));
+    }
+    return Promise.resolve(copyTextFallback(text));
+  }
+
+  function copyTextFallback(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+  }
+
+  function toggleTelegramAlbum(album) {
+    if (!album) return;
+    const collapsed = album.classList.toggle('is-collapsed');
+    const total = Number(album.dataset.total || 0);
+    const hidden = Math.max(0, total - 6);
+    const countEl = album.querySelector('.yhn-tg-count');
+    const toggleEl = album.querySelector('.yhn-tg-toggle');
+    if (countEl) {
+      countEl.textContent = collapsed
+        ? `🖼️ 共 ${total} 张图片（已折叠 ${hidden} 张）`
+        : `🖼️ 共 ${total} 张图片（已全部展开）`;
+    }
+    if (toggleEl) {
+      toggleEl.textContent = collapsed ? '展开全部 ▾' : '收起图片 ▴';
+    }
+  }
+
+  // ==================== 事件委托 ====================
+  function bindEvents() {
+    // 帖子详情弹框内点击委托
+    modalOverlay.addEventListener('click', (e) => {
+      if (e.target === modalOverlay) {
+        if (Date.now() - lastPreviewCloseAt < 350) return;
+        if (state.config.closePostDetailBySpace) closePostDetail();
+        return;
+      }
+
+      const target = e.target;
+
+      // 妖火原版回复框内部交互完全交还给原版 JS，避免脚本拦截点击/聚焦/表情弹出
+      if (target.closest('#yhn-native-reply-mount')) {
+        return;
+      }
+
+      // 代码块复制按钮（适配妖火 .CodeContainer > .CopyButton）
+      const copyBtn = target.closest('.CopyButton');
+      if (copyBtn) {
+        stopEvent(e);
+        const container = copyBtn.closest('.CodeContainer') || copyBtn.closest('pre');
+        const codeEl = container && (container.querySelector('.CodeSnippet') || container.querySelector('code'));
+        const codeText = codeEl ? codeEl.textContent : '';
+        if (!codeText) return showToast('未找到可复制的代码内容', 'warning');
+        copyTextSafe(codeText).then(() => {
+          showToast('代码已复制', 'success');
+          const img = copyBtn.querySelector('img');
+          if (img) {
+            const origSrc = img.getAttribute('src') || '/NetCSS/SVG/Code/Copy.svg';
+            img.src = '/NetCSS/SVG/Code/Copied.svg';
+            img.classList.add('checkmark');
+            setTimeout(() => {
+              img.classList.remove('checkmark');
+              img.src = origSrc;
+            }, 1200);
+          }
+        });
+        return;
+      }
+
+      // 类 TG 多图相册：展开/收起按钮与 +N 遮罩
+      if (target.dataset && (target.dataset.tgToggle || target.dataset.tgExpand)) {
+        stopEvent(e);
+        toggleTelegramAlbum(target.closest('.yhn-tg-album'));
+        return;
+      }
+
+      // 图片放大仅作用于正文与回复内容区域（绝不拦截编辑器/表情面板内的图片）
+      if (target.tagName === 'IMG' && !target.closest('.yhn-editor') && target.closest('.yhn-html-body, .yhn-tg-album') && isContentImage(target)) {
+        stopEvent(e);
+        const album = target.closest('.yhn-tg-album');
+        if (album) {
+          const allImgs = Array.from(album.querySelectorAll('img.yhn-tg-img')).map((im) => im.src);
+          const idx = Number((target.closest('.yhn-tg-tile') || {}).dataset?.albumIndex || 0);
+          openImagePreview(target.src, allImgs, idx);
+        } else {
+          const postBody = target.closest('.yhn-post-content-body');
+          if (postBody) {
+            const postImgs = Array.from(postBody.querySelectorAll('img')).filter((im) => isContentImage(im));
+            const srcs = postImgs.map((im) => im.src);
+            const idx = Math.max(0, postImgs.indexOf(target));
+            openImagePreview(target.src, srcs, idx);
+          } else {
+            openImagePreview(target.src);
+          }
+        }
+        return;
+      }
+
+      // 移动端「···」按钮：一键展开/收起该楼次级操作（隐藏/上下文/+标签）
+      if (target.closest('[data-toggle-tools]')) {
+        stopEvent(e);
+        const commentEl = target.closest('.yhn-comment');
+        if (commentEl) {
+          const wasOpen = commentEl.classList.contains('is-tools-open');
+          modalOverlay.querySelectorAll('.yhn-comment.is-tools-open').forEach((el) => el.classList.remove('is-tools-open'));
+          if (!wasOpen) commentEl.classList.add('is-tools-open');
+        }
+        return;
+      }
+
+      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key]');
+      if (!btn) {
+        modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
+        // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
+        const authorEl = target.closest('.yhn-author');
+        if (authorEl && !target.closest('a')) {
+          const commentEl = authorEl.closest('.yhn-comment');
+          if (commentEl) {
+            const wasOpen = commentEl.classList.contains('is-tools-open');
+            modalOverlay.querySelectorAll('.yhn-comment.is-tools-open').forEach((el) => el.classList.remove('is-tools-open'));
+            if (!wasOpen) commentEl.classList.add('is-tools-open');
+          }
+        }
+        return;
+      }
+
+      if (btn.dataset.closeModal) return closePostDetail();
+      if (btn.dataset.exitStandalone) return exitStandalonePost();
+      if (btn.dataset.openNewtab) return gmOpenInTab(state.post.href || `${location.origin}/bbs-${state.post.id}.html`, state.config.newTabOpenActive);
+      if (btn.dataset.openSave) return openSaveModal();
+      if (btn.dataset.refreshPost) return openPostDetail(state.post.id, state.post.href, state.post.title, false, true);
+      if (btn.dataset.scrollTop) {
+        if (state.isStandalone) window.scrollTo({ top: 0, behavior: 'smooth' });
+        else modalOverlay.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (btn.dataset.toggleSticky) {
+        state.isSticky = !state.isSticky;
+        return updateReplyBox();
+      }
+      if (btn.dataset.focusReply) {
+        return scrollToAndFocusReplyBox();
+      }
+      if (btn.dataset.toggleFav) return toggleFavorite();
+      if (btn.dataset.copyLink) {
+        const url = state.post.href || `${location.origin}/bbs-${state.post.id}.html`;
+        if (navigator.clipboard) navigator.clipboard.writeText(url);
+        return showToast('帖子链接已复制', 'success');
+      }
+      if (btn.dataset.loadMore) return loadPages('next');
+      if (btn.dataset.loadAll) return loadPages('all');
+      if (btn.dataset.toggleDtMenu) {
+        const menu = btn.parentElement.querySelector('.yhn-dt-menu');
+        if (menu) menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+        return;
+      }
+      if (btn.dataset.setDt !== undefined) {
+        state.config.commentDisplayType = Number(btn.dataset.setDt);
+        saveConfig(state.config);
+        return renderCommentsOnly();
+      }
+      if (btn.dataset.toggleCollapse) {
+        if ((state.config.uiStyle || 'default') === 'reddit') return;
+        const f = Number(btn.dataset.toggleCollapse);
+        if (state.collapsedFloors.has(f)) state.collapsedFloors.delete(f);
+        else state.collapsedFloors.add(f);
+        return updateComment(btn);
+      }
+      if (btn.dataset.toggleDup) {
+        const k = btn.dataset.toggleDup;
+        if (state.expandedDupGroups.has(k)) state.expandedDupGroups.delete(k);
+        else state.expandedDupGroups.add(k);
+        return updateComment(btn);
+      }
+      if (btn.dataset.toggleGroupDup) {
+        state.config.groupDuplicateReplies = !state.config.groupDuplicateReplies;
+        saveConfig(state.config);
+        showToast(state.config.groupDuplicateReplies ? '已开启重复回复聚合折叠' : '已临时展开全部重复回复', 'info');
+        return renderCommentsOnly();
+      }
+      if (btn.dataset.toggleEatCard) {
+        state.eatMeatExpanded = !state.eatMeatExpanded;
+        return renderCommentsOnly();
+      }
+      if (btn.dataset.toggleEatMeatCfg) {
+        state.config.collapseEatMeatReplies = !state.config.collapseEatMeatReplies;
+        saveConfig(state.config);
+        showToast(state.config.collapseEatMeatReplies ? '已开启派币帖吃肉回复折叠' : '已临时展开全部吃肉回复', 'info');
+        return renderCommentsOnly();
+      }
+      if (btn.dataset.hideFloor) {
+        const f = Number(btn.dataset.hideFloor);
+        state.hiddenFloors.add(f);
+        showToast(`已临时隐藏 #${f} 楼`, 'success');
+        return renderCommentsOnly();
+      }
+      if (btn.dataset.contextFloor) {
+        const f = Number(btn.dataset.contextFloor);
+        const found = state.post.byFloor.get(f);
+        if (found) updateRelationPanel(found);
+        return;
+      }
+      if (btn.dataset.closeRelation) return updateRelationPanel();
+      if (btn.dataset.jumpFloor) return jumpToFloor(btn.dataset.jumpFloor, btn.closest('.yhn-relation-panel'));
+      if (btn.dataset.jumpInput) {
+        const inp = modalOverlay.querySelector('.yhn-jump-input');
+        return jumpToFloor(inp ? inp.value : '');
+      }
+      if (btn.dataset.replyFloor) {
+        const f = Number(btn.dataset.replyFloor);
+        const found = state.post.byFloor.get(f);
+        state.replyTarget = found ? { floor: f, username: found.username, uid: found.uid } : { floor: f, username: '', uid: '' };
+        updateReplyBox();
+        scrollToAndFocusReplyBox();
+        return;
+      }
+      if (btn.dataset.clearReplyTarget) {
+        state.replyTarget = null;
+        return updateReplyBox();
+      }
+      if (btn.dataset.addTagKey) {
+        return openTagModal(btn.dataset.addTagKey, btn.dataset.addTagName);
+      }
+      if (btn.dataset.delTagKey) {
+        const k = btn.dataset.delTagKey;
+        const v = btn.dataset.delTagVal;
+        if (state.tags[k]) {
+          state.tags[k] = state.tags[k].filter((x) => x !== v);
+          if (!state.tags[k].length) delete state.tags[k];
+          saveTags(state.tags);
+          updateTags(k);
+        }
+      }
+    });
+
+    // 弹框内楼层跳转回车
+    modalOverlay.addEventListener('keydown', (e) => {
+      if (e.target.classList.contains('yhn-jump-input') && e.key === 'Enter') {
+        jumpToFloor(e.target.value);
+      }
+    });
+
+    // 划词 Base64 解码
+    modalOverlay.addEventListener('mouseup', (e) => {
+      if (!state.config.base64) return;
+      const sel = window.getSelection().toString().trim();
+      if (sel && sel.length >= 4) {
+        const m = sel.match(/([A-Za-z0-9+/=]{4,})/);
+        if (m) {
+          b64Box.dataset.raw = m[1];
+          b64Box.style.left = Math.min(window.innerWidth - 240, Math.max(10, e.clientX)) + 'px';
+          b64Box.style.top = Math.min(window.innerHeight - 80, e.clientY + 18) + 'px';
+          b64Box.innerHTML = `Base64 解码：${escHtml(m[1].slice(0, 24))}${m[1].length > 24 ? '...' : ''}`;
+          b64Box.style.display = 'block';
+        }
+      }
+    });
+
+    b64Box.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const raw = b64Box.dataset.raw || '';
+      if (!raw) return;
+      try {
+        const bin = window.atob(raw);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const text = new TextDecoder('utf-8').decode(bytes);
+        b64Box.innerHTML = `<div class="yhn-b64-res"><div>${escHtml(text)}</div><button type="button" class="yhn-btn small" data-copy-b64="1">复制</button></div>`;
+        b64Box.querySelector('[data-copy-b64]').onclick = (ev) => {
+          ev.stopPropagation();
+          if (navigator.clipboard) navigator.clipboard.writeText(text);
+          showToast('解码结果已复制', 'success');
+          b64Box.style.display = 'none';
+        };
+      } catch (err) {
+        showToast('不是有效的 Base64 字符串', 'error');
+      }
+    });
+
+    // 设置弹窗事件
+    settingOverlay.addEventListener('click', (e) => {
+      if (e.target === settingOverlay || e.target.closest('[data-close-setting]')) {
+        return renderSettingModal(false);
+      }
+      const tabEl = e.target.closest('[data-setting-tab]');
+      if (tabEl) {
+        state.settingTab = Number(tabEl.dataset.settingTab);
+        return renderSettingModal(true);
+      }
+      const toggleEl = e.target.closest('[data-cfg-toggle]');
+      if (toggleEl) {
+        const k = toggleEl.dataset.cfgToggle;
+        state.config[k] = !state.config[k];
+        saveConfig(state.config);
+        applyThemeAndStyle();
+        updateDetailOptions(k);
+        return renderSettingModal(true);
+      }
+      const setEl = e.target.closest('[data-cfg-set]');
+      if (setEl) {
+        const k = setEl.dataset.cfgSet;
+        const v = setEl.dataset.val;
+        state.config[k] = v;
+        saveConfig(state.config);
+        applyThemeAndStyle();
+        updateDetailOptions(k);
+        return renderSettingModal(true);
+      }
+      if (e.target.closest('[data-clear-cache]')) {
+        state.cache = {};
+        localStorage.removeItem(STORAGE_KEYS.CACHE);
+        showToast('已清理本地帖子预览缓存', 'success');
+        return;
+      }
+      if (RAW_SCRIPT_URL && e.target.closest('[data-check-update]')) {
+        checkForUpdates(true);
+        return;
+      }
+      if (RAW_SCRIPT_URL && e.target.closest('[data-install-update]')) {
+        try { localStorage.removeItem(STORAGE_KEYS.UPDATE); } catch (err) {}
+        gmOpenInTab(RAW_SCRIPT_URL, true);
+      }
+    });
+
+    settingOverlay.addEventListener('change', (e) => {
+      if (e.target.dataset.cfgSelect) {
+        state.config[e.target.dataset.cfgSelect] = Number(e.target.value);
+        saveConfig(state.config);
+        updateDetailOptions(e.target.dataset.cfgSelect);
+      } else if (e.target.dataset.cfgInput) {
+        const k = e.target.dataset.cfgInput;
+        state.config[k] = k === 'maxAutoFetchPages' ? Math.max(1, Number(e.target.value) || 4) : e.target.value.trim();
+        saveConfig(state.config);
+        applyThemeAndStyle();
+        updateDetailOptions(k);
+      }
+    });
+
+    inboxOverlay.addEventListener('click', (e) => {
+      if (e.target === inboxOverlay || e.target.closest('[data-close-inbox]')) {
+        inboxOverlay.style.display = 'none';
+      }
+    });
+
+    tagOverlay.addEventListener('click', (e) => {
+      if (e.target === tagOverlay || e.target.closest('[data-close-tag]')) {
+        tagOverlay.style.display = 'none';
+      }
+    });
+
+    saveOverlay.addEventListener('click', (e) => {
+      if (e.target === saveOverlay || e.target.closest('[data-close-save]')) {
+        saveOverlay.style.display = 'none';
+        return;
+      }
+      const fmtBtn = e.target.closest('[data-export-fmt]');
+      if (fmtBtn) {
+        const fmt = fmtBtn.dataset.exportFmt;
+        const withReplies = !!(saveOverlay.querySelector('.yhn-save-with-replies') && saveOverlay.querySelector('.yhn-save-with-replies').checked);
+        saveOverlay.style.display = 'none';
+        if (fmt === 'md') exportPostAsMarkdown(withReplies);
+        else if (fmt === 'pdf') exportPostAsPdf(withReplies);
+        else if (fmt === 'html') exportPostAsHtml(withReplies);
+        else if (fmt === 'png') exportPostAsImage(withReplies);
+      }
+    });
+
+    previewOverlay.addEventListener('click', (e) => {
+      const nav = e.target.closest('[data-preview-step]');
+      if (nav) {
+        e.preventDefault();
+        e.stopPropagation();
+        stepImagePreview(Number(nav.dataset.previewStep));
+        return;
+      }
+      const zoomBtn = e.target.closest('[data-preview-zoom]');
+      if (zoomBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        previewState.scale = Math.min(5, Math.max(0.3, previewState.scale + Number(zoomBtn.dataset.previewZoom || 0)));
+        applyPreviewImageLayout();
+        return;
+      }
+      if (e.target.closest('[data-preview-reset]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        previewState.scale = 1;
+        applyPreviewImageLayout();
+        return;
+      }
+      if (e.target.closest('[data-preview-fit]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        previewState.mode = previewState.mode === 'width' ? 'fit' : 'width';
+        previewState.scale = 1;
+        applyPreviewImageLayout(true);
+        return;
+      }
+      const blank = e.target === previewOverlay ||
+        e.target.classList.contains('yhn-preview-stage') ||
+        e.target.closest('.yhn-preview-close');
+      if (blank) {
+        if (Date.now() - previewSwipedAt < 350) return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeImagePreview();
+      }
+    });
+    previewOverlay.addEventListener('wheel', (e) => {
+      const zoomWheel = e.ctrlKey || e.metaKey || (!previewState.isLong && previewState.scale <= 1);
+      if (!zoomWheel) return;
+      e.preventDefault();
+      previewState.scale = Math.min(5, Math.max(0.3, previewState.scale + (e.deltaY < 0 ? 0.15 : -0.15)));
+      applyPreviewImageLayout();
+    }, { passive: false });
+
+    // 移动端灯箱：轴向锁定左右滑动切图（轻甩速度判定 + 跟手回弹）+ 双击放大/还原
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchStartTime = 0;
+    let touchAxis = '';
+    let touchDeltaX = 0;
+    let lastTapTime = 0;
+    previewOverlay.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+      touchStartTime = Date.now();
+      touchAxis = '';
+      touchDeltaX = 0;
+      const img = previewOverlay.querySelector('.yhn-preview-img');
+      if (img) img.style.transition = 'none';
+    }, { passive: true });
+    previewOverlay.addEventListener('touchmove', (e) => {
+      if (e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - touchStartX;
+      const dy = e.touches[0].clientY - touchStartY;
+      if (!touchAxis) {
+        if (Math.abs(dx) <= 8 && Math.abs(dy) <= 8) return;
+        if (Math.abs(dx) > Math.abs(dy) * 1.1 && previewState.list.length > 1 && previewState.scale <= 1.05) {
+          touchAxis = 'x';
+        } else {
+          touchAxis = 'y';
+        }
+      }
+      if (touchAxis !== 'x') return;
+      e.preventDefault();
+      if (Math.abs(dx) > 8) previewSwipedAt = Date.now();
+      touchDeltaX = dx;
+      const img = previewOverlay.querySelector('.yhn-preview-img');
+      if (img) {
+        img.style.transition = 'none';
+        img.style.transform = `translate3d(${dx}px, 0, 0)`;
+        img.style.opacity = String(Math.max(0.45, 1 - Math.abs(dx) / 360));
+      }
+    }, { passive: false });
+    previewOverlay.addEventListener('touchend', (e) => {
+      const img = previewOverlay.querySelector('.yhn-preview-img');
+      if (touchAxis === 'x') {
+        const dx = touchDeltaX;
+        const velocity = Math.abs(dx) / Math.max(1, Date.now() - touchStartTime);
+        touchAxis = '';
+        touchDeltaX = 0;
+        previewSwipedAt = Date.now();
+        if (Math.abs(dx) > 42 || (Math.abs(dx) > 22 && velocity > 0.35)) {
+          stepImagePreview(dx < 0 ? 1 : -1);
+        } else if (img) {
+          img.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out';
+          img.style.transform = 'translate3d(0, 0, 0)';
+          img.style.opacity = '1';
+        }
+        return;
+      }
+      if (touchAxis === 'y') {
+        touchAxis = '';
+        touchDeltaX = 0;
+        return;
+      }
+      touchAxis = '';
+      touchDeltaX = 0;
+      // 双击图片切换缩放（长图保持适宽阅读：1x <-> 1.6x，普通图 1x <-> 2x）
+      if (e.target && e.target.tagName === 'IMG') {
+        const now = Date.now();
+        if (now - lastTapTime < 280) {
+          const canZoom = previewState.scale > 1.2;
+          previewState.scale = canZoom ? 1 : (previewState.isLong ? 1.6 : 2);
+          applyPreviewImageLayout();
+          lastTapTime = 0;
+        } else {
+          lastTapTime = now;
+        }
+      }
+    }, { passive: true });
+
+    // 鼠标悬浮帖子链接 140ms 自动静默预拉取，点击时几乎 0 延迟秒开
+    document.addEventListener('mouseover', (e) => {
+      if (state.config.openMode !== 'modal' || state.pageInfo.pageType === PageType.Post) return;
+      const a = e.target.closest ? e.target.closest('a') : null;
+      if (!a || a.closest('#yh-next-app')) return;
+      const topic = parseTopicLink(a);
+      if (!topic || state.prefetchCache.has(topic.href)) return;
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => {
+        if (state.prefetchCache.size >= 12) {
+          const firstKey = state.prefetchCache.keys().next().value;
+          state.prefetchCache.delete(firstKey);
+        }
+        const req = fetch(topic.href, { credentials: 'same-origin' }).then((r) => (r.ok ? r.text() : Promise.reject()));
+        req.catch(() => {
+          if (state.prefetchCache.get(topic.href) === req) state.prefetchCache.delete(topic.href);
+        });
+        state.prefetchCache.set(topic.href, req);
+      }, 140);
+    }, true);
+
+    // 全局点击拦截（帖子弹框、信箱弹框、隐藏 Base64 提示）
+    document.addEventListener('click', (e) => {
+      if (b64Box.style.display !== 'none' && !b64Box.contains(e.target)) {
+        b64Box.style.display = 'none';
+      }
+      const a = e.target.closest ? e.target.closest('a') : null;
+      if (!a || a.closest('#yh-next-app')) return;
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+
+      const href = a.getAttribute('href') || '';
+      if (state.config.takeOverInbox && href.includes('/bbs/messagelist.aspx') && state.pageInfo.pageType !== PageType.Inbox) {
+        stopEvent(e);
+        openInboxModal();
+        return;
+      }
+
+      const topic = parseTopicLink(a);
+      if (topic && state.pageInfo.pageType !== PageType.Post) {
+        if (state.config.openMode === 'modal') {
+          stopEvent(e);
+          openPostDetail(topic.id, topic.href, topic.title, false);
+          return;
+        }
+        if (state.config.openMode === 'newTab') {
+          stopEvent(e);
+          gmOpenInTab(topic.href, state.config.newTabOpenActive);
+        }
+      }
+    }, true);
+
+    // 全局 ESC、灯箱左右切图与浏览器返回键
+    window.addEventListener('keydown', (e) => {
+      if (previewOverlay.style.display !== 'none') {
+        if (e.key === 'ArrowLeft') { e.preventDefault(); return stepImagePreview(-1); }
+        if (e.key === 'ArrowRight') { e.preventDefault(); return stepImagePreview(1); }
+        if (e.key === 'Escape') { e.preventDefault(); closeImagePreview(); return; }
+      }
+      if (e.key !== 'Escape') return;
+      if (settingOverlay.style.display !== 'none') renderSettingModal(false);
+      else if (saveOverlay.style.display !== 'none') saveOverlay.style.display = 'none';
+      else if (inboxOverlay.style.display !== 'none') inboxOverlay.style.display = 'none';
+      else if (tagOverlay.style.display !== 'none') tagOverlay.style.display = 'none';
+      else if (state.showRelation) updateRelationPanel();
+      else if (state.showDetail && !state.isStandalone) closePostDetail();
+    });
+
+    window.addEventListener('popstate', () => {
+      if (previewOverlay.style.display !== 'none') {
+        closeImagePreview();
+        return;
+      }
+      if (state.showDetail && !state.isStandalone) closePostDetail(true);
+    });
+
+    if (window.matchMedia) {
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyThemeAndStyle);
+    }
+  }
+
+  // ==================== 样式注入 ====================
+  gmAddStyle(`
+    #yh-next-app {
+      --yhn-bg: #f1f5f9;
+      --yhn-card: #ffffff;
+      --yhn-card-alt: #f8fafc;
+      --yhn-text: #1e293b;
+      --yhn-text-sub: #64748b;
+      --yhn-text-muted: #94a3b8;
+      --yhn-nick: #2b6cb0;
+      --yhn-nick-op: #1d4ed8;
+      --yhn-border: #e2e8f0;
+      --yhn-guide: #dbe4ef;
+      --yhn-primary: #2563eb;
+      --yhn-danger: #ef4444;
+      --yhn-floor-bg: #f1f5f9;
+      --yhn-quote-bg: #f8fafc;
+      --yhn-shadow: 0 8px 28px rgba(15, 23, 42, 0.12);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      line-height: 1.65;
+      color: var(--yhn-text);
+    }
+    #yh-next-app, #yh-next-app * { box-sizing: border-box; }
+    #yh-next-app a { font-size: inherit; }
+    #yh-next-app.yhn-dark {
+      --yhn-bg: #0f141a;
+      --yhn-card: #18202a;
+      --yhn-card-alt: #1f2a37;
+      --yhn-text: #e6edf3;
+      --yhn-text-sub: #8b949e;
+      --yhn-text-muted: #6e7681;
+      --yhn-nick: #79c0ff;
+      --yhn-nick-op: #58a6ff;
+      --yhn-border: #2a3441;
+      --yhn-guide: #303d4d;
+      --yhn-primary: #4c8dff;
+      --yhn-floor-bg: #243040;
+      --yhn-quote-bg: #1e2835;
+      --yhn-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    }
+    body.yhn-hide-origin-post {
+      max-width: none !important;
+      width: 100% !important;
+      margin: 0 !important;
+      padding: 0 !important;
+    }
+    body.yhn-hide-origin-post > *:not(#yh-next-app):not(#emoticon-container):not(.emoticon-popup) { display: none !important; }
+    /* 已处于独立楼中楼视图时隐藏冗余的“楼中楼视图”按钮，避免与悬浮工具栏重叠 */
+    body.yhn-hide-origin-post .yhn-fab.primary { display: none !important; }
+
+    .yhn-fab-group {
+      position: fixed; right: 16px; bottom: 20px; z-index: 99990;
+      display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+    }
+    .yhn-fab {
+      border: 1px solid var(--yhn-border); background: var(--yhn-card); color: var(--yhn-text);
+      padding: 7px 13px; border-radius: 20px; font-size: 13px; cursor: pointer;
+      box-shadow: var(--yhn-shadow); transition: transform 0.15s;
+    }
+    .yhn-fab:hover { transform: translateY(-1px); }
+    .yhn-fab.primary { background: var(--yhn-primary); color: #fff; border-color: transparent; }
+
+    .yhn-post-detail {
+      position: fixed; inset: 0; z-index: 100010;
+      background: transparent;
+      overflow-y: auto; display: none; justify-content: center; align-items: flex-start;
+      padding: 24px 16px 80px; box-sizing: border-box;
+      animation: yhn-fade-in 0.16s ease-out;
+    }
+    /* 将毛玻璃背景抽离到 ::before，避免父容器建立 fixed 包含块导致移动端底部悬浮按钮随内容滚走 */
+    .yhn-post-detail::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background: radial-gradient(circle at 50% 18%, rgba(37, 99, 235, 0.14), rgba(15, 23, 42, 0.48) 70%);
+      backdrop-filter: blur(10px) saturate(140%);
+      -webkit-backdrop-filter: blur(10px) saturate(140%);
+    }
+    #yh-next-app.yhn-dark .yhn-post-detail::before {
+      background: radial-gradient(circle at 50% 18%, rgba(56, 139, 253, 0.12), rgba(4, 8, 15, 0.72) 70%);
+    }
+    .yhn-post-detail.yhn-standalone {
+      position: static;
+      overflow-y: visible;
+      overflow-x: clip;
+      background: var(--yhn-bg) !important;
+      min-height: 100vh;
+      animation: none;
+    }
+    .yhn-post-detail.yhn-standalone::before {
+      display: none;
+    }
+    @keyframes yhn-fade-in { from { opacity: 0; } to { opacity: 1; } }
+    .yhn-main { position: relative; display: flex; align-items: flex-start; gap: 16px; max-width: 100%; }
+    .yhn-main-wrap { width: min(820px, 92vw); max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+    .yhn-box {
+      background: var(--yhn-card); color: var(--yhn-text); border-radius: 10px;
+      box-shadow: var(--yhn-shadow); border: 1px solid var(--yhn-border); overflow: visible;
+    }
+    .yhn-post-card { overflow: hidden; }
+    .yhn-post-header { padding: 16px 20px 12px; border-bottom: 1px solid var(--yhn-border); }
+    .yhn-breadcrumb { font-size: 13px; color: var(--yhn-text-sub); display: flex; align-items: center; gap: 6px; }
+    .yhn-breadcrumb a { color: var(--yhn-primary); text-decoration: none; }
+    .yhn-back-origin {
+      margin-left: auto; cursor: pointer; color: var(--yhn-primary); font-size: 12px;
+      padding: 2px 8px; border-radius: 4px; background: var(--yhn-card-alt);
+    }
+    .yhn-post-title { margin: 10px 0 8px; font-size: 20px; font-weight: 700; line-height: 1.4; color: var(--yhn-text); }
+    .yhn-post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--yhn-text-sub); }
+    .yhn-post-meta-stats { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .yhn-banner { margin-top: 10px; padding: 8px 12px; border-radius: 6px; background: var(--yhn-card-alt); font-size: 13px; }
+    .yhn-post-body { padding: 18px 22px; font-size: 15px; line-height: 1.78; word-break: break-word; color: var(--yhn-text); }
+    .yhn-end-notice {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      padding: 9px 14px;
+      margin-bottom: 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.5;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text);
+    }
+    .yhn-end-notice.is-ended {
+      align-items: flex-start;
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.11), rgba(245, 158, 11, 0.04));
+      border-color: rgba(217, 119, 6, 0.24);
+      color: #78350f;
+    }
+    #yh-next-app.yhn-dark .yhn-end-notice.is-ended {
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.15), rgba(245, 158, 11, 0.06));
+      border-color: rgba(245, 158, 11, 0.28);
+      color: #fef3c7;
+    }
+    .yhn-end-notice.is-edited {
+      background: linear-gradient(90deg, rgba(37, 99, 235, 0.065), rgba(37, 99, 235, 0.02));
+      border-color: rgba(37, 99, 235, 0.18);
+      color: var(--yhn-text);
+    }
+    #yh-next-app.yhn-dark .yhn-end-notice.is-edited {
+      background: linear-gradient(90deg, rgba(96, 165, 250, 0.10), rgba(96, 165, 250, 0.04));
+      border-color: rgba(96, 165, 250, 0.22);
+    }
+    .yhn-end-badge {
+      flex-shrink: 0;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      background: var(--yhn-floor-bg);
+      color: var(--yhn-text-sub);
+    }
+    .yhn-end-notice.is-ended .yhn-end-badge {
+      background: #d97706;
+      color: #fff;
+      margin-top: 1px;
+    }
+    #yh-next-app.yhn-dark .yhn-end-notice.is-ended .yhn-end-badge {
+      background: rgba(245, 158, 11, 0.25);
+      color: #fbbf24;
+    }
+    .yhn-end-notice.is-edited .yhn-end-badge {
+      background: rgba(37, 99, 235, 0.12);
+      color: var(--yhn-primary);
+    }
+    #yh-next-app.yhn-dark .yhn-end-notice.is-edited .yhn-end-badge {
+      background: rgba(96, 165, 250, 0.20);
+      color: #93c5fd;
+    }
+    .yhn-end-detail {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .yhn-end-reason {
+      font-weight: 600;
+      word-break: break-word;
+    }
+    .yhn-end-meta {
+      font-size: 12px;
+      opacity: 0.82;
+      word-break: break-word;
+    }
+    .yhn-end-inline {
+      display: inline-flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 5px;
+      min-width: 0;
+    }
+    .yhn-end-actor { font-weight: 600; color: var(--yhn-text); }
+    .yhn-end-action { color: var(--yhn-text-sub); }
+    .yhn-end-time {
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--yhn-text-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .yhn-html-body img { max-width: 100%; height: auto; border-radius: 5px; }
+    .yhn-html-body img:not([width]):not(.ubbemoji) { max-height: 440px; object-fit: contain; cursor: zoom-in; }
+    .yhn-comment-main .yhn-html-body img:not([width]):not(.ubbemoji) { max-height: 280px; }
+    .yhn-html-body img.ubbemoji { display: inline; max-height: 240px; vertical-align: middle; border-radius: 3px; cursor: default; }
+    .yhn-html-body img[src^="face/"], .yhn-html-body img[src*="/face/"] { display: inline; max-height: 36px; vertical-align: middle; border-radius: 2px; cursor: default; }
+    .yhn-comment-main .retext { font-size: 14.5px !important; line-height: 1.72 !important; }
+    .yhn-html-body .replay-other { font-size: 12.5px !important; color: var(--yhn-primary); margin-right: 4px; }
+    .yhn-html-body .replay-other a { font-size: 12.5px !important; color: var(--yhn-primary); text-decoration: none; font-weight: 500; }
+    .yhn-html-body .recolon { font-size: 12.5px; color: var(--yhn-text-muted); margin-right: 4px; }
+
+    /* 妖火代码块与复制按钮样式（兼容列表页弹框无 ALL.css 场景） */
+    .yhn-html-body pre.CodeContainer {
+      position: relative;
+      margin: 10px 0;
+      padding: 12px 42px 12px 14px;
+      border-radius: 8px;
+      background: var(--yhn-card-alt);
+      border: 1px solid var(--yhn-border);
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.6;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .yhn-html-body pre.CodeContainer code.CodeSnippet {
+      background: transparent;
+      color: var(--yhn-text);
+      white-space: pre;
+      font-family: inherit;
+    }
+    .yhn-html-body pre.CodeContainer .CopyButton {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 28px;
+      height: 28px;
+      padding: 4px;
+      border: 1px solid var(--yhn-border);
+      border-radius: 6px;
+      background: var(--yhn-card);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0.85;
+      transition: opacity 0.15s, border-color 0.15s;
+    }
+    .yhn-html-body pre.CodeContainer .CopyButton:hover {
+      opacity: 1;
+      border-color: var(--yhn-primary);
+    }
+    .yhn-html-body pre.CodeContainer .CopyButton img {
+      width: 16px !important;
+      height: 16px !important;
+      max-height: none !important;
+      cursor: pointer !important;
+      display: block;
+    }
+
+    /* 类 Telegram 多图宫格自动折叠（含竖长图横排并列优化） */
+    .yhn-tg-album {
+      margin: 10px 0 6px;
+      max-width: 640px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+    }
+    .yhn-tg-album.is-swipeable {
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain;
+    }
+    .yhn-tg-album.is-portrait {
+      max-width: 100%;
+    }
+    .yhn-tg-grid {
+      display: grid;
+      gap: 4px;
+      background: var(--yhn-border);
+    }
+    .yhn-tg-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+    .yhn-tg-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+    .yhn-tg-tile {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      overflow: hidden;
+      background: var(--yhn-card-alt);
+    }
+    .yhn-tg-grid.cols-2 .yhn-tg-tile { aspect-ratio: 4 / 3; }
+    /* 竖长截图（如手机长图）在宽度足够时自动一行并排且完整显示全图，无需点击展开 */
+    .yhn-tg-album.is-portrait .yhn-tg-grid {
+      align-items: start;
+      background: transparent;
+      gap: 8px;
+      padding: 6px;
+    }
+    .yhn-tg-album.is-portrait .yhn-tg-tile {
+      aspect-ratio: auto !important;
+      max-height: none !important;
+      height: auto !important;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .yhn-tg-album.is-portrait .yhn-tg-tile img.yhn-tg-img {
+      width: 100% !important;
+      height: auto !important;
+      object-fit: contain !important;
+    }
+    .yhn-tg-tile img.yhn-tg-img {
+      display: block !important;
+      width: 100% !important;
+      height: 100% !important;
+      max-width: 100% !important;
+      max-height: none !important;
+      object-fit: cover !important;
+      object-position: top center !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      cursor: zoom-in;
+      transition: transform 0.2s ease;
+    }
+    .yhn-tg-long-badge {
+      position: absolute;
+      right: 6px;
+      bottom: 6px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(4px);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.5;
+      pointer-events: none;
+      letter-spacing: 0.02em;
+    }
+    .yhn-tg-cap {
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      padding: 4px 8px;
+      font-size: 11.5px;
+      color: #fff;
+      background: linear-gradient(transparent, rgba(0, 0, 0, 0.65));
+      pointer-events: none;
+    }
+    .yhn-tg-tile:hover img.yhn-tg-img { transform: scale(1.03); }
+    .yhn-tg-album.is-collapsed .yhn-tg-extra { display: none; }
+    .yhn-tg-album:not(.is-collapsed) .yhn-tg-more-mask { display: none; }
+    .yhn-tg-more-mask {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.56);
+      backdrop-filter: blur(2px);
+      color: #fff;
+      font-size: 24px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      user-select: none;
+      letter-spacing: 0.5px;
+    }
+    .yhn-tg-more-mask:hover { background: rgba(15, 23, 42, 0.68); }
+    .yhn-tg-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 12px;
+      font-size: 12.5px;
+      color: var(--yhn-text-sub);
+      background: var(--yhn-card-alt);
+    }
+    .yhn-tg-footer-compact { display: none; }
+    .yhn-tg-mb-tip, .yhn-tg-mb-only { display: none; }
+    .yhn-tg-toggle {
+      color: var(--yhn-primary);
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+    }
+    .yhn-html-body img.yh-zoomable { cursor: zoom-in; }
+    /* 杂志阅读风：正文穿插非表情大图独立成行 + 上紧下松留白 + 质感边框（绝不折叠裁剪） */
+    .yhn-post-content-body img.yhn-article-img {
+      display: block !important;
+      max-width: 100% !important;
+      height: auto !important;
+      max-height: none !important;
+      margin: 10px 0 22px !important;
+      border-radius: 8px !important;
+      border: 1px solid var(--yhn-border) !important;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08) !important;
+      cursor: zoom-in !important;
+    }
+    .yhn-post-content-body img.yhn-article-img:not([width]):not([height]) {
+      width: auto !important;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .yhn-post-content-body img.yhn-article-img.yh-portrait:not([width]):not([height]) {
+        max-width: min(100%, 400px) !important;
+        width: auto !important;
+        height: auto !important;
+      }
+    }
+    .yhn-post-content-body a:has(> img.yhn-article-img) {
+      display: block;
+    }
+    .yhn-tg-toggle:hover { text-decoration: underline; }
+    .yhn-toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px;
+      border-top: 1px solid var(--yhn-border); background: var(--yhn-card-alt); font-size: 13px;
+    }
+    .yhn-tool { cursor: pointer; padding: 4px 8px; border-radius: 5px; color: var(--yhn-text-sub); text-decoration: none; user-select: none; }
+    .yhn-tool:hover { background: var(--yhn-border); color: var(--yhn-text); }
+
+    .yhn-cell { padding: 12px 18px; border-bottom: 1px solid var(--yhn-border); font-size: 14px; }
+    .yhn-flex-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .yhn-sub-hint { font-size: 12px; color: var(--yhn-text-sub); }
+    .yhn-comment { padding: 8px 0 4px; transition: background 0.2s; }
+    .yhn-comment.yhn-level-0 { padding: 14px 20px; border-bottom: 1px solid var(--yhn-border); }
+    .yhn-comment.yhn-level-0:hover { background: rgba(37, 99, 235, 0.02); }
+    .yhn-comment.yhn-ding { background: rgba(255, 215, 0, 0.28) !important; }
+    .yhn-author { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 4px; }
+    .yhn-author-left { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+    .yhn-author-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .yhn-author-tools { display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
+    .yhn-comment:hover > .yhn-author .yhn-author-tools { opacity: 1; }
+    .yhn-username { font-size: 13px; font-weight: 600; color: var(--yhn-nick); text-decoration: none; letter-spacing: 0.01em; }
+    .yhn-username.is-op { color: var(--yhn-nick-op); }
+    .yhn-username:hover { text-decoration: underline; }
+    .yhn-uid, .yhn-date { font-size: 11.5px; color: var(--yhn-text-muted); }
+    .yhn-badge { font-size: 11px; padding: 1px 6px; border-radius: 4px; font-weight: 600; line-height: 1.3; white-space: nowrap; flex-shrink: 0; }
+    .yhn-badge.op { color: var(--yhn-primary); background: rgba(37, 99, 235, 0.12); }
+    .yhn-badge.dup { color: #ef4444; background: rgba(239, 68, 68, 0.12); }
+    .yhn-badge.level { background: var(--yhn-floor-bg); color: var(--yhn-text-sub); }
+    .yhn-badge.online { background: rgba(22, 163, 74, 0.15); color: #16a34a; }
+    .yhn-floor { font-size: 11.5px; padding: 1px 7px; border-radius: 10px; background: var(--yhn-floor-bg); color: var(--yhn-text-sub); font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
+    .yhn-clickable { cursor: pointer; }
+    .yhn-expand-tag {
+      cursor: pointer; color: var(--yhn-primary); font-weight: 600; font-size: 12px;
+      padding: 0 6px; border-radius: 4px; background: rgba(37, 99, 235, 0.1);
+    }
+    .yhn-reply-to-tag {
+      display: none;
+      align-items: center;
+      font-size: 11px;
+      line-height: 1.3;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text-sub);
+      border: 1px solid var(--yhn-border);
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex-shrink: 1;
+    }
+    .yhn-comment-body { display: flex; margin-top: 2px; }
+    .yhn-expand-line { width: 18px; flex-shrink: 0; cursor: pointer; position: relative; }
+    .yhn-expand-line::after {
+      content: ""; position: absolute; left: 6px; top: 2px; bottom: 2px; width: 2px; border-radius: 2px;
+      background: var(--yhn-guide); transition: background 0.15s;
+    }
+    .yhn-expand-line:hover::after { background: var(--yhn-primary); }
+    .yhn-comment-main { flex: 1; min-width: 0; word-break: break-word; font-size: 14.5px; line-height: 1.72; color: var(--yhn-text); padding: 2px 0; }
+    .yhn-children { margin-top: 6px; padding-left: 4px; }
+    .yhn-comment-main .reply-quote {
+      background: var(--yhn-quote-bg) !important;
+      border: none !important;
+      border-left: 3px solid var(--yhn-primary) !important;
+      padding: 6px 10px !important;
+      margin: 0 0 8px 0 !important;
+      border-radius: 4px !important;
+      font-size: 12.5px !important;
+      line-height: 1.6 !important;
+      color: var(--yhn-text-sub) !important;
+    }
+    .yhn-comment-main .reply-quote-text {
+      display: block !important;
+      margin: 0 !important;
+      padding: 0 !important;
+    }
+    .yhn-comment-main .reply-quote-nick {
+      font-weight: 600;
+      color: var(--yhn-nick);
+    }
+    .yhn-comment-main .reply-quote-colon {
+      margin: 0 4px 0 1px;
+      color: var(--yhn-text-muted);
+    }
+    .yhn-comment-main .reply-quote .rq-ph {
+      display: inline-block;
+      font-style: normal !important;
+      font-size: 11px !important;
+      line-height: 1.4;
+      padding: 0 5px;
+      margin: 0 4px 0 1px;
+      border-radius: 3px;
+      background: rgba(37, 99, 235, 0.1);
+      color: var(--yhn-primary);
+      vertical-align: 1px;
+    }
+
+    .yhn-user-tag { font-size: 12px; padding: 0 6px; border-radius: 4px; background: rgba(245, 74, 69, 0.12); color: var(--yhn-danger); }
+    .yhn-tag-del { margin-left: 4px; cursor: pointer; font-weight: bold; }
+    .yhn-add-tag { font-size: 12px; color: var(--yhn-primary); cursor: pointer; opacity: 0; transition: opacity 0.15s; }
+    .yhn-add-tag.visible, .yhn-author:hover .yhn-add-tag, .yhn-post-meta:hover .yhn-add-tag { opacity: 1; }
+    .yhn-member-tags {
+      margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: rgba(127, 127, 127, 0.08);
+      font-size: 13px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    }
+
+    .yhn-html-wrap { position: relative; }
+    .yhn-collapse-mask { max-height: 900px; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 84%, transparent); }
+
+    /* 相同/复读回复智能聚合胶囊 */
+    .yhn-reply-header-left { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .yhn-dup-summary {
+      font-size: 11.5px; padding: 2px 8px; border-radius: 12px;
+      background: rgba(37, 99, 235, 0.1); color: var(--yhn-primary);
+      cursor: pointer; user-select: none; font-weight: 500;
+    }
+    .yhn-dup-summary.muted { background: var(--yhn-card-alt); color: var(--yhn-text-sub); }
+    .yhn-dup-box {
+      margin-top: 8px; border-radius: 8px; border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt); overflow: hidden;
+    }
+    .yhn-dup-bar {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+      padding: 6px 10px; font-size: 12px; cursor: pointer; user-select: none;
+      transition: background 0.15s;
+    }
+    .yhn-dup-bar:hover { background: rgba(37, 99, 235, 0.05); }
+    .yhn-dup-badge {
+      font-weight: 600; color: var(--yhn-primary);
+      background: rgba(37, 99, 235, 0.1); padding: 1px 7px; border-radius: 10px;
+    }
+    .yhn-dup-names { color: var(--yhn-text-sub); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .yhn-dup-toggle { color: var(--yhn-primary); font-weight: 600; flex-shrink: 0; }
+    .yhn-dup-list {
+      border-top: 1px solid var(--yhn-border);
+      padding: 4px 10px 6px;
+      max-height: 260px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .yhn-dup-row {
+      display: flex; align-items: center; gap: 8px; padding: 4px 2px;
+      font-size: 12.5px; border-bottom: 1px dashed var(--yhn-border);
+    }
+    .yhn-dup-row:last-child { border-bottom: none; }
+    .yhn-dup-row .yhn-floor { margin-left: auto; }
+    .yhn-dup-reply { font-size: 11.5px; padding: 1px 6px; }
+    .yhn-eat-summary {
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(249, 115, 22, 0.12);
+      color: #c2410c;
+      cursor: pointer;
+      user-select: none;
+      font-weight: 600;
+    }
+    #yh-next-app.yhn-dark .yhn-eat-summary {
+      background: rgba(251, 146, 60, 0.18);
+      color: #fdba74;
+    }
+    .yhn-eat-summary.muted {
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text-sub);
+      font-weight: 500;
+    }
+    .yhn-eat-box {
+      margin: 12px 16px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(234, 88, 12, 0.20);
+      background: linear-gradient(90deg, rgba(249, 115, 22, 0.08), rgba(249, 115, 22, 0.02));
+      overflow: hidden;
+    }
+    #yh-next-app.yhn-dark .yhn-eat-box {
+      border-color: rgba(251, 146, 60, 0.24);
+      background: linear-gradient(90deg, rgba(251, 146, 60, 0.12), rgba(251, 146, 60, 0.04));
+    }
+    .yhn-eat-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 13px;
+    }
+    .yhn-eat-bar:hover { background: rgba(249, 115, 22, 0.06); }
+    .yhn-eat-badge {
+      flex-shrink: 0;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(234, 88, 12, 0.14);
+      color: #c2410c;
+      white-space: nowrap;
+    }
+    #yh-next-app.yhn-dark .yhn-eat-badge {
+      background: rgba(251, 146, 60, 0.22);
+      color: #fdba74;
+    }
+    .yhn-eat-names {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12.5px;
+      color: var(--yhn-text-sub);
+    }
+    .yhn-eat-toggle {
+      flex-shrink: 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: #ea580c;
+      white-space: nowrap;
+    }
+    #yh-next-app.yhn-dark .yhn-eat-toggle { color: #fb923c; }
+    .yhn-eat-list {
+      border-top: 1px solid rgba(234, 88, 12, 0.14);
+      background: var(--yhn-card);
+      max-height: 360px;
+      overflow-y: auto;
+    }
+    .yhn-eat-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-bottom: 1px solid var(--yhn-border);
+      font-size: 12.5px;
+    }
+    .yhn-eat-row:last-child { border-bottom: none; }
+    .yhn-eat-word {
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text-sub);
+      font-size: 12px;
+      max-width: 140px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .yhn-eat-row .yhn-date { margin-left: auto; }
+    .yhn-expand-btn {
+      position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+      padding: 4px 16px; border-radius: 16px; background: var(--yhn-card);
+      border: 1px solid var(--yhn-primary); color: var(--yhn-primary); cursor: pointer; font-size: 13px;
+      box-shadow: var(--yhn-shadow);
+    }
+
+    .yhn-display-type { display: flex; align-items: center; background: var(--yhn-card-alt); padding: 3px; border-radius: 8px; gap: 2px; font-size: 13px; }
+    .yhn-dt-btn { padding: 4px 10px; border-radius: 6px; cursor: pointer; color: var(--yhn-text-sub); user-select: none; }
+    .yhn-dt-btn.active { background: var(--yhn-card); color: var(--yhn-text); font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+    .yhn-dt-drop-wrap { position: relative; }
+    .yhn-dt-menu {
+      position: absolute; right: 0; top: calc(100% + 4px); background: var(--yhn-card);
+      border: 1px solid var(--yhn-border); border-radius: 8px; box-shadow: var(--yhn-shadow);
+      z-index: 20; min-width: 125px; overflow: hidden;
+    }
+    .yhn-dt-item { padding: 8px 12px; cursor: pointer; white-space: nowrap; }
+    .yhn-dt-item:hover, .yhn-dt-item.active { background: var(--yhn-card-alt); color: var(--yhn-primary); }
+
+    .yhn-reply-box.sticky { position: sticky; bottom: 0; z-index: 10; }
+    .yhn-pad { padding: 12px 16px; }
+    #yhn-native-reply-mount { min-height: 220px; }
+    .yhn-reply-iframe {
+      width: 100%;
+      min-height: 235px;
+      border: none;
+      display: block;
+      background: transparent;
+      overflow: hidden;
+      transition: height 0.15s ease;
+    }
+    .yhn-native-mounted {
+      position: static !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important;
+      background: transparent !important; overflow: visible !important; border: none !important;
+    }
+    .yhn-native-mounted .reply-order-slot { display: none !important; }
+    .yhn-native-mounted .ubb-box.reply { overflow: visible !important; }
+    .yhn-native-mounted .ubb-wys { pointer-events: auto !important; user-select: text !important; }
+    .yhn-native-mounted .ubb-pop,
+    .yhn-native-mounted .emoticon-popup {
+      position: relative !important;
+      top: auto !important;
+      left: auto !important;
+      right: auto !important;
+      bottom: auto !important;
+      transform: none !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      max-height: none !important;
+      margin: 6px 0 !important;
+      z-index: 100150 !important;
+    }
+    .yhn-native-mounted .ubb-pop .ubb-emoji-grid,
+    .yhn-native-mounted .ubb-pop .ubb-emoji-list {
+      max-height: 280px !important;
+      overflow-y: auto !important;
+    }
+    #emoticon-container, .emoticon-popup { z-index: 100200 !important; }
+
+    .yhn-relation-panel {
+      position: sticky; top: 20px; width: 340px; max-height: 82vh; display: flex; flex-direction: column;
+      background: var(--yhn-card); border-radius: 10px; border: 1px solid var(--yhn-border);
+      box-shadow: var(--yhn-shadow); overflow: hidden;
+    }
+    .yhn-relation-list { overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+    .yhn-single-comment { padding: 10px; border-radius: 8px; background: var(--yhn-card-alt); }
+    .yhn-single-comment.right { border-left: 3px solid var(--yhn-primary); }
+    .yhn-sc-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 12px; }
+
+    .yhn-side-actions { position: sticky; top: 20px; align-self: flex-start; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
+    .yhn-side-btn {
+      width: 40px; min-height: 40px; border-radius: 8px; background: var(--yhn-card); color: var(--yhn-text);
+      border: 1px solid var(--yhn-border); display: flex; flex-direction: column; align-items: center;
+      justify-content: center; cursor: pointer; box-shadow: var(--yhn-shadow); font-size: 16px; user-select: none;
+    }
+    .yhn-side-btn:hover { color: var(--yhn-primary); border-color: var(--yhn-primary); }
+    .yhn-jump-box { padding: 4px 2px; gap: 3px; font-size: 12px; }
+    .yhn-jump-box input {
+      width: 30px; height: 22px; text-align: center; border: 1px solid var(--yhn-border);
+      border-radius: 4px; background: var(--yhn-card-alt); color: var(--yhn-text); font-size: 12px; padding: 0;
+    }
+
+    .yhn-preview-modal {
+      position: fixed; inset: 0; z-index: 100080;
+      background: rgba(0, 0, 0, 0.88);
+      display: none; align-items: center; justify-content: center;
+      user-select: none;
+    }
+    .yhn-preview-stage {
+      width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden; box-sizing: border-box;
+      padding: 48px 16px 72px;
+      touch-action: pan-y;
+    }
+    .yhn-preview-stage.is-scrollable {
+      display: block;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      text-align: center;
+      touch-action: pan-x pan-y;
+    }
+    .yhn-preview-stage.is-scrollable .yhn-preview-img {
+      display: inline-block;
+      vertical-align: top;
+      margin: 0 auto;
+    }
+    .yhn-preview-img {
+      max-width: 90vw; max-height: 84vh;
+      border-radius: 6px;
+      user-select: none; -webkit-user-drag: none;
+      will-change: transform, opacity;
+    }
+    .yhn-preview-toolbar {
+      position: fixed; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); left: 50%;
+      transform: translateX(-50%); z-index: 100065;
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 10px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #fff; font-size: 13px; user-select: none;
+    }
+    .yhn-pv-btn {
+      background: rgba(255, 255, 255, 0.12); color: #fff; border: none;
+      border-radius: 999px; padding: 3px 10px; font-size: 13px; cursor: pointer;
+      line-height: 1.4;
+    }
+    .yhn-pv-btn:hover { background: rgba(255, 255, 255, 0.24); }
+    .yhn-pv-scale { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; cursor: pointer; }
+    .yhn-pv-counter { padding-left: 6px; border-left: 1px solid rgba(255, 255, 255, 0.2); font-size: 12px; opacity: 0.9; }
+    .yhn-preview-close { position: fixed; top: 20px; right: 26px; color: #fff; font-size: 28px; cursor: pointer; opacity: 0.85; z-index: 100066; }
+    .yhn-preview-close:hover { opacity: 1; }
+    .yhn-preview-nav {
+      position: fixed; top: 50%; transform: translateY(-50%); width: 46px; height: 64px;
+      border-radius: 10px; background: rgba(255, 255, 255, 0.14); color: #fff;
+      font-size: 34px; display: flex; align-items: center; justify-content: center; cursor: pointer;
+      transition: background 0.15s; z-index: 100066;
+    }
+    .yhn-preview-nav:hover { background: rgba(255, 255, 255, 0.28); }
+    .yhn-preview-nav.prev { left: 20px; }
+    .yhn-preview-nav.next { right: 20px; }
+
+    .yhn-unavailable-card {
+      padding: 44px 24px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .yhn-unavailable-icon {
+      width: 56px; height: 56px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 26px;
+      background: rgba(239, 68, 68, 0.10);
+      color: #dc2626;
+    }
+    #yh-next-app.yhn-dark .yhn-unavailable-icon {
+      background: rgba(239, 68, 68, 0.16);
+      color: #f87171;
+    }
+    .yhn-unavailable-title { font-size: 18px; font-weight: 700; color: var(--yhn-text); }
+    .yhn-unavailable-msg { font-size: 14px; color: var(--yhn-text-sub); max-width: 440px; line-height: 1.6; }
+    .yhn-unavailable-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
+    .yhn-unavailable-actions a.yhn-btn { text-decoration: none; display: inline-flex; align-items: center; }
+
+    .yhn-modal-mask {
+      position: fixed; inset: 0; z-index: 100040;
+      background: rgba(15, 23, 42, 0.42);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      display: none; align-items: center; justify-content: center; padding: 16px;
+      animation: yhn-fade-in 0.14s ease-out;
+    }
+    .yhn-setting-box, .yhn-inbox-box {
+      width: min(640px, 95vw); max-height: 82vh; background: var(--yhn-card); color: var(--yhn-text);
+      border-radius: 12px; box-shadow: var(--yhn-shadow); border: 1px solid var(--yhn-border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .yhn-setting-head {
+      padding: 14px 18px; border-bottom: 1px solid var(--yhn-border);
+      display: flex; align-items: center; justify-content: space-between; font-size: 16px; font-weight: 700;
+    }
+    .yhn-close-x { cursor: pointer; font-size: 18px; color: var(--yhn-text-sub); }
+    .yhn-close-x:hover { color: var(--yhn-text); }
+    .yhn-setting-body { display: flex; flex: 1; min-height: 350px; overflow: hidden; }
+    .yhn-setting-tabs {
+      width: 105px; border-right: 1px solid var(--yhn-border); padding: 10px 8px;
+      display: flex; flex-direction: column; gap: 6px; background: var(--yhn-card-alt);
+    }
+    .yhn-tab { padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+    .yhn-tab.active { background: rgba(51, 112, 255, 0.14); color: var(--yhn-primary); font-weight: 600; }
+    .yhn-setting-content { flex: 1; padding: 12px 18px; overflow-y: auto; }
+    .yhn-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--yhn-border); }
+    .yhn-row > div:first-child { min-width: 0; flex: 1; }
+    .yhn-row-desc { font-size: 12px; color: var(--yhn-text-sub); margin-top: 2px; }
+    .yhn-radio-group { display: inline-flex; border: 1px solid var(--yhn-border); border-radius: 6px; overflow: hidden; flex-shrink: 0; white-space: nowrap; }
+    .yhn-radio-group span { padding: 4px 10px; font-size: 13px; cursor: pointer; border-left: 1px solid var(--yhn-border); white-space: nowrap; flex-shrink: 0; }
+    .yhn-radio-group span:first-child { border-left: none; }
+    .yhn-radio-group span.active { background: var(--yhn-primary); color: #fff; }
+
+    .yhn-switch {
+      width: 42px; height: 22px; border-radius: 20px; background: #cbd5e1;
+      position: relative; cursor: pointer; transition: background 0.2s; flex-shrink: 0;
+    }
+    .yhn-switch::after {
+      content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
+      border-radius: 50%; background: #fff; transition: transform 0.2s;
+    }
+    .yhn-switch.active { background: var(--yhn-primary); }
+    .yhn-switch.active::after { transform: translateX(20px); }
+
+    .yhn-btn {
+      display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 6px;
+      padding: 7px 14px; font-size: 13px; cursor: pointer; background: var(--yhn-primary); color: #fff;
+    }
+    .yhn-btn.small { padding: 5px 12px; font-size: 12px; }
+    .yhn-btn.link { background: transparent; color: var(--yhn-text-sub); }
+    .yhn-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .yhn-input {
+      height: 30px; padding: 0 8px; border: 1px solid var(--yhn-border); border-radius: 6px;
+      background: var(--yhn-card-alt); color: var(--yhn-text); font-size: 13px; box-sizing: border-box;
+    }
+    .yhn-input.small { width: 70px; text-align: center; }
+    .yhn-input.full { width: 100%; margin: 10px 0; }
+
+    .yhn-loading {
+      width: 22px; height: 22px; border: 2px solid var(--yhn-border); border-top-color: var(--yhn-primary);
+      border-radius: 50%; animation: yhn-spin 0.8s linear infinite;
+    }
+    .yhn-loading.large { width: 32px; height: 32px; border-width: 3px; }
+    @keyframes yhn-spin { to { transform: rotate(360deg); } }
+
+    .yhn-center-pad { display: flex; justify-content: center; padding: 36px; }
+    .yhn-empty { text-align: center; padding: 32px; color: var(--yhn-text-sub); }
+    .yhn-load-more-bar { padding: 14px; text-align: center; border-top: 1px solid var(--yhn-border); }
+    .yhn-link-btn { color: var(--yhn-primary); cursor: pointer; font-size: 13px; }
+
+    .yhn-confirm-card {
+      width: min(360px, 90vw); background: var(--yhn-card); color: var(--yhn-text);
+      border-radius: 10px; padding: 18px 20px; box-shadow: var(--yhn-shadow);
+    }
+    .yhn-confirm-card h3 { margin: 0 0 10px; font-size: 16px; }
+    .yhn-confirm-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+
+    .yhn-inbox-list { overflow-y: auto; flex: 1; }
+    .yhn-inbox-item { display: block; padding: 12px 16px; border-bottom: 1px solid var(--yhn-border); text-decoration: none; color: var(--yhn-text); }
+    .yhn-inbox-item:hover { background: var(--yhn-card-alt); }
+    .yhn-inbox-meta { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; color: var(--yhn-text-sub); }
+
+    .yhn-b64-tip {
+      position: fixed; z-index: 100090; max-width: 280px; padding: 8px 12px; border-radius: 8px;
+      background: var(--yhn-card); color: var(--yhn-text); border: 1px solid var(--yhn-primary);
+      box-shadow: var(--yhn-shadow); cursor: pointer; font-size: 13px; word-break: break-all; display: none;
+    }
+    .yhn-b64-res { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+
+    .yhn-msgs {
+      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 100100;
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none; max-width: 90vw;
+    }
+    .yhn-msg { padding: 9px 18px; border-radius: 8px; color: #fff; font-size: 13px; box-shadow: var(--yhn-shadow); background: #3370ff; text-align: center; word-break: break-word; }
+    .yhn-msg.success { background: #16a34a; }
+    .yhn-msg.warning { background: #d97706; }
+    .yhn-msg.error { background: #dc2626; }
+
+    .yhn-about ul { padding-left: 18px; margin: 8px 0; }
+    .yhn-about li { margin: 6px 0; }
+    .yhn-update-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; margin: 10px 0 12px; border-radius: 8px;
+      background: var(--yhn-card-alt); border: 1px solid var(--yhn-border); font-size: 13px;
+    }
+    .yhn-update-banner.has-new {
+      background: rgba(37, 99, 235, 0.08); border-color: var(--yhn-primary);
+    }
+    .yhn-fab.has-update {
+      border-color: rgba(239, 68, 68, 0.45);
+      color: var(--yhn-text);
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .yhn-fab-update-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.45;
+      white-space: nowrap;
+    }
+    .yhn-fab-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #fff;
+      animation: yhn-pulse-dot 1.6s ease-in-out infinite;
+    }
+    @keyframes yhn-pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.75); }
+    }
+
+    /* Reddit 专属元素默认隐藏（仅在 Reddit 风格显示，零额外网络请求） */
+    .yhn-rd-dot, .yhn-rd-plus { display: none; }
+
+    /* ==================== 风格 2：新版 Reddit (Shreddit) 圆弧支线对话树风格 ==================== */
+    #yh-next-app.yhn-style-reddit {
+      --yhn-primary: #d93a00;
+      --yhn-nick: #1c1917;
+      --yhn-nick-op: #0079d3;
+      --yhn-date-rd: #b45309;
+      --yhn-rd-line: #cbd5e1;
+    }
+    #yh-next-app.yhn-style-reddit.yhn-dark {
+      --yhn-bg: #0b1416;
+      --yhn-card: #131c21;
+      --yhn-card-alt: #1a262d;
+      --yhn-border: #25333b;
+      --yhn-primary: #ff5414;
+      --yhn-nick: #e6edf3;
+      --yhn-nick-op: #4fbcff;
+      --yhn-date-rd: #d99b66;
+      --yhn-rd-line: #3b4b54;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-box { border-radius: 12px; }
+    #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-0 {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--yhn-border);
+    }
+    #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-0:hover { background: transparent; }
+    #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-sub {
+      position: relative;
+      padding: 10px 0 0 0;
+    }
+    /* 纯本地圆点首字标识（零爬取，还原 Reddit 头像节点与支线衔接感） */
+    #yh-next-app.yhn-style-reddit .yhn-rd-dot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      z-index: 3;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      flex-shrink: 0;
+      margin-right: 2px;
+      user-select: none;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-author { margin-bottom: 0; }
+    #yh-next-app.yhn-style-reddit .yhn-username { font-size: 13px; font-weight: 700; color: var(--yhn-nick); }
+    #yh-next-app.yhn-style-reddit .yhn-username.is-op { color: var(--yhn-nick-op); }
+    #yh-next-app.yhn-style-reddit .yhn-date { color: var(--yhn-date-rd); font-size: 12px; }
+    #yh-next-app.yhn-style-reddit .yhn-date::before { content: "• "; opacity: 0.7; }
+    #yh-next-app.yhn-style-reddit .yhn-badge.op {
+      background: #0079d3; color: #fff; border-radius: 10px; padding: 1px 7px; font-size: 10.5px;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-floor {
+      background: transparent; color: var(--yhn-text-muted); font-size: 11.5px; padding: 0 2px;
+    }
+    /* 左侧主干竖线：仅当有子回复（.has-children）时绘制，单条无子回复不画线，且不可折叠 */
+    #yh-next-app.yhn-style-reddit .yhn-comment-body { margin-top: 0; }
+    #yh-next-app.yhn-style-reddit .yhn-expand-line {
+      width: 28px;
+      flex-shrink: 0;
+      position: relative;
+      cursor: default;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-expand-line::after {
+      display: none;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-comment.has-children > .yhn-comment-body > .yhn-expand-line::after {
+      display: block;
+      content: "";
+      position: absolute;
+      left: 11px;
+      top: -2px;
+      bottom: 0;
+      width: 2px;
+      border-radius: 0;
+      background: var(--yhn-rd-trunk, var(--yhn-rd-line));
+      z-index: 0;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-expand-line:hover::after {
+      background: var(--yhn-rd-trunk, var(--yhn-rd-line)) !important;
+    }
+    /* 核心：子回复左侧圆弧 L 形连接线 ╰─，z-index: 2 盖在截断遮罩之上，消除多余竖刺 */
+    #yh-next-app.yhn-style-reddit .yhn-children {
+      margin-top: 2px;
+      padding-left: 0;
+      position: relative;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub::before {
+      content: "";
+      position: absolute;
+      left: -17px;
+      top: 0;
+      width: 17px;
+      height: 23px;
+      border-left: 2px solid var(--yhn-rd-branch, var(--yhn-rd-line));
+      border-bottom: 2px solid var(--yhn-rd-branch, var(--yhn-rd-line));
+      border-bottom-left-radius: 12px;
+      pointer-events: none;
+      z-index: 2;
+    }
+    /* 最后一个子回复从圆弧起点（top: 10px）开始遮盖父级竖线，彻底消除竖线出头 */
+    #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub:last-child::after {
+      content: "";
+      position: absolute;
+      left: -18px;
+      top: 10px;
+      bottom: -8px;
+      width: 4px;
+      background: var(--yhn-card);
+      pointer-events: none;
+      z-index: 1;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-rd-plus { display: inline; font-weight: 700; }
+    #yh-next-app.yhn-style-reddit .yhn-expand-tag {
+      background: transparent;
+      color: var(--yhn-date-rd);
+      padding: 0 4px;
+      font-size: 12.5px;
+    }
+    #yh-next-app.yhn-style-reddit .yhn-display-type .yhn-dt-btn.active {
+      background: var(--yhn-primary);
+      color: #fff;
+    }
+
+    /* ==================== 风格 3：精致独立卡片楼中楼 ==================== */
+    #yh-next-app.yhn-style-card .yhn-comment-box {
+      background: transparent;
+      border: none;
+      box-shadow: none;
+    }
+    #yh-next-app.yhn-style-card .yhn-comment-box > .yhn-cell {
+      background: var(--yhn-card);
+      border: 1px solid var(--yhn-border);
+      border-radius: 10px;
+      margin-bottom: 10px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+    }
+    #yh-next-app.yhn-style-card .yhn-comments {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #yh-next-app.yhn-style-card .yhn-comment.yhn-level-0 {
+      background: var(--yhn-card);
+      border: 1px solid var(--yhn-border);
+      border-radius: 10px;
+      padding: 14px 18px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+    }
+    #yh-next-app.yhn-style-card .yhn-comment.yhn-level-0.is-op-comment {
+      border-left: 3px solid var(--yhn-primary);
+    }
+    #yh-next-app.yhn-style-card .yhn-comment.yhn-level-sub {
+      background: var(--yhn-card-alt);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 8px;
+      border: 1px solid var(--yhn-border);
+    }
+    #yh-next-app.yhn-style-card .yhn-comment.yhn-level-sub > .yhn-comment-body > .yhn-expand-line {
+      width: 10px;
+    }
+    #yh-next-app.yhn-style-card .yhn-comment.yhn-level-sub > .yhn-comment-body > .yhn-expand-line::after {
+      opacity: 0.45;
+    }
+    #yh-next-app.yhn-style-card .yhn-load-more-bar {
+      margin-top: 10px;
+      background: var(--yhn-card);
+      border-radius: 10px;
+      border: 1px solid var(--yhn-border);
+    }
+
+    /* ==================== 风格 4：极简护眼阅读风格 ==================== */
+    #yh-next-app.yhn-style-minimal .yhn-box {
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
+      border-color: transparent;
+    }
+    #yh-next-app.yhn-style-minimal .yhn-comment.yhn-level-0 {
+      padding: 16px 24px;
+      border-bottom: 1px dashed var(--yhn-border);
+    }
+    #yh-next-app.yhn-style-minimal .yhn-comment-main {
+      font-size: 15px;
+      line-height: 1.85;
+      letter-spacing: 0.02em;
+    }
+    #yh-next-app.yhn-style-minimal .yhn-expand-line::after {
+      width: 0;
+      border-left: 1px dashed var(--yhn-guide);
+      background: transparent;
+    }
+    #yh-next-app.yhn-style-minimal .yhn-expand-line:hover::after {
+      border-left: 2px solid var(--yhn-primary);
+    }
+    #yh-next-app.yhn-style-minimal .yhn-floor {
+      background: transparent;
+      padding: 0 4px;
+      font-size: 11px;
+    }
+    #yh-next-app.yhn-style-minimal .yhn-comment.yhn-level-0:hover {
+      background: transparent;
+    }
+
+    /* 电脑端深层楼中楼封顶平铺：level >= 5 起不再继续向右缩进，改为轻分隔线 + 回复标签 */
+    @media (min-width: 769px) {
+      .yhn-comment.yhn-deep-pc > .yhn-author .yhn-reply-to-tag { display: inline-flex; }
+      #yh-next-app .yhn-comment.yhn-cap-pc > .yhn-comment-body > .yhn-expand-line,
+      #yh-next-app .yhn-comment.yhn-deep-pc > .yhn-comment-body > .yhn-expand-line {
+        width: 0 !important;
+        min-width: 0 !important;
+        overflow: hidden !important;
+      }
+      #yh-next-app .yhn-comment.yhn-cap-pc > .yhn-comment-body > .yhn-expand-line::after,
+      #yh-next-app .yhn-comment.yhn-deep-pc > .yhn-comment-body > .yhn-expand-line::after {
+        display: none !important;
+      }
+      #yh-next-app .yhn-comment.yhn-cap-pc > .yhn-comment-body > .yhn-comment-main > .yhn-children,
+      #yh-next-app .yhn-comment.yhn-deep-pc > .yhn-comment-body > .yhn-comment-main > .yhn-children {
+        margin-top: 0 !important;
+        margin-left: 0 !important;
+        padding-left: 0 !important;
+      }
+      /* 被平铺的深层子楼：取消额外左缩进，改为顶部轻虚线分隔 */
+      #yh-next-app .yhn-comment.yhn-deep-pc {
+        margin-left: 0 !important;
+        padding-left: 0 !important;
+        border-top: 1px dashed var(--yhn-border);
+        margin-top: 6px;
+        padding-top: 8px;
+      }
+      #yh-next-app.yhn-style-reddit .yhn-comment.yhn-deep-pc {
+        border-top: 1px dashed var(--yhn-border);
+        margin-top: 8px;
+        padding-top: 8px;
+        margin-left: 0 !important;
+        padding-left: 0 !important;
+      }
+      #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub.yhn-deep-pc::before,
+      #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub.yhn-deep-pc:last-child::after {
+        content: none !important;
+        display: none !important;
+      }
+      #yh-next-app.yhn-style-card .yhn-comment.yhn-deep-pc {
+        background: transparent !important;
+        border: none !important;
+        border-top: 1px dashed var(--yhn-border) !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        margin: 6px 0 0 0 !important;
+        padding: 8px 0 0 0 !important;
+      }
+    }
+
+    /* 保存帖子弹窗 */
+    .yhn-save-card { width: min(440px, 94vw); }
+    .yhn-save-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; color: var(--yhn-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .yhn-save-opt { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--yhn-text-sub); margin-bottom: 12px; cursor: pointer; }
+    .yhn-save-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .yhn-save-item {
+      display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+      padding: 10px 12px; border-radius: 8px; border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt); color: var(--yhn-text); cursor: pointer; text-align: left;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .yhn-save-item:hover { border-color: var(--yhn-primary); background: var(--yhn-card); }
+    .yhn-save-item b { font-size: 13.5px; color: var(--yhn-text); }
+    .yhn-save-item span { font-size: 11.5px; color: var(--yhn-text-sub); line-height: 1.4; }
+
+    /* 移动端正文下方元数据与操作栏（桌面端隐藏，手机端常显时间 + 回复/上下文/隐藏） */
+    .yhn-mb-meta-bar { display: none; }
+
+    /* 移动端等比缩放适配：顶部只放「头像 + 昵称 + 楼主 + #楼层」，正文下方常显「时间 + 回复/上下文/隐藏」 */
+    @media (max-width: 768px) {
+      .yhn-post-detail {
+        padding: 12px 8px 72px;
+        overflow-x: hidden;
+        -webkit-overflow-scrolling: touch;
+      }
+      .yhn-post-detail.yhn-standalone {
+        overflow-x: clip;
+        overflow-y: visible;
+      }
+      .yhn-main {
+        width: 100%;
+        max-width: 100%;
+        justify-content: center;
+      }
+      .yhn-main-wrap {
+        width: 100% !important;
+        max-width: 100% !important;
+        gap: 10px;
+      }
+      .yhn-post-header { padding: 14px 14px 10px; }
+      .yhn-post-title { font-size: 18px; }
+      .yhn-post-body { padding: 14px; font-size: 14.5px; }
+      .yhn-post-meta { gap: 4px 6px; font-size: 12px; }
+      .yhn-post-meta-stats { width: 100%; font-size: 11.5px; color: var(--yhn-text-muted); margin-top: 2px; }
+      .yhn-end-notice { padding: 7px 10px; gap: 4px 8px; font-size: 12.5px; border-radius: 8px; }
+      .yhn-end-time { margin-left: 0; font-size: 11.5px; width: 100%; }
+      .yhn-end-notice.is-edited {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        gap: 3px 6px;
+      }
+      .yhn-end-notice.is-edited .yhn-end-badge { align-self: start; }
+      .yhn-end-notice.is-edited .yhn-end-inline {
+        flex-wrap: wrap;
+        gap: 2px 5px;
+        min-width: 0;
+        line-height: 1.45;
+      }
+      .yhn-end-notice.is-edited .yhn-end-actor,
+      .yhn-end-notice.is-edited .yhn-end-action { word-break: break-word; }
+      .yhn-end-notice.is-edited .yhn-end-time {
+        grid-column: 1 / -1;
+        width: auto;
+        margin-left: 0;
+        font-size: 11.5px;
+        line-height: 1.4;
+      }
+      .yhn-end-notice.is-edited .yhn-end-time::before { content: '· '; }
+      .yhn-toolbar { padding: 8px 12px; gap: 6px; }
+      .yhn-cell { padding: 10px 14px; flex-wrap: wrap; gap: 6px 8px; }
+      .yhn-reply-header-left { gap: 4px 6px; font-size: 13px; }
+      .yhn-dup-summary, .yhn-eat-summary { font-size: 11px; padding: 2px 7px; white-space: nowrap; }
+      .yhn-eat-box { margin: 10px 10px 12px; }
+      .yhn-eat-bar { padding: 8px 10px; gap: 6px; }
+      .yhn-eat-row { padding: 6px 10px; gap: 6px; flex-wrap: wrap; }
+      .yhn-comment.yhn-level-0 { padding: 12px 14px; }
+      .yhn-author { flex-wrap: nowrap; gap: 6px; }
+      .yhn-author-left { flex: 1; min-width: 0; flex-wrap: nowrap; overflow: hidden; gap: 5px; }
+      .yhn-username { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; }
+      .yhn-uid, .yhn-author .yhn-date, .yhn-author-tools, .yhn-add-tag { display: none !important; }
+      .yhn-mb-meta-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px 10px;
+        margin-top: 4px;
+        font-size: 11.5px;
+        line-height: 1.4;
+        color: var(--yhn-text-muted);
+      }
+      .yhn-mb-date { white-space: nowrap; }
+      .yhn-mb-acts { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
+      .yhn-mb-act { cursor: pointer; user-select: none; color: var(--yhn-text-sub); }
+      .yhn-mb-act.primary { color: var(--yhn-primary); font-weight: 600; }
+      #yh-next-app:not(.yhn-style-reddit) .yhn-expand-line { width: 14px; }
+      #yh-next-app:not(.yhn-style-reddit) .yhn-expand-line::after { left: 5px; }
+      /* 移动端 Reddit 风格保持严丝合缝的紧凑圆弧几何 */
+      #yh-next-app.yhn-style-reddit .yhn-rd-dot { width: 20px; height: 20px; font-size: 11px; }
+      #yh-next-app.yhn-style-reddit .yhn-expand-line { width: 22px; }
+      #yh-next-app.yhn-style-reddit .yhn-comment.has-children > .yhn-comment-body > .yhn-expand-line::after { left: 9px; top: -2px; }
+      #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub::before { left: -13px; width: 13px; height: 21px; border-bottom-left-radius: 10px; }
+      #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub:last-child::after { left: -14px; }
+      #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-0 { padding: 12px 14px; }
+      /* 手机端深层楼中楼封顶平铺：level >= 3 起不再继续向右缩进 */
+      #yh-next-app .yhn-comment.yhn-deep-mb > .yhn-author .yhn-reply-to-tag { display: inline-flex; max-width: 115px; }
+      #yh-next-app .yhn-comment.yhn-cap-mb > .yhn-comment-body > .yhn-expand-line,
+      #yh-next-app .yhn-comment.yhn-deep-mb > .yhn-comment-body > .yhn-expand-line {
+        width: 0 !important;
+        min-width: 0 !important;
+        overflow: hidden !important;
+      }
+      #yh-next-app .yhn-comment.yhn-cap-mb > .yhn-comment-body > .yhn-expand-line::after,
+      #yh-next-app .yhn-comment.yhn-deep-mb > .yhn-comment-body > .yhn-expand-line::after {
+        display: none !important;
+      }
+      #yh-next-app .yhn-comment.yhn-cap-mb > .yhn-comment-body > .yhn-comment-main > .yhn-children,
+      #yh-next-app .yhn-comment.yhn-deep-mb > .yhn-comment-body > .yhn-comment-main > .yhn-children {
+        margin-top: 0 !important;
+        margin-left: 0 !important;
+        padding-left: 0 !important;
+      }
+      #yh-next-app .yhn-comment.yhn-deep-mb {
+        margin-left: 0 !important;
+        padding-left: 0 !important;
+        border-top: 1px dashed var(--yhn-border);
+        margin-top: 6px;
+        padding-top: 7px;
+      }
+      #yh-next-app.yhn-style-reddit .yhn-comment.yhn-deep-mb {
+        border-top: 1px dashed var(--yhn-border);
+        margin-top: 6px;
+        padding-top: 7px;
+        margin-left: 0 !important;
+        padding-left: 0 !important;
+      }
+      #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub.yhn-deep-mb::before,
+      #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub.yhn-deep-mb:last-child::after {
+        content: none !important;
+        display: none !important;
+      }
+      #yh-next-app.yhn-style-card .yhn-comment.yhn-deep-mb {
+        background: transparent !important;
+        border: none !important;
+        border-top: 1px dashed var(--yhn-border) !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        margin: 6px 0 0 0 !important;
+        padding: 7px 0 0 0 !important;
+      }
+      .yhn-tg-album { max-width: 100%; }
+      .yhn-post-content-body img.yhn-article-img {
+        max-width: 100% !important;
+        margin: 8px 0 18px !important;
+      }
+      /* 独立页刷新进入楼中楼时，将设置按钮上移避开底部悬浮工具条，彻底消除重叠 */
+      body.yhn-hide-origin-post .yhn-fab-group {
+        right: 12px;
+        bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+      }
+      /* 保留与桌面端一致的悬浮工具栏，小屏自动收拢为右下角紧凑浮条 */
+      .yhn-side-actions {
+        position: fixed;
+        top: auto;
+        right: 12px;
+        bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+        z-index: 100025;
+        flex-direction: row;
+        gap: 6px;
+      }
+      .yhn-side-btn { width: 36px; min-height: 36px; font-size: 15px; }
+      .yhn-side-btn.yhn-jump-box { display: none; }
+      .yhn-relation-panel { position: fixed; inset: 8% 3%; width: auto; max-height: 84vh; z-index: 100030; }
+      .yhn-modal-mask { padding: 10px; }
+      .yhn-setting-box, .yhn-inbox-box { width: 96vw; max-height: 86dvh; }
+      .yhn-setting-tabs { width: 82px; padding: 8px 6px; }
+      .yhn-tab { padding: 7px 8px; font-size: 13px; }
+      .yhn-setting-content { padding: 10px 12px; }
+      .yhn-row { flex-wrap: wrap; gap: 8px; }
+      .yhn-radio-group span { padding: 4px 7px; font-size: 12.5px; }
+      .yhn-save-grid { grid-template-columns: 1fr; }
+      .yhn-preview-nav { width: 38px; height: 54px; font-size: 28px; }
+      .yhn-preview-nav.prev { left: 8px; }
+      .yhn-preview-nav.next { right: 8px; }
+    }
+  `);
+
+  // ==================== 启动挂载 ====================
+  function bootstrap() {
+    if (document.getElementById('yh-next-app')) return;
+
+    appRoot = document.createElement('div');
+    appRoot.id = 'yh-next-app';
+
+    const fabGroup = document.createElement('div');
+    fabGroup.className = 'yhn-fab-group';
+    if (state.pageInfo.pageType === PageType.Post) {
+      const viewBtn = document.createElement('button');
+      viewBtn.type = 'button';
+      viewBtn.className = 'yhn-fab primary';
+      viewBtn.textContent = '楼中楼视图';
+      viewBtn.onclick = enterStandalonePost;
+      fabGroup.appendChild(viewBtn);
+    }
+    const setBtn = document.createElement('button');
+    setBtn.type = 'button';
+    setBtn.id = 'yhn-setting-fab';
+    setBtn.className = 'yhn-fab';
+    setBtn.textContent = FAB_LABEL;
+    setBtn.onclick = () => {
+      if (state.updateInfo && state.updateInfo.hasUpdate) state.settingTab = 3;
+      openSettingModal();
+    };
+    fabGroup.appendChild(setBtn);
+
+    modalOverlay = document.createElement('div');
+    modalOverlay.className = 'yhn-post-detail';
+
+    settingOverlay = document.createElement('div');
+    settingOverlay.className = 'yhn-modal-mask';
+
+    inboxOverlay = document.createElement('div');
+    inboxOverlay.className = 'yhn-modal-mask';
+
+    tagOverlay = document.createElement('div');
+    tagOverlay.className = 'yhn-modal-mask';
+
+    saveOverlay = document.createElement('div');
+    saveOverlay.className = 'yhn-modal-mask';
+
+    previewOverlay = document.createElement('div');
+    previewOverlay.className = 'yhn-preview-modal';
+
+    b64Box = document.createElement('div');
+    b64Box.className = 'yhn-b64-tip';
+
+    toastBox = document.createElement('div');
+    toastBox.className = 'yhn-msgs';
+
+    // Esc 按内联 display 判断弹层优先级，初始状态必须与 CSS 一致。
+    for (const layer of [settingOverlay, inboxOverlay, tagOverlay, saveOverlay, previewOverlay, b64Box]) {
+      layer.style.display = 'none';
+    }
+
+    appRoot.append(fabGroup, modalOverlay, settingOverlay, inboxOverlay, tagOverlay, saveOverlay, previewOverlay, b64Box, toastBox);
+    document.body.appendChild(appRoot);
+
+    applyThemeAndStyle();
+    positionFabGroup();
+    window.addEventListener('resize', positionFabGroup);
+    bindEvents();
+    enhanceMemberPage();
+
+    if (state.pageInfo.pageType === PageType.Post && state.config.autoOpenDetail) {
+      // 尽量缩短独立页接管等待，确保 UbbToolbar 初始化即可秒开
+      setTimeout(enterStandalonePost, 50);
+    }
+
+    gmRegisterMenu('脚本设置', openSettingModal);
+    if (RAW_SCRIPT_URL) {
+      gmRegisterMenu('检查更新', () => {
+        state.settingTab = 3;
+        openSettingModal();
+        checkForUpdates(true);
+      });
+      setTimeout(() => checkForUpdates(false), 2000);
+    }
+    console.log(`[YaohuoKit] v${SCRIPT_VERSION} 已成功加载`);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootstrap);
+  } else {
+    bootstrap();
+  }
+})();
