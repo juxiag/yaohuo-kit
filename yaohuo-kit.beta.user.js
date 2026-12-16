@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.2-beta.1
+// @version      1.11.3-beta.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.2-beta.1';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.3-beta.1';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -617,16 +617,10 @@
         const rewardA = opBox.querySelector('a.showReward, a[href*="SendMoney"]');
         if (rewardA) post.actions.rewardUrl = rewardA.getAttribute('href');
 
-        const favForm = opBox.querySelector('form.fav-form');
-        if (favForm) {
-          const fields = {};
-          favForm.querySelectorAll('input').forEach((inp) => {
-            if (inp.name) fields[inp.name] = inp.value;
-          });
-          const btn = favForm.querySelector('button[type="submit"], input[type="submit"]');
-          const btnText = btn ? (btn.textContent || btn.value || '').trim() : '收藏';
-          post.isFavorite = btnText.includes('取消');
-          post.actions.favForm = { action: favForm.getAttribute('action') || '/bbs/Share.aspx', fields };
+        const favParsed = extractFavFormFromDoc(opBox);
+        if (favParsed) {
+          post.isFavorite = favParsed.isFavorite;
+          post.actions.favForm = favParsed.favForm;
         }
       }
 
@@ -2499,25 +2493,149 @@
     setTimeout(() => el.classList.remove('yhn-ding'), 2000);
   }
 
-  async function toggleFavorite() {
-    const post = state.post;
-    const favForm = state.post.actions && state.post.actions.favForm;
-    if (!favForm) return showToast('未找到收藏表单', 'warning');
-    try {
-      const params = new URLSearchParams(favForm.fields);
-      await fetch(new URL(favForm.action, location.origin).href, {
+  function extractFavFormFromDoc(root) {
+    if (!root) return null;
+    const favForm = root.querySelector('form.fav-form') || root.querySelector('form[action*="Share.aspx"]');
+    if (!favForm) return null;
+    const fields = {};
+    favForm.querySelectorAll('input, select, textarea').forEach((el) => {
+      if (!el.name) return;
+      if ((el.type === 'checkbox' || el.type === 'radio') && !el.checked) return;
+      fields[el.name] = el.value != null ? String(el.value) : (el.getAttribute('value') || '');
+    });
+    const btn = favForm.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
+    if (btn && btn.name && !(btn.name in fields)) {
+      fields[btn.name] = btn.value != null ? String(btn.value) : (btn.getAttribute('value') || '');
+    }
+    const btnText = btn ? (btn.textContent || btn.value || '').trim() : '收藏';
+    const isFavorite = btnText.includes('取消') || btnText.includes('已收藏');
+    return {
+      isFavorite,
+      favForm: {
+        action: favForm.getAttribute('action') || '/bbs/Share.aspx',
+        method: (favForm.getAttribute('method') || 'POST').toUpperCase(),
+        fields
+      }
+    };
+  }
+
+  async function submitFavFormRequest(favForm) {
+    const actionUrl = new URL(favForm.action || '/bbs/Share.aspx', location.origin).href;
+    const method = (favForm.method || 'POST').toUpperCase();
+    const params = new URLSearchParams(favForm.fields || {});
+    let res;
+    if (method === 'GET') {
+      const u = new URL(actionUrl);
+      params.forEach((v, k) => u.searchParams.set(k, v));
+      res = await fetch(u.href, { method: 'GET', credentials: 'same-origin', cache: 'no-store' });
+    } else {
+      res = await fetch(actionUrl, {
         method: 'POST',
         credentials: 'same-origin',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: params.toString()
       });
-      if (!isCurrent(post)) return;
-      state.post.isFavorite = !state.post.isFavorite;
-      showToast(state.post.isFavorite ? '已收藏' : '已取消收藏', 'success');
-      const btn = modalOverlay.querySelector('[data-toggle-fav]');
-      if (btn) btn.textContent = post.isFavorite ? '★ 取消收藏' : '☆ 收藏';
+    }
+    let text = await res.text();
+    let doc = parseHtmlToDoc(text);
+
+    // 若 Share.aspx 返回二次确认表单（非登录页），自动提交确认步
+    const confirmForm = doc.querySelector('form[action*="Share.aspx"], form.fav-form');
+    const isLoginForm = !!(doc.querySelector('input[type="password"]') || /请先登录|用户登录/.test(doc.body?.textContent || ''));
+    if (res.ok && confirmForm && !isLoginForm && !/成功|已收藏|已取消/.test(doc.querySelector('.tip, .tipmini')?.textContent || '')) {
+      const next = extractFavFormFromDoc(doc);
+      if (next && next.favForm && Object.keys(next.favForm.fields).length) {
+        const nextUrl = new URL(next.favForm.action || actionUrl, location.origin).href;
+        const nextParams = new URLSearchParams(next.favForm.fields);
+        res = await fetch(nextUrl, {
+          method: (next.favForm.method || 'POST').toUpperCase(),
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: nextParams.toString()
+        });
+        text = await res.text();
+        doc = parseHtmlToDoc(text);
+      }
+    }
+
+    const tipEl = doc.querySelector('.tip, .tipmini');
+    const tipText = (tipEl ? tipEl.textContent : '').replace(/\s+/g, ' ').trim();
+    return { ok: res.ok, status: res.status, text, doc, tipText };
+  }
+
+  async function refreshPostFavForm(post) {
+    try {
+      const base = post.href || `${location.origin}/bbs-${post.id}.html`;
+      const url = `${base}${base.includes('?') ? '&' : '?'}_yhn_fav=${Date.now()}`;
+      const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok) return null;
+      const doc = parseHtmlToDoc(await res.text());
+      return extractFavFormFromDoc(doc.querySelector('div.louzhuxinxi') || doc);
     } catch (e) {
-      if (isCurrent(post)) showToast('收藏操作失败', 'error');
+      return null;
+    }
+  }
+
+  async function toggleFavorite() {
+    const post = state.post;
+    let favForm = post.actions && post.actions.favForm;
+    if (!favForm) return showToast('未找到收藏表单', 'warning');
+    if (state.favSubmitting) return;
+    state.favSubmitting = true;
+    const prevFav = !!post.isFavorite;
+    const setBtnText = (txt) => {
+      const b = modalOverlay && modalOverlay.querySelector('[data-toggle-fav]');
+      if (b) b.textContent = txt;
+    };
+    setBtnText(prevFav ? '★ 取消中...' : '☆ 收藏中...');
+    try {
+      let result = await submitFavFormRequest(favForm);
+      if (!isCurrent(post)) return;
+
+      // 重新拉取原帖刷新真实收藏状态与新的 __CSRFToken / action
+      let fresh = await refreshPostFavForm(post);
+      if (!isCurrent(post)) return;
+      if (fresh) {
+        post.actions.favForm = fresh.favForm;
+        post.isFavorite = fresh.isFavorite;
+      }
+
+      // 若因 CSRF 令牌过期导致状态未变，用最新令牌自动重试一次
+      const tokenInvalid = /令牌|token|csrf|过期|失效|非法请求/i.test(result.tipText || result.text || '');
+      if (fresh && fresh.isFavorite === prevFav && tokenInvalid) {
+        result = await submitFavFormRequest(fresh.favForm);
+        if (!isCurrent(post)) return;
+        fresh = await refreshPostFavForm(post);
+        if (!isCurrent(post)) return;
+        if (fresh) {
+          post.actions.favForm = fresh.favForm;
+          post.isFavorite = fresh.isFavorite;
+        }
+      }
+
+      const tip = result.tipText || '';
+      const serverChanged = fresh ? (fresh.isFavorite !== prevFav) : false;
+      const tipSaysSuccess = /收藏成功|取消收藏成功|已收藏|已取消|已经收藏/.test(tip);
+      const tipSaysError = !result.ok || /失败|错误|无权|登录|令牌|非法|不存在/.test(tip);
+
+      if (serverChanged || (tipSaysSuccess && !tipSaysError)) {
+        if (!fresh) post.isFavorite = !prevFav;
+        // 同步独立页隐藏原版 DOM 里的收藏状态
+        setBtnText(post.isFavorite ? '★ 取消收藏' : '☆ 收藏');
+        showToast(tip || (post.isFavorite ? '已收藏' : '已取消收藏'), 'success');
+      } else {
+        setBtnText(post.isFavorite ? '★ 取消收藏' : '☆ 收藏');
+        showToast(tip ? `收藏未生效：${tip}` : '收藏未生效，请刷新后重试', 'error');
+      }
+    } catch (e) {
+      if (isCurrent(post)) {
+        setBtnText(post.isFavorite ? '★ 取消收藏' : '☆ 收藏');
+        showToast('收藏操作失败：' + (e && e.message ? e.message : '网络异常'), 'error');
+      }
+    } finally {
+      state.favSubmitting = false;
     }
   }
 
