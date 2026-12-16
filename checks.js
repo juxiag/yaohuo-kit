@@ -182,12 +182,12 @@ function uiChecks(l) {
   assertNoLegacyTools(l,'reply heading post');
   l.closePostDetail();
 
-  // 移动端 390px：元信息两行排版 + 已编辑提示紧凑排版无溢出
+  // 移动端 390px：元信息两行排版 + 已结束提示紧凑排版无溢出
   l.el.width=390;
   const mobilePost=l.getDefaultPost({title:'移动排版验证',id:'1618252',contentHtml:'<p>正文</p>',totalReplies:0});
   mobilePost.member.username='王多鱼'; mobilePost.member.uid='23210'; mobilePost.member.level='8级'; mobilePost.member.isOnline=true;
   mobilePost.createDate='2026-12-16 15:29'; mobilePost.clickCount=130;
-  mobilePost.endNotice='{王多鱼(ID23210)修改此帖12-16 15:30}';
+  mobilePost.endNotice='{Clover(ID1000)结束原因: 只有两条，删除提醒了 12-14 14:47}';
   l.parser.buildReplyTrees(mobilePost,[]);
   Object.assign(l.state,{post:mobilePost,showDetail:true,isStandalone:false,showRelation:false,relationTarget:null,
     detailLoading:false,bgFetchingPages:false,loadingMore:false,replyIframeEl:null,replyIframeUrl:'',tags:{},
@@ -213,17 +213,11 @@ function uiChecks(l) {
   assert(statsRect.width>=metaRect.width-1,'stats full row width '+statsRect.width+' / '+metaRect.width);
   assert(meta.scrollWidth<=meta.clientWidth+1,'meta no overflow');
 
-  const notice=l.q('.yhn-end-notice.is-edited');
-  assert(notice,'mobile edited notice');
+  const notice=l.q('.yhn-end-notice.is-ended');
+  assert(notice,'mobile ended notice');
   const nRect=notice.getBoundingClientRect();
-  const time=notice.querySelector('.yhn-end-time');
-  assert(time && time.textContent==='12-16 15:30','edited notice time');
-  const tRect=time.getBoundingClientRect();
-  assert(notice.scrollWidth<=notice.clientWidth+1,'edited notice no overflow');
-  assert(nRect.height<=76,'edited notice compact height '+nRect.height);
-  assert(tRect.left<=nRect.left+20,'edited time left aligned');
-  assert(tRect.right<=nRect.right+0.5,'edited time within notice');
-  assert(l.w.getComputedStyle(time).marginLeft==='0px','edited time margin reset');
+  assert(notice.scrollWidth<=notice.clientWidth+1,'ended notice no overflow');
+  assert(nRect.right<=card.right+0.5,'ended notice within card');
   assertNoLegacyTools(l,'mobile post');
   l.closePostDetail();
 
@@ -483,19 +477,32 @@ function endNotice(l) {
   const editedFixture = `<div id="book-view-content" class="content"><div class="bbscontent">正文</div></div><div class="tipmini">{大鲨鱼(ID48474)修改此帖12-16 14:36}</div><div class="louzhuxinxi subtitle"></div>`;
   const editedReplies = l.parser.parsePostDocument(l.parseHtmlToDoc(editedFixture), editedPost);
   l.parser.buildReplyTrees(editedPost, editedReplies);
-  assert(editedPost.endNotice.includes('大鲨鱼(ID48474)') && editedPost.endNotice.includes('修改此帖'), 'parse edited notice: ' + editedPost.endNotice);
+  assert(editedPost.endNotice === '', 'edited notice ignored: ' + editedPost.endNotice);
   s.post = editedPost;
   l.renderPostDetail();
-  const ed = l.q('.yhn-end-notice');
-  assert(ed && ed.classList.contains('is-edited') && !ed.classList.contains('is-ended'), 'edited notice class');
-  const edBadge = ed.querySelector('.yhn-end-badge');
-  assert(edBadge && edBadge.textContent === '已编辑', 'edited badge');
-  assert(!ed.textContent.includes('已结束'), 'edited notice not ended: ' + ed.textContent);
-  assert(ed.querySelector('.yhn-end-actor')?.textContent === '大鲨鱼(ID48474)', 'edited actor');
-  assert(ed.querySelector('.yhn-end-time')?.textContent === '12-16 14:36', 'edited time: ' + ed.textContent);
-  assert(l.buildPrintableHtml(false).includes('yhn-end-notice is-edited'), 'printable edited notice');
+  assert(!l.q('.yhn-end-notice'), 'edited notice not rendered');
+
+  // Reddit 风格楼中楼连线色：多人公共主干统一中性色不断层，各自两人对聊支线整条同色且不同对不同色
+  const rdRow = (f, uid, qf) => `<div class="forum-post" data-floor="${f}"><span class="user-nick"><a href="/bbs/userinfo.aspx?touserid=${uid}">用户${uid}</a></span><i class="post-date">12-16 17:00</i><div class="post-content">${qf ? `<span class="replay-other"><a href="?tofloor=${qf}">回复${qf}楼</a></span>` : ''}<span class="retext">测试${f}</span></div></div>`;
+  const rdPost = l.getDefaultPost({ title: 'Reddit连线色', id: '1619001', contentHtml: '正文', totalReplies: 5 });
+  rdPost.member.uid = '1'; rdPost.member.username = '用户1';
+  const rdDoc = l.parseHtmlToDoc(rdRow(1, 10, 0) + rdRow(2, 20, 1) + rdRow(3, 10, 2) + rdRow(4, 30, 1) + rdRow(5, 10, 4));
+  l.parser.buildReplyTrees(rdPost, l.parser.parseRepliesFromDoc(rdDoc, '1'));
+  s.post = rdPost;
+  s.config = { ...l.getDefaultConfig(), uiStyle: 'reddit', commentDisplayType: 0 };
+  l.applyThemeAndStyle();
+  l.renderPostDetail();
+  const f1 = l.q('.yhn-floor-1'), f2 = l.q('.yhn-floor-2'), f3 = l.q('.yhn-floor-3'), f4 = l.q('.yhn-floor-4'), f5 = l.q('.yhn-floor-5');
+  assert(!f1.style.getPropertyValue('--yhn-rd-trunk') && !f2.style.getPropertyValue('--yhn-rd-branch') && !f4.style.getPropertyValue('--yhn-rd-branch'), 'multi-person parent trunk and direct curves stay continuous neutral');
+  const t2 = f2.style.getPropertyValue('--yhn-rd-trunk');
+  const b3 = f3.style.getPropertyValue('--yhn-rd-branch');
+  const t4 = f4.style.getPropertyValue('--yhn-rd-trunk');
+  const b5 = f5.style.getPropertyValue('--yhn-rd-branch');
+  assert(t2 && t2 === b3, 'pair A<->B continuous trunk+branch color: ' + t2 + ' vs ' + b3);
+  assert(t4 && t4 === b5, 'pair A<->C continuous trunk+branch color: ' + t4 + ' vs ' + b5);
+  assert(t2 !== t4, 'different pairs get different soft colors: ' + t2 + ' vs ' + t4);
   clean(l);
-  log('PASS 已结束/已编辑提示：解析分类 / 渲染徽标与时间 / 导出 / 普通帖无变化 / 转义降级');
+  log('PASS 仅保留已结束提示（过滤已编辑）+ Reddit 连线无断层莫兰迪着色');
 }
 
 function eatMeatFolding(l) {

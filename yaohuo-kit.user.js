@@ -629,22 +629,13 @@
         }
       }
 
-      // 已结束帖子提示：原版在 #book-view-content 之后、.louzhuxinxi 之前输出 .tipmini
+      // 已结束帖子提示：原版在 #book-view-content 之后、.louzhuxinxi 之前输出 .tipmini（仅保留已结束，过滤已编辑提示）
       const endNotices = new Set();
-      const contentSiblings = contentBox && contentBox.parentNode ? Array.from(contentBox.parentNode.children) : [];
-      const contentIndex = contentSiblings.indexOf(contentBox);
-      const opIndex = opBox ? contentSiblings.indexOf(opBox) : -1;
       doc.querySelectorAll('.tipmini').forEach((tip) => {
         if (tip.closest('.viewContent, .recontent, .reline, .forum-post')) return;
         const raw = (tip.textContent || '').trim();
         if (!raw) return;
-        const isDirectBetween = contentIndex >= 0 &&
-          tip.parentNode === contentBox.parentNode &&
-          contentSiblings.indexOf(tip) > contentIndex &&
-          (opIndex < 0 || contentSiblings.indexOf(tip) < opIndex);
-        const wrapped = /^\{[\s\S]*\}$/.test(raw);
-        if (!/结束原因|已结束|结帖|锁帖|已锁|帖子已关闭|修改此帖|修改了此帖|编辑此帖|已编辑|最后编辑/.test(raw) &&
-          !(isDirectBetween && (/结束/.test(raw) || wrapped))) return;
+        if (!/结束原因|已结束|结帖|锁帖|已锁|帖子已关闭/.test(raw)) return;
         endNotices.add(raw);
       });
       post.endNotice = endNotices.size ? Array.from(endNotices)[0] : '';
@@ -1208,11 +1199,27 @@
 
   const RD_DOT_COLORS = ['#c26d3a', '#4f7cac', '#5b8a72', '#8c6bb1', '#b56576', '#6d8b74', '#b07d62', '#52796f'];
 
+  // 柔和且色相拉开的对话色板：与冷灰公共主干明显区分，同时不刺眼
+  const RD_PAIR_COLORS = [
+    '#5b8fd9', '#4da885', '#8b74d6', '#d47392',
+    '#42a3b8', '#d98b54', '#6d9c52'
+  ];
+
   function getRdDotColor(seed) {
     const s = String(seed || '0');
     let h = 0;
     for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
     return RD_DOT_COLORS[Math.abs(h) % RD_DOT_COLORS.length];
+  }
+
+  // Reddit 风格楼中楼连线色：同一对讨论者 (A, B) 无论谁回谁共用同一种颜色，不同人连接用不同颜色
+  function getRdPairColor(userA, userB) {
+    const a = String(userA || '').trim();
+    const b = String(userB || '').trim();
+    const key = [a, b].sort().join('|');
+    let h = 0;
+    for (let i = 0; i < key.length; i++) h = ((h << 5) - h + key.charCodeAt(i)) | 0;
+    return RD_PAIR_COLORS[Math.abs(h) % RD_PAIR_COLORS.length];
   }
 
   function parseYaohuoDate(raw, now = new Date()) {
@@ -1296,6 +1303,25 @@
     const childCount = c.replyCount || children.length;
     const firstChar = escHtml((Array.from(String(c.username || '?').trim())[0] || '?').toUpperCase());
     const dotBg = getRdDotColor(c.uid || c.username);
+    const selfKey = c.uid || c.username || String(c.floor);
+    // 同一父楼下若只有一对讨论者（如 A <-> B），整条竖线 + 圆弧分支统一用该讨论对的柔和莫兰迪色；
+    // 若父楼下有多位不同人回复，则该层公共竖线与其直接圆弧统一保持柔和中性色（杜绝一段一段拼接感），
+    // 各自继续展开的两人讨论子支线再使用各自讨论对的柔和专属色。
+    const calcTrunkColor = (node) => {
+      if (!node) return '';
+      const ch = visibleChildren(node);
+      if (!ch.length) return '';
+      const nk = node.uid || node.username || String(node.floor);
+      const pairColors = new Set(ch.map((x) => getRdPairColor(nk, x.uid || x.username || String(x.floor))));
+      return pairColors.size === 1 ? Array.from(pairColors)[0] : '';
+    };
+    const parentNode = c.level > 0 && c.replyFloor > 0 ? state.post.byFloor.get(c.replyFloor) : null;
+    const rdBranchColor = parentNode ? calcTrunkColor(parentNode) : '';
+    const rdTrunkColor = hasChildren ? calcTrunkColor(c) : '';
+    const rdStyleParts = [];
+    if (rdBranchColor) rdStyleParts.push(`--yhn-rd-branch:${rdBranchColor}`);
+    if (rdTrunkColor) rdStyleParts.push(`--yhn-rd-trunk:${rdTrunkColor}`);
+    const rdStyleAttr = rdStyleParts.length ? ` style="${rdStyleParts.join(';')}"` : '';
 
     const dupItems = c._dupItems || [];
     const dupGroupKey = c._dupGroupKey || '';
@@ -1366,12 +1392,16 @@
       `;
     if (view) {
       view.className = classes;
+      if (rdBranchColor) view.style.setProperty('--yhn-rd-branch', rdBranchColor);
+      else view.style.removeProperty('--yhn-rd-branch');
+      if (rdTrunkColor) view.style.setProperty('--yhn-rd-trunk', rdTrunkColor);
+      else view.style.removeProperty('--yhn-rd-trunk');
       view.innerHTML = inner;
       if (!collapsed) enhanceContent(view);
       return;
     }
     return `
-      <div class="${classes}" data-floor="${c.floor}" data-depth="${depth}">${inner}</div>
+      <div class="${classes}" data-floor="${c.floor}" data-depth="${depth}"${rdStyleAttr}>${inner}</div>
     `;
   }
 
@@ -1701,79 +1731,35 @@
       cleaned = cleaned.slice(1, -1).trim();
     }
     if (!cleaned) return null;
-    const trailingTimeRe = /(?:^|\s)(\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2})\s*$/;
-    if (/结束原因|已结束|结帖|锁帖|已锁|帖子已关闭/.test(cleaned)) {
-      const m = cleaned.match(/^(.*?)\s*结束原因\s*[:：]\s*([\s\S]*?)(?:\s+(\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}))?$/);
-      if (m) {
-        return {
-          kind: 'ended',
-          matched: true,
-          operator: (m[1] || '').trim(),
-          reason: (m[2] || '').trim(),
-          time: (m[3] || '').trim()
-        };
-      }
-      return { kind: 'ended', matched: false, operator: '', reason: cleaned, time: '' };
+    if (!/结束原因|已结束|结帖|锁帖|已锁|帖子已关闭/.test(cleaned)) return null;
+    const m = cleaned.match(/^(.*?)\s*结束原因\s*[:：]\s*([\s\S]*?)(?:\s+(\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}))?$/);
+    if (m) {
+      return {
+        kind: 'ended',
+        matched: true,
+        operator: (m[1] || '').trim(),
+        reason: (m[2] || '').trim(),
+        time: (m[3] || '').trim()
+      };
     }
-    if (/修改此帖|修改了此帖|编辑此帖|已编辑|最后编辑/.test(cleaned)) {
-      const m = cleaned.match(/^(.*?)\s*(修改此帖|修改了此帖|编辑此帖|已编辑|最后编辑)\s*(\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2})?$/);
-      if (m) {
-        return {
-          kind: 'edited',
-          matched: true,
-          operator: (m[1] || '').trim(),
-          action: (m[2] || '').trim(),
-          time: (m[3] || '').trim(),
-          reason: ''
-        };
-      }
-      let actionText = cleaned;
-      let time = '';
-      const tm = cleaned.match(trailingTimeRe);
-      if (tm) {
-        time = tm[1];
-        actionText = cleaned.slice(0, tm.index).trim();
-      }
-      return { kind: 'edited', matched: false, operator: '', action: actionText, time, reason: '' };
-    }
-    let reason = cleaned;
-    let time = '';
-    const tm = cleaned.match(trailingTimeRe);
-    if (tm) {
-      time = tm[1];
-      reason = cleaned.slice(0, tm.index).trim();
-    }
-    return { kind: 'info', matched: false, operator: '', action: '', reason, time };
+    return { kind: 'ended', matched: false, operator: '', reason: cleaned, time: '' };
   }
 
   function renderEndNoticeHtml(raw) {
     const info = parseEndNotice(raw);
     if (!info) return '';
     const safe = (v) => escHtml(v == null ? '' : String(v));
-    const kind = info.kind || 'ended';
-    if (kind === 'ended') {
-      const reason = safe(info.reason);
-      const operator = safe(info.operator);
-      const time = safe(info.time);
-      let detail;
-      if (info.matched) {
-        const meta = [operator ? `操作人：${operator}` : '', time].filter(Boolean).join(' · ');
-        detail = `<div class="yhn-end-reason">结束原因：${reason}</div>${meta ? `<div class="yhn-end-meta">${meta}</div>` : ''}`;
-      } else {
-        detail = `<div class="yhn-end-reason">${reason}</div>`;
-      }
-      return `<div class="yhn-end-notice is-ended" role="status"><span class="yhn-end-badge">已结束</span><div class="yhn-end-detail">${detail}</div></div>`;
-    }
-    if (kind === 'edited') {
-      const actor = safe(info.operator);
-      const rawAction = info.action || '修改此帖';
-      const action = safe(rawAction === '修改此帖' ? '修改了此帖' : rawAction);
-      const time = safe(info.time);
-      return `<div class="yhn-end-notice is-edited" role="status"><span class="yhn-end-badge">已编辑</span><div class="yhn-end-inline">${actor ? `<span class="yhn-end-actor">${actor}</span>` : ''}<span class="yhn-end-action">${action}</span></div>${time ? `<span class="yhn-end-time">${time}</span>` : ''}</div>`;
-    }
     const reason = safe(info.reason);
+    const operator = safe(info.operator);
     const time = safe(info.time);
-    return `<div class="yhn-end-notice is-info" role="status"><span class="yhn-end-badge">提示</span><div class="yhn-end-detail"><div class="yhn-end-reason">${reason}</div>${time ? `<div class="yhn-end-meta">${time}</div>` : ''}</div></div>`;
+    let detail;
+    if (info.matched) {
+      const meta = [operator ? `操作人：${operator}` : '', time].filter(Boolean).join(' · ');
+      detail = `<div class="yhn-end-reason">结束原因：${reason}</div>${meta ? `<div class="yhn-end-meta">${meta}</div>` : ''}`;
+    } else {
+      detail = `<div class="yhn-end-reason">${reason}</div>`;
+    }
+    return `<div class="yhn-end-notice is-ended" role="status"><span class="yhn-end-badge">已结束</span><div class="yhn-end-detail">${detail}</div></div>`;
   }
 
   function renderPostDetail() {
@@ -5070,7 +5056,7 @@ ${endNoticeStyle}</style>
       --yhn-nick: #1c1917;
       --yhn-nick-op: #0079d3;
       --yhn-date-rd: #b45309;
-      --yhn-rd-line: #d6c2b8;
+      --yhn-rd-line: #cbd5e1;
     }
     #yh-next-app.yhn-style-reddit.yhn-dark {
       --yhn-bg: #0b1416;
@@ -5141,11 +5127,11 @@ ${endNoticeStyle}</style>
       bottom: 0;
       width: 2px;
       border-radius: 0;
-      background: var(--yhn-rd-line);
+      background: var(--yhn-rd-trunk, var(--yhn-rd-line));
       z-index: 0;
     }
     #yh-next-app.yhn-style-reddit .yhn-expand-line:hover::after {
-      background: var(--yhn-rd-line) !important;
+      background: var(--yhn-rd-trunk, var(--yhn-rd-line)) !important;
     }
     /* 核心：子回复左侧圆弧 L 形连接线 ╰─，z-index: 2 盖在截断遮罩之上，消除多余竖刺 */
     #yh-next-app.yhn-style-reddit .yhn-children {
@@ -5160,8 +5146,8 @@ ${endNoticeStyle}</style>
       top: 0;
       width: 17px;
       height: 23px;
-      border-left: 2px solid var(--yhn-rd-line);
-      border-bottom: 2px solid var(--yhn-rd-line);
+      border-left: 2px solid var(--yhn-rd-branch, var(--yhn-rd-line));
+      border-bottom: 2px solid var(--yhn-rd-branch, var(--yhn-rd-line));
       border-bottom-left-radius: 12px;
       pointer-events: none;
       z-index: 2;
