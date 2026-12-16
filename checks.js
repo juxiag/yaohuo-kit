@@ -501,8 +501,66 @@ function endNotice(l) {
   assert(t2 && t2 === b3, 'pair A<->B continuous trunk+branch color: ' + t2 + ' vs ' + b3);
   assert(t4 && t4 === b5, 'pair A<->C continuous trunk+branch color: ' + t4 + ' vs ' + b5);
   assert(t2 !== t4, 'different pairs get different soft colors: ' + t2 + ' vs ' + t4);
+  s.config.redditLineMode = 'default';
+  l.updateDetailOptions('redditLineMode');
+  assert(!l.q('.yhn-floor-2').style.getPropertyValue('--yhn-rd-trunk') && !l.q('.yhn-floor-3').style.getPropertyValue('--yhn-rd-branch'), 'default redditLineMode clears pair colors');
   clean(l);
-  log('PASS 仅保留已结束提示（过滤已编辑）+ Reddit 连线无断层莫兰迪着色');
+  log('PASS 仅保留已结束提示（过滤已编辑）+ Reddit 连线默认/多彩模式切换');
+}
+
+function deepIndentCap(l) {
+  const boxRect = f => l.q(`.yhn-floor-${f}`).getBoundingClientRect();
+  const mainRect = f => l.q(`.yhn-floor-${f} > .yhn-comment-body > .yhn-comment-main`).getBoundingClientRect();
+  const replyTag = f => l.q(`.yhn-floor-${f} > .yhn-author .yhn-reply-to-tag`);
+
+  l.el.width = 1280;
+  for (const style of ['reddit', 'default']) {
+    setup(l, 12, { shape: 'chain', style, theme: 'light', dt: 0 });
+    l.renderPostDetail();
+    assert(l.w.innerWidth === 1280, style + ' desktop width ' + l.w.innerWidth);
+    assert(!l.q('.yhn-uid'), 'nick #uid removed');
+    const boxes = Array.from({ length: 12 }, (_, i) => boxRect(i + 1));
+    const rects = Array.from({ length: 12 }, (_, i) => mainRect(i + 1));
+    for (let f = 2; f <= 6; f++) {
+      assert(boxes[f - 1].left > boxes[f - 2].left + 0.5,
+        `${style} desktop floor ${f} should indent: ${boxes[f - 1].left} vs ${boxes[f - 2].left}`);
+    }
+    for (let f = 7; f <= 12; f++) {
+      assert(Math.abs(boxes[f - 1].left - boxes[5].left) <= 2,
+        `${style} desktop floor ${f} should be flat with floor 6: ${boxes[f - 1].left} vs ${boxes[5].left}`);
+    }
+    assert(Math.abs(rects[11].left - rects[5].left) <= 2,
+      `${style} desktop floor 12 vs floor 6: ${rects[11].left} vs ${rects[5].left}`);
+    assert(rects[11].width >= 500, `${style} desktop floor 12 width ${rects[11].width}`);
+    const t7 = replyTag(7);
+    assert(t7 && l.w.getComputedStyle(t7).display !== 'none', `${style} desktop floor 7 reply tag visible`);
+    assert(t7.textContent.includes('#6'), `${style} desktop floor 7 tag parent: ${t7.textContent}`);
+    const t3 = replyTag(3);
+    assert(!t3 || l.w.getComputedStyle(t3).display === 'none', `${style} desktop floor 3 reply tag hidden`);
+    const line7 = l.q('.yhn-floor-7 > .yhn-comment-body > .yhn-expand-line');
+    assert(line7 && line7.getBoundingClientRect().width <= 0.5, `${style} deep expand-line still present but collapsed`);
+    clean(l);
+  }
+
+  l.el.width = 390;
+  setup(l, 12, { shape: 'chain', style: 'reddit', theme: 'light', dt: 0 });
+  l.renderPostDetail();
+  assert(l.w.innerWidth === 390, 'reddit mobile width ' + l.w.innerWidth);
+  const mobileRects = Array.from({ length: 12 }, (_, i) => mainRect(i + 1));
+  for (let f = 4; f <= 12; f++) {
+    assert(Math.abs(mobileRects[f - 1].left - mobileRects[3].left) <= 2,
+      `reddit mobile floor ${f} should be flat with floor 4: ${mobileRects[f - 1].left} vs ${mobileRects[3].left}`);
+  }
+  assert(Math.abs(mobileRects[11].left - mobileRects[3].left) <= 2, 'reddit mobile floor 12 vs floor 4');
+  assert(mobileRects[11].width >= 260, `reddit mobile floor 12 width ${mobileRects[11].width} lefts ${mobileRects.map(r => Math.round(r.left)).join(',')}`);
+  const mt5 = replyTag(5);
+  assert(mt5 && l.w.getComputedStyle(mt5).display !== 'none', 'reddit mobile floor 5 reply tag visible');
+  assert(mt5.textContent.includes('#4'), `reddit mobile floor 5 tag parent: ${mt5.textContent}`);
+  const mt4 = replyTag(4);
+  assert(!mt4 || l.w.getComputedStyle(mt4).display === 'none', 'reddit mobile floor 4 reply tag hidden');
+  clean(l);
+  l.el.width = 1280;
+  log('PASS 深层楼中楼封顶：桌面 5 级 / 手机 3 级后平铺对齐、正文宽度保底、轻量回复标签');
 }
 
 function eatMeatFolding(l) {
@@ -846,6 +904,7 @@ async function main() {
   await articleImages(b);
   await albumRatios(b);
   endNotice(b);
+  deepIndentCap(b);
   eatMeatFolding(b);
   await upgrades(b);
   statusLine.textContent='模拟分页与故障回放';

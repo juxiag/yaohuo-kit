@@ -129,6 +129,7 @@
       maxAutoFetchPages: 4,
       takeOverInbox: true,
       uiStyle: 'default', // default | reddit | card | minimal
+      redditLineMode: 'pair', // default | pair
       themeMode: 'auto', // auto | light | dark
       replyTimeFormat: 'relative' // exact | relative
     };
@@ -1298,7 +1299,8 @@
         : `<div class="yhn-children">${children.map(renderCommentNode).join('')}</div>`)
       : '';
 
-    const depth = Math.min(c.level || 0, 5);
+    const level = c.level || 0;
+    const depth = Math.min(level, 5);
     const hasChildren = children.length > 0;
     const childCount = c.replyCount || children.length;
     const firstChar = escHtml((Array.from(String(c.username || '?').trim())[0] || '?').toUpperCase());
@@ -1315,9 +1317,10 @@
       const pairColors = new Set(ch.map((x) => getRdPairColor(nk, x.uid || x.username || String(x.floor))));
       return pairColors.size === 1 ? Array.from(pairColors)[0] : '';
     };
-    const parentNode = c.level > 0 && c.replyFloor > 0 ? state.post.byFloor.get(c.replyFloor) : null;
+    const usePairColors = state.config.redditLineMode !== 'default';
+    const parentNode = usePairColors && c.level > 0 && c.replyFloor > 0 ? state.post.byFloor.get(c.replyFloor) : null;
     const rdBranchColor = parentNode ? calcTrunkColor(parentNode) : '';
-    const rdTrunkColor = hasChildren ? calcTrunkColor(c) : '';
+    const rdTrunkColor = usePairColors && hasChildren ? calcTrunkColor(c) : '';
     const rdStyleParts = [];
     if (rdBranchColor) rdStyleParts.push(`--yhn-rd-branch:${rdBranchColor}`);
     if (rdTrunkColor) rdStyleParts.push(`--yhn-rd-trunk:${rdTrunkColor}`);
@@ -1353,16 +1356,20 @@
       `;
     }
 
-    const classes = `yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : 'yhn-level-sub'} ${c.isOp ? 'is-op-comment' : ''} ${hasChildren ? 'has-children' : 'no-children'} ${collapsed ? 'is-collapsed' : ''}`;
+    const classes = `yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : 'yhn-level-sub'} ${c.isOp ? 'is-op-comment' : ''} ${hasChildren ? 'has-children' : 'no-children'} ${collapsed ? 'is-collapsed' : ''} ${level >= 3 ? 'yhn-cap-mb' : ''} ${level >= 4 ? 'yhn-deep-mb' : ''} ${level >= 5 ? 'yhn-cap-pc' : ''} ${level >= 6 ? 'yhn-deep-pc' : ''}`;
+    const replyParent = level >= 4 && c.replyFloor > 0 ? state.post.byFloor.get(c.replyFloor) : null;
+    const replyToTagHtml = replyParent
+      ? `<span class="yhn-reply-to-tag" title="回复 #${replyParent.floor}楼">↪ ${escHtml(replyParent.username || '')} #${replyParent.floor}</span>`
+      : '';
     const inner = `
         <div class="yhn-author">
           <div class="yhn-author-left">
             <span class="yhn-rd-dot" style="background:${dotBg}" aria-hidden="true">${firstChar}</span>
             ${collapsed ? `<span class="yhn-expand-tag" data-toggle-collapse="${c.floor}" title="展开"><span class="yhn-rd-plus">⊕</span> 展开${childCount ? ` (${childCount + 1} 条)` : ''}</span>` : ''}
             <a class="yhn-username ${c.isOp ? 'is-op' : ''}" href="${c.uid ? '/bbs/userinfo.aspx?touserid=' + escHtml(c.uid) : 'javascript:void(0)'}" target="_blank">${escHtml(c.username)}</a>
-            ${c.uid ? `<span class="yhn-uid">#${escHtml(c.uid)}</span>` : ''}
             ${c.isOp ? `<span class="yhn-badge op">楼主</span>` : ''}
             ${c.isDup ? `<span class="yhn-badge dup">DUP</span>` : ''}
+            ${replyToTagHtml}
             ${renderReplyDateHtml(c.date)}
             ${renderUserTagsHtml(tagKey, c.username)}
           </div>
@@ -1392,6 +1399,7 @@
       `;
     if (view) {
       view.className = classes;
+      view.dataset.level = String(level);
       if (rdBranchColor) view.style.setProperty('--yhn-rd-branch', rdBranchColor);
       else view.style.removeProperty('--yhn-rd-branch');
       if (rdTrunkColor) view.style.setProperty('--yhn-rd-trunk', rdTrunkColor);
@@ -1401,7 +1409,7 @@
       return;
     }
     return `
-      <div class="${classes}" data-floor="${c.floor}" data-depth="${depth}"${rdStyleAttr}>${inner}</div>
+      <div class="${classes}" data-floor="${c.floor}" data-depth="${depth}" data-level="${level}"${rdStyleAttr}>${inner}</div>
     `;
   }
 
@@ -1715,7 +1723,7 @@
         enhanceContent(wrap);
       }
     }
-    if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','groupDuplicateReplies','collapseEatMeatReplies','showToolbar','commentDisplayType','replyTimeFormat'].includes(key)) {
+    if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','groupDuplicateReplies','collapseEatMeatReplies','showToolbar','commentDisplayType','replyTimeFormat','redditLineMode'].includes(key)) {
       renderCommentsOnly();
       if (key === 'replyTimeFormat' && state.showRelation && state.relationTarget) {
         updateRelationPanel(state.relationTarget);
@@ -1846,7 +1854,6 @@
               <h1 class="yhn-post-title">${escHtml(p.title || '加载中...')}</h1>
               <div class="yhn-post-meta">
                 <a class="yhn-username is-op" href="${p.member.uid ? '/bbs/userinfo.aspx?touserid=' + escHtml(p.member.uid) : 'javascript:void(0)'}" target="_blank">${escHtml(p.member.username || '楼主')}</a>
-                ${p.member.uid ? `<span class="yhn-uid">(ID:${escHtml(p.member.uid)})</span>` : ''}
                 <span class="yhn-badge op">楼主</span>
                 ${p.member.level ? `<span class="yhn-badge level">${escHtml(p.member.level)}</span>` : ''}
                 ${p.member.isOnline ? `<span class="yhn-badge online">在线</span>` : ''}
@@ -2575,6 +2582,16 @@
             <span class="${curStyle === 'reddit' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="reddit">Reddit</span>
             <span class="${curStyle === 'card' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="card">精致卡片</span>
             <span class="${curStyle === 'minimal' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="minimal">极简阅读</span>
+          </div>
+        </div>
+        <div class="yhn-row">
+          <div>
+            <div>Reddit 楼中楼连线</div>
+            <div class="yhn-row-desc">仅 Reddit 风格生效：默认单色连线，或按两人讨论对区分多彩连线</div>
+          </div>
+          <div class="yhn-radio-group">
+            <span class="${c.redditLineMode === 'default' ? 'active' : ''}" data-cfg-set="redditLineMode" data-val="default">默认连线</span>
+            <span class="${(c.redditLineMode || 'pair') === 'pair' ? 'active' : ''}" data-cfg-set="redditLineMode" data-val="pair">多彩连线</span>
           </div>
         </div>
         <div class="yhn-row">
@@ -4170,6 +4187,12 @@ ${endNoticeStyle}</style>
       --yhn-quote-bg: #1e2835;
       --yhn-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
     }
+    body.yhn-hide-origin-post {
+      max-width: none !important;
+      width: 100% !important;
+      margin: 0 !important;
+      padding: 0 !important;
+    }
     body.yhn-hide-origin-post > *:not(#yh-next-app):not(#emoticon-container):not(.emoticon-popup) { display: none !important; }
     /* 已处于独立楼中楼视图时隐藏冗余的“楼中楼视图”按钮，避免与悬浮工具栏重叠 */
     body.yhn-hide-origin-post .yhn-fab.primary { display: none !important; }
@@ -4220,7 +4243,7 @@ ${endNoticeStyle}</style>
     }
     @keyframes yhn-fade-in { from { opacity: 0; } to { opacity: 1; } }
     .yhn-main { position: relative; display: flex; align-items: flex-start; gap: 16px; max-width: 100%; }
-    .yhn-main-wrap { width: min(820px, 92vw); display: flex; flex-direction: column; gap: 14px; }
+    .yhn-main-wrap { width: min(820px, 92vw); max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
     .yhn-box {
       background: var(--yhn-card); color: var(--yhn-text); border-radius: 10px;
       box-shadow: var(--yhn-shadow); border: 1px solid var(--yhn-border); overflow: visible;
@@ -4572,6 +4595,22 @@ ${endNoticeStyle}</style>
     .yhn-expand-tag {
       cursor: pointer; color: var(--yhn-primary); font-weight: 600; font-size: 12px;
       padding: 0 6px; border-radius: 4px; background: rgba(37, 99, 235, 0.1);
+    }
+    .yhn-reply-to-tag {
+      display: none;
+      align-items: center;
+      font-size: 11px;
+      line-height: 1.3;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text-sub);
+      border: 1px solid var(--yhn-border);
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex-shrink: 1;
     }
     .yhn-comment-body { display: flex; margin-top: 2px; }
     .yhn-expand-line { width: 18px; flex-shrink: 0; cursor: pointer; position: relative; }
@@ -5255,6 +5294,56 @@ ${endNoticeStyle}</style>
       background: transparent;
     }
 
+    /* 电脑端深层楼中楼封顶平铺：level >= 5 起不再继续向右缩进，改为轻分隔线 + 回复标签 */
+    @media (min-width: 769px) {
+      .yhn-comment.yhn-deep-pc > .yhn-author .yhn-reply-to-tag { display: inline-flex; }
+      #yh-next-app .yhn-comment.yhn-cap-pc > .yhn-comment-body > .yhn-expand-line,
+      #yh-next-app .yhn-comment.yhn-deep-pc > .yhn-comment-body > .yhn-expand-line {
+        width: 0 !important;
+        min-width: 0 !important;
+        overflow: hidden !important;
+      }
+      #yh-next-app .yhn-comment.yhn-cap-pc > .yhn-comment-body > .yhn-expand-line::after,
+      #yh-next-app .yhn-comment.yhn-deep-pc > .yhn-comment-body > .yhn-expand-line::after {
+        display: none !important;
+      }
+      #yh-next-app .yhn-comment.yhn-cap-pc > .yhn-comment-body > .yhn-comment-main > .yhn-children,
+      #yh-next-app .yhn-comment.yhn-deep-pc > .yhn-comment-body > .yhn-comment-main > .yhn-children {
+        margin-top: 0 !important;
+        margin-left: 0 !important;
+        padding-left: 0 !important;
+      }
+      /* 被平铺的深层子楼：取消额外左缩进，改为顶部轻虚线分隔 */
+      #yh-next-app .yhn-comment.yhn-deep-pc {
+        margin-left: 0 !important;
+        padding-left: 0 !important;
+        border-top: 1px dashed var(--yhn-border);
+        margin-top: 6px;
+        padding-top: 8px;
+      }
+      #yh-next-app.yhn-style-reddit .yhn-comment.yhn-deep-pc {
+        border-top: 1px dashed var(--yhn-border);
+        margin-top: 8px;
+        padding-top: 8px;
+        margin-left: 0 !important;
+        padding-left: 0 !important;
+      }
+      #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub.yhn-deep-pc::before,
+      #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub.yhn-deep-pc:last-child::after {
+        content: none !important;
+        display: none !important;
+      }
+      #yh-next-app.yhn-style-card .yhn-comment.yhn-deep-pc {
+        background: transparent !important;
+        border: none !important;
+        border-top: 1px dashed var(--yhn-border) !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        margin: 6px 0 0 0 !important;
+        padding: 8px 0 0 0 !important;
+      }
+    }
+
     /* 保存帖子弹窗 */
     .yhn-save-card { width: min(440px, 94vw); }
     .yhn-save-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; color: var(--yhn-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -5359,6 +5448,53 @@ ${endNoticeStyle}</style>
       #yh-next-app.yhn-style-reddit .yhn-comment.has-children > .yhn-comment-body > .yhn-expand-line::after { left: 9px; top: -2px; }
       #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub::before { left: -13px; width: 13px; height: 21px; border-bottom-left-radius: 10px; }
       #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub:last-child::after { left: -14px; }
+      #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-0 { padding: 12px 14px; }
+      /* 手机端深层楼中楼封顶平铺：level >= 3 起不再继续向右缩进 */
+      #yh-next-app .yhn-comment.yhn-deep-mb > .yhn-author .yhn-reply-to-tag { display: inline-flex; max-width: 115px; }
+      #yh-next-app .yhn-comment.yhn-cap-mb > .yhn-comment-body > .yhn-expand-line,
+      #yh-next-app .yhn-comment.yhn-deep-mb > .yhn-comment-body > .yhn-expand-line {
+        width: 0 !important;
+        min-width: 0 !important;
+        overflow: hidden !important;
+      }
+      #yh-next-app .yhn-comment.yhn-cap-mb > .yhn-comment-body > .yhn-expand-line::after,
+      #yh-next-app .yhn-comment.yhn-deep-mb > .yhn-comment-body > .yhn-expand-line::after {
+        display: none !important;
+      }
+      #yh-next-app .yhn-comment.yhn-cap-mb > .yhn-comment-body > .yhn-comment-main > .yhn-children,
+      #yh-next-app .yhn-comment.yhn-deep-mb > .yhn-comment-body > .yhn-comment-main > .yhn-children {
+        margin-top: 0 !important;
+        margin-left: 0 !important;
+        padding-left: 0 !important;
+      }
+      #yh-next-app .yhn-comment.yhn-deep-mb {
+        margin-left: 0 !important;
+        padding-left: 0 !important;
+        border-top: 1px dashed var(--yhn-border);
+        margin-top: 6px;
+        padding-top: 7px;
+      }
+      #yh-next-app.yhn-style-reddit .yhn-comment.yhn-deep-mb {
+        border-top: 1px dashed var(--yhn-border);
+        margin-top: 6px;
+        padding-top: 7px;
+        margin-left: 0 !important;
+        padding-left: 0 !important;
+      }
+      #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub.yhn-deep-mb::before,
+      #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub.yhn-deep-mb:last-child::after {
+        content: none !important;
+        display: none !important;
+      }
+      #yh-next-app.yhn-style-card .yhn-comment.yhn-deep-mb {
+        background: transparent !important;
+        border: none !important;
+        border-top: 1px dashed var(--yhn-border) !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        margin: 6px 0 0 0 !important;
+        padding: 7px 0 0 0 !important;
+      }
       .yhn-tg-album { max-width: 100%; }
       .yhn-post-content-body img.yhn-article-img {
         max-width: 100% !important;
