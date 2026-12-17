@@ -872,6 +872,116 @@ async function upgrades(l) {
   log('PASS 回复时间格式：默认相对时间带 title / 切换具体时间 / 恢复相对时间及上下文面板');
 }
 
+function v1116(l) {
+  const {q,qa,state:s}=l;
+  l.el.width = 1280;
+
+  // 0. 默认楼中楼模式下，父楼缺失导致停在 level 0 的孤儿引用也不再显示引用框与“回复X楼”
+  const orphanHtml = `<div class="forum-post" data-floor="5"><span class="user-nick"><a href="/bbs/userinfo.aspx?touserid=7">用户7</a></span><i class="post-date">12-12 16:00</i><div class="post-content"><div class="reply-quote"><span class="reply-quote-nick">某人</span><span class="reply-quote-colon">:</span><span class="reply-quote-text">被引用原文</span></div><span class="replay-other"><a href="?tofloor=999">回复999楼</a></span><span class="recolon">:</span><span class="retext">真正的回复内容</span></div></div>`;
+  const orphan = l.getDefaultPost({ title: '孤儿引用', id: '1619501', contentHtml: '正文', totalReplies: 1 });
+  l.parser.buildReplyTrees(orphan, l.parser.parseRepliesFromDoc(l.parseHtmlToDoc(orphanHtml), '1'));
+  assert(orphan.byFloor.get(5) && orphan.byFloor.get(5).level === 0, 'orphan stays level 0');
+  setup(l, 0, { dt: 0, style: 'default', theme: 'light' });
+  s.post = orphan;
+  l.applyThemeAndStyle();
+  l.renderPostDetail();
+  const orphanBody = q('.yhn-comments .yhn-floor-5 .yhn-html-body');
+  assert(orphanBody && orphanBody.textContent.includes('真正的回复内容'), 'orphan body rendered');
+  assert(!orphanBody.querySelector('.reply-quote') && !orphanBody.textContent.includes('被引用原文') && !orphanBody.textContent.includes('回复999楼'), 'orphan quote hidden in default floor mode');
+  s.config.commentDisplayType = 1;
+  l.renderPostDetail();
+  const quotedBody = q('.yhn-comments .yhn-floor-5 .yhn-html-body');
+  assert(quotedBody && quotedBody.querySelector('.reply-quote') && quotedBody.textContent.includes('被引用原文'), 'quote kept in FloorInFloor mode');
+  s.config.commentDisplayType = 0;
+
+  // 1. 同一楼中楼树内 16 位不同用户头像色互不相同；同一用户重复回复保持同色
+  const dotRow = (floor, uid, quote = 0) => `<div class="forum-post" data-floor="${floor}"><span class="user-nick"><a href="/bbs/userinfo.aspx?touserid=${uid}">用户${uid}</a></span><i class="post-date">12-16 17:00</i><div class="post-content">${quote ? `<span class="replay-other"><a href="?tofloor=${quote}">回复${quote}楼</a></span>` : ''}<span class="retext">内容${floor}</span></div></div>`;
+  const dotHtml = Array.from({ length: 17 }, (_, i) => {
+    const floor = i + 1;
+    const uid = i === 16 ? 2 : floor;
+    return dotRow(floor, uid, floor === 1 ? 0 : 1);
+  }).join('');
+  const dotPost = l.getDefaultPost({ title: '头像色', id: '1619502', contentHtml: '正文', totalReplies: 17 });
+  l.parser.buildReplyTrees(dotPost, l.parser.parseRepliesFromDoc(l.parseHtmlToDoc(dotHtml), '1'));
+  setup(l, 0, { dt: 0, style: 'reddit', theme: 'light' });
+  s.post = dotPost;
+  l.renderPostDetail();
+  const dots = Array.from(l.root.querySelectorAll('.yhn-comments .yhn-comment')).map((c) => ({
+    floor: c.dataset.floor,
+    bg: c.querySelector('.yhn-rd-dot')?.style.background || ''
+  }));
+  const first16 = Array.from({ length: 16 }, (_, i) => dots.find((d) => d.floor === String(i + 1)));
+  assert(first16.every((d) => d && d.bg), 'avatar dots have inline background');
+  assert(new Set(first16.map((d) => d.bg)).size === 16, '16 users in same tree have distinct avatar colors: ' + new Set(first16.map((d) => d.bg)).size);
+  const dot2 = dots.find((d) => d.floor === '2');
+  const dot17 = dots.find((d) => d.floor === '17');
+  assert(dot2 && dot17 && dot2.bg === dot17.bg, 'same user keeps same color in one tree');
+
+  // 2. 回复数 >= 20 才渲染桌面端阅读进度条，< 20 不渲染，移动端隐藏
+  setup(l, 19, { dt: 0, style: 'default', theme: 'light' });
+  l.renderPostDetail();
+  assert(!q('.yhn-progress-rail'), 'no progress rail under 20 replies');
+  setup(l, 20, { dt: 0, style: 'default', theme: 'light' });
+  l.renderPostDetail();
+  const rail = q('.yhn-progress-rail');
+  assert(rail && rail.querySelector('.yhn-pr-track[data-progress-track]') && rail.querySelector('.yhn-pr-fill') && rail.querySelector('.yhn-pr-thumb'), 'progress rail structure');
+  assert(rail.querySelector('.yhn-pr-count').textContent.includes('/ 20') && rail.querySelector('.yhn-pr-floor').textContent === '#1', 'progress rail initial labels');
+  assert(l.w.getComputedStyle(rail).display !== 'none', 'progress rail visible on desktop');
+  l.el.width = 390;
+  l.renderPostDetail();
+  assert(l.w.getComputedStyle(q('.yhn-progress-rail')).display === 'none', 'progress rail hidden on mobile');
+  l.el.width = 1280;
+
+  // 3. 一键深色/浅色模式切换按钮与状态同步
+  setup(l, 4, { dt: 0, style: 'default', theme: 'light' });
+  l.renderPostDetail();
+  assert(!l.app.classList.contains('yhn-dark'), 'light theme initial');
+  assert(q('.yhn-side-actions [data-toggle-theme]').textContent.trim() === '🌙', 'theme toggle moon initial');
+  click(l, '[data-toggle-theme]');
+  assert(s.config.themeMode === 'dark' && l.app.classList.contains('yhn-dark'), 'toggle to dark');
+  assert(q('[data-toggle-theme]').textContent.trim() === '☀️', 'theme toggle sun after dark');
+  click(l, '[data-toggle-theme]');
+  assert(s.config.themeMode === 'light' && !l.app.classList.contains('yhn-dark'), 'toggle back to light');
+  assert(q('[data-toggle-theme]').textContent.trim() === '🌙', 'theme toggle moon after light');
+
+  // 4. Reddit 风格楼层号保持小胶囊外观（圆角 + 背景 + 边框）
+  setup(l, 4, { dt: 0, style: 'reddit', theme: 'light' });
+  l.renderPostDetail();
+  const floorEl = q('.yhn-comments .yhn-floor');
+  const floorStyle = l.w.getComputedStyle(floorEl);
+  assert(parseFloat(floorStyle.borderTopLeftRadius) >= 9, 'reddit floor pill radius: ' + floorStyle.borderTopLeftRadius);
+  assert(floorStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' && floorStyle.backgroundColor !== 'transparent', 'reddit floor pill background: ' + floorStyle.backgroundColor);
+  assert(parseFloat(floorStyle.borderTopWidth) > 0, 'reddit floor pill border: ' + floorStyle.borderTopWidth);
+
+  // 5. 主帖操作栏仅留回复/收藏/打赏 + ···，其余收纳进向上弹出的更多菜单
+  const toolbarPost = setup(l, 4, { dt: 0, style: 'default', theme: 'light' });
+  toolbarPost.actions.reportUrl = 'https://yaohuo.me/report.aspx';
+  toolbarPost.actions.rewardUrl = 'https://yaohuo.me/reward.aspx';
+  toolbarPost.actions.allRepliesUrl = 'https://yaohuo.me/all.aspx';
+  toolbarPost.actions.favForm = { action: '/bbs/Share.aspx', method: 'POST', canUnfav: false, fields: {} };
+  s.user.isLogin = true;
+  l.renderPostDetail();
+  const toolbar = q('.yhn-toolbar');
+  const directTools = Array.from(toolbar.children).filter((el) => el.classList.contains('yhn-tool'));
+  assert(directTools.length === 3 && directTools.every((el) => !el.matches('[data-copy-link],[data-open-save]')), 'toolbar main only reply/fav/reward: ' + directTools.map((el) => el.textContent).join('|'));
+  const menu = q('.yhn-toolbar .yhn-tool-more-menu');
+  assert(menu && menu.style.display === 'none', 'more menu hidden initially');
+  assert(menu.querySelector('[data-copy-link]') && menu.querySelector('[data-open-save]') && menu.querySelector('a[href*="report"]') && menu.querySelector('a[href*="all"]'), 'more menu holds extra actions');
+  assert(q('[data-toggle-post-more]')?.textContent.includes('···'), 'more button exists');
+  click(l, '[data-toggle-post-more]');
+  assert(menu.style.display !== 'none', 'more menu opens');
+  click(l, '[data-toggle-post-more]');
+  assert(menu.style.display === 'none', 'more menu closes');
+  click(l, '[data-toggle-post-more]');
+  q('.yhn-post-body').click();
+  assert(menu.style.display === 'none', 'more menu closes on outside click');
+
+  l.closePostDetail();
+  clean(l);
+  l.el.width = 1280;
+  log('PASS v1.11.6：孤儿引用隐藏 / 同树16色头像防撞 / 进度条阈值与移动端隐藏 / 主题切换 / Reddit楼号胶囊 / 主帖更多菜单');
+}
+
 const summary=arr=>{
   const sorted=arr.slice().sort((a,b)=>a-b);
   return [.5,.95].map(p=>+sorted[Math.ceil(sorted.length*p)-1].toFixed(3));
@@ -994,6 +1104,7 @@ async function main() {
   deepIndentCap(b);
   eatMeatFolding(b);
   await upgrades(b);
+  v1116(b);
   statusLine.textContent='模拟分页与故障回放';
   await paging(b);
   await matrix(a,b);
