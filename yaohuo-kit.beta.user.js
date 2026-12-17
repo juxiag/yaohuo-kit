@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.6-beta.2
+// @version      1.11.6-beta.3
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.6-beta.2';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.6-beta.3';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1925,6 +1925,7 @@
     if (!state.isStandalone) document.body.style.overflow = 'hidden';
 
     modalOverlay.innerHTML = `
+      ${renderMobileProgressLineHtml()}
       <div class="yhn-main">
         <div class="yhn-main-wrap" style="${state.config.postWidth ? 'width:' + escHtml(state.config.postWidth) : ''}">
           <!-- 帖子主卡片 -->
@@ -2000,10 +2001,12 @@
             <span data-jump-input="1">跳</span>
           </div>
           ${renderProgressRailHtml()}
+          ${renderMobileProgressPillHtml()}
           <div class="yhn-side-btn" data-toggle-theme="1" title="切换深色/浅色模式">${isDarkMode(state.config.themeMode) ? '☀️' : '🌙'}</div>
           <div class="yhn-side-btn" data-scroll-top="1" title="回到顶部">↑</div>
         </div>
       </div>
+      ${renderMobileScrubberHtml()}
     `;
 
     // 挂载妖火原版回复框（独立页挂载原版 div.sticky；弹框页按需延迟挂载同源美化 iframe，避免与分页抢占服务端会话锁）
@@ -2615,28 +2618,76 @@
     `;
   }
 
+  function renderMobileProgressLineHtml() {
+    if (!progressRailEligible()) return '';
+    return `<div class="yhn-mb-progress-line" aria-hidden="true"><div class="yhn-mb-progress-fill"></div></div>`;
+  }
+
+  function renderMobileProgressPillHtml() {
+    if (!progressRailEligible()) return '';
+    const total = state.post.replyList.length;
+    return `<div class="yhn-side-btn yhn-mb-progress-pill" data-open-mb-scrubber="1" title="点击快速定位楼层">1 / ${total}</div>`;
+  }
+
+  function renderMobileScrubberHtml() {
+    if (!progressRailEligible()) return '';
+    const list = state.post.replyList;
+    const total = list.length;
+    const firstFloor = list[0] && list[0].floor ? list[0].floor : 1;
+    return `
+      <div class="yhn-mb-scrubber-mask" data-close-mb-scrubber="1" style="display:none">
+        <div class="yhn-mb-scrubber" role="dialog" aria-label="快速定位楼层">
+          <div class="yhn-mb-scrubber-head">
+            <span class="yhn-mb-scrubber-title">楼层进度</span>
+            <span class="yhn-mb-scrubber-info">第 1 / ${total} 条 · #${firstFloor}楼</span>
+            <span class="yhn-close-x" data-close-mb-scrubber="1">✕</span>
+          </div>
+          <div class="yhn-mb-scrubber-body">
+            <input type="range" class="yhn-mb-scrubber-range" min="0" max="${Math.max(0, total - 1)}" value="0" />
+          </div>
+          <div class="yhn-mb-scrubber-foot">
+            <button type="button" class="yhn-btn small" data-mb-scrub-edge="top">回到顶部</button>
+            <button type="button" class="yhn-btn small" data-mb-scrub-edge="bottom">直达底部</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function getProgressCommentNodes() {
     return modalOverlay ? Array.from(modalOverlay.querySelectorAll('.yhn-comments .yhn-comment[data-floor]')) : [];
   }
 
+  let mbScrubDragging = false;
+  let mbScrubTimer = 0;
+
   function updateProgressRail() {
     if (!modalOverlay || !state.showDetail) return;
-    const rail = modalOverlay.querySelector('.yhn-progress-rail');
-    if (!rail) return;
     if (!progressRailEligible()) {
-      rail.remove();
+      modalOverlay.querySelectorAll('.yhn-progress-rail, .yhn-mb-progress-pill, .yhn-mb-progress-line, .yhn-mb-scrubber-mask').forEach((el) => el.remove());
       return;
     }
+    const rail = modalOverlay.querySelector('.yhn-progress-rail');
     const nodes = getProgressCommentNodes();
     const total = state.post.replyList.length;
-    const countEl = rail.querySelector('.yhn-pr-count');
-    const floorEl = rail.querySelector('.yhn-pr-floor');
-    const fillEl = rail.querySelector('.yhn-pr-fill');
-    const thumbEl = rail.querySelector('.yhn-pr-thumb');
+    const countEl = rail && rail.querySelector('.yhn-pr-count');
+    const floorEl = rail && rail.querySelector('.yhn-pr-floor');
+    const fillEl = rail && rail.querySelector('.yhn-pr-fill');
+    const thumbEl = rail && rail.querySelector('.yhn-pr-thumb');
+    const mbFillEl = modalOverlay.querySelector('.yhn-mb-progress-fill');
+    const mbPillEl = modalOverlay.querySelector('.yhn-mb-progress-pill');
+    const mbRangeEl = modalOverlay.querySelector('.yhn-mb-scrubber-range');
+    const mbInfoEl = modalOverlay.querySelector('.yhn-mb-scrubber-info');
     if (!nodes.length) {
       if (countEl) countEl.textContent = `0 / ${total}`;
       if (fillEl) fillEl.style.height = '0%';
       if (thumbEl) thumbEl.style.top = '0%';
+      if (mbFillEl) mbFillEl.style.width = '0%';
+      if (mbPillEl) mbPillEl.textContent = `0 / ${total}`;
+      if (!mbScrubDragging) {
+        if (mbRangeEl) mbRangeEl.value = '0';
+        if (mbInfoEl) mbInfoEl.textContent = `第 0 / ${total} 条`;
+      }
       return;
     }
     const isStandalone = state.isStandalone;
@@ -2664,21 +2715,31 @@
     else if (scrollTop >= scrollMax - 2) idx = nodes.length - 1;
     const frac = nodes.length > 1 ? Math.max(0, Math.min(1, idx / (nodes.length - 1))) : 0;
     const floor = nodes[idx].dataset.floor || String(idx + 1);
-    if (countEl) countEl.textContent = `${Math.min(idx + 1, total)} / ${total}`;
+    const curIdx = Math.max(0, Math.min(idx, Math.max(0, total - 1)));
+    if (countEl) countEl.textContent = `${curIdx + 1} / ${total}`;
     if (floorEl) floorEl.textContent = `#${floor}`;
     if (fillEl) fillEl.style.height = `${(frac * 100).toFixed(1)}%`;
     if (thumbEl) thumbEl.style.top = `${(frac * 100).toFixed(1)}%`;
+    if (mbFillEl) mbFillEl.style.width = `${(frac * 100).toFixed(1)}%`;
+    if (mbPillEl) mbPillEl.textContent = `${curIdx + 1} / ${total}`;
+    if (!mbScrubDragging) {
+      if (mbRangeEl) {
+        mbRangeEl.max = String(Math.max(0, total - 1));
+        mbRangeEl.value = String(Math.max(0, Math.min(total - 1, curIdx)));
+      }
+      if (mbInfoEl) mbInfoEl.textContent = `第 ${curIdx + 1} / ${total} 条 · #${floor}楼`;
+    }
   }
 
   function syncProgressRail() {
     if (!modalOverlay) return;
+    if (!state.showDetail || !progressRailEligible()) {
+      modalOverlay.querySelectorAll('.yhn-progress-rail, .yhn-mb-progress-pill, .yhn-mb-progress-line, .yhn-mb-scrubber-mask').forEach((el) => el.remove());
+      return;
+    }
     const side = modalOverlay.querySelector('.yhn-side-actions');
     if (!side) return;
     let rail = side.querySelector('.yhn-progress-rail');
-    if (!progressRailEligible()) {
-      if (rail) rail.remove();
-      return;
-    }
     if (!rail) {
       const jump = side.querySelector('.yhn-jump-box');
       const anchor = jump || side.querySelector('[data-scroll-top]');
@@ -2686,7 +2747,41 @@
       else side.insertAdjacentHTML('beforeend', renderProgressRailHtml());
       rail = side.querySelector('.yhn-progress-rail');
     }
-    if (rail) updateProgressRail();
+    let pill = side.querySelector('.yhn-mb-progress-pill');
+    if (!pill) {
+      const pillHtml = renderMobileProgressPillHtml();
+      if (pillHtml) {
+        if (rail) rail.insertAdjacentHTML('afterend', pillHtml);
+        else side.insertAdjacentHTML('beforeend', pillHtml);
+        pill = side.querySelector('.yhn-mb-progress-pill');
+      }
+    }
+    if (!modalOverlay.querySelector('.yhn-mb-progress-line')) {
+      const lineHtml = renderMobileProgressLineHtml();
+      if (lineHtml) modalOverlay.insertAdjacentHTML('afterbegin', lineHtml);
+    }
+    if (!modalOverlay.querySelector('.yhn-mb-scrubber-mask')) {
+      const maskHtml = renderMobileScrubberHtml();
+      if (maskHtml) modalOverlay.insertAdjacentHTML('beforeend', maskHtml);
+    }
+    updateProgressRail();
+  }
+
+  function seekProgressIndex(targetIdx, smooth = true) {
+    const nodes = getProgressCommentNodes();
+    if (!nodes.length) return;
+    const clamped = Math.max(0, Math.min(nodes.length - 1, Number(targetIdx) || 0));
+    const target = nodes[clamped];
+    const behavior = smooth ? 'smooth' : 'auto';
+    if (state.isStandalone) {
+      const top = (window.scrollY || document.documentElement.scrollTop || 0) + target.getBoundingClientRect().top - 72;
+      window.scrollTo({ top: Math.max(0, top), behavior });
+    } else {
+      const base = modalOverlay.getBoundingClientRect().top;
+      const top = modalOverlay.scrollTop + target.getBoundingClientRect().top - base - 72;
+      modalOverlay.scrollTo({ top: Math.max(0, top), behavior });
+    }
+    updateProgressRail();
   }
 
   function seekProgressRailByClientY(clientY, smooth = true) {
@@ -2700,17 +2795,74 @@
     let targetIdx = Math.round(ratio * (nodes.length - 1));
     if (ratio <= 0.001) targetIdx = 0;
     if (ratio >= 0.999) targetIdx = nodes.length - 1;
-    const target = nodes[Math.max(0, Math.min(nodes.length - 1, targetIdx))];
-    const behavior = smooth ? 'smooth' : 'auto';
-    if (state.isStandalone) {
-      const top = (window.scrollY || document.documentElement.scrollTop || 0) + target.getBoundingClientRect().top - 72;
-      window.scrollTo({ top: Math.max(0, top), behavior });
-    } else {
-      const base = modalOverlay.getBoundingClientRect().top;
-      const top = modalOverlay.scrollTop + target.getBoundingClientRect().top - base - 72;
-      modalOverlay.scrollTo({ top: Math.max(0, top), behavior });
+    seekProgressIndex(targetIdx, smooth);
+  }
+
+  function openMobileScrubber() {
+    if (!modalOverlay) return;
+    const mask = modalOverlay.querySelector('.yhn-mb-scrubber-mask');
+    if (!mask) return;
+    mbScrubDragging = false;
+    if (mbScrubTimer) {
+      clearTimeout(mbScrubTimer);
+      mbScrubTimer = 0;
     }
+    mask.style.display = 'flex';
+    mask.classList.add('is-open');
     updateProgressRail();
+  }
+
+  function closeMobileScrubber() {
+    if (!modalOverlay) return false;
+    const mask = modalOverlay.querySelector('.yhn-mb-scrubber-mask');
+    if (!mask) return false;
+    const wasOpen = mask.classList.contains('is-open') || mask.style.display === 'flex';
+    mask.style.display = 'none';
+    mask.classList.remove('is-open');
+    mbScrubDragging = false;
+    if (mbScrubTimer) {
+      clearTimeout(mbScrubTimer);
+      mbScrubTimer = 0;
+    }
+    return wasOpen;
+  }
+
+  function handleMobileScrubberInput(range) {
+    if (!modalOverlay || !range) return;
+    const nodes = getProgressCommentNodes();
+    const total = state.post && state.post.replyList ? state.post.replyList.length : 0;
+    const max = Math.max(0, Number(range.max) || 0);
+    const raw = Math.max(0, Math.min(max, Number(range.value) || 0));
+    const targetIdx = nodes.length > 1 && max > 0
+      ? Math.round((raw / max) * (nodes.length - 1))
+      : 0;
+    const nodeIdx = Math.max(0, Math.min(nodes.length - 1, targetIdx));
+    const infoEl = modalOverlay.querySelector('.yhn-mb-scrubber-info');
+    if (infoEl && nodes[nodeIdx]) {
+      const floor = nodes[nodeIdx].dataset.floor || String(nodeIdx + 1);
+      infoEl.textContent = `第 ${nodeIdx + 1} / ${total} 条 · #${floor}楼`;
+    }
+    mbScrubDragging = true;
+    if (mbScrubTimer) clearTimeout(mbScrubTimer);
+    mbScrubTimer = setTimeout(() => {
+      mbScrubDragging = false;
+      mbScrubTimer = 0;
+      updateProgressRail();
+    }, 500);
+    if (nodes.length) seekProgressIndex(nodeIdx, true);
+  }
+
+  function scrollMobileScrubberEdge(edge) {
+    const behavior = 'smooth';
+    if (state.isStandalone) {
+      const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      window.scrollTo({ top: edge === 'bottom' ? max : 0, behavior });
+    } else if (modalOverlay) {
+      const max = Math.max(0, modalOverlay.scrollHeight - modalOverlay.clientHeight);
+      modalOverlay.scrollTo({ top: edge === 'bottom' ? max : 0, behavior });
+    }
+    closeMobileScrubber();
+    scheduleProgressRailUpdate();
   }
 
   function scheduleProgressRailUpdate() {
@@ -4017,6 +4169,28 @@ ${endNoticeStyle}</style>
 
       const target = e.target;
 
+      // 手机端底部快捷跳楼滑块
+      const mbScrubOpen = target.closest('[data-open-mb-scrubber]');
+      if (mbScrubOpen) {
+        stopEvent(e);
+        openMobileScrubber();
+        return;
+      }
+      const mbScrubEdge = target.closest('[data-mb-scrub-edge]');
+      if (mbScrubEdge) {
+        stopEvent(e);
+        scrollMobileScrubberEdge(mbScrubEdge.dataset.mbScrubEdge === 'bottom' ? 'bottom' : 'top');
+        return;
+      }
+      const mbScrubMask = target.closest('.yhn-mb-scrubber-mask');
+      if (mbScrubMask) {
+        if (target === mbScrubMask || target.closest('.yhn-close-x')) {
+          stopEvent(e);
+          closeMobileScrubber();
+        }
+        return;
+      }
+
       // 主帖操作栏「···」更多菜单：点击菜单外或菜单项时自动收起
       const postMoreWrap = target.closest('.yhn-tool-more-wrap');
       if (!postMoreWrap || target.closest('.yhn-tool-more-item')) {
@@ -4276,6 +4450,44 @@ ${endNoticeStyle}</style>
       window.addEventListener('pointerup', endProgressDrag);
       window.addEventListener('pointercancel', endProgressDrag);
     });
+
+    // 手机端底部跳楼滑块：拖动/输入实时定位，结束后恢复滚动同步
+    modalOverlay.addEventListener('input', (e) => {
+      const range = e.target && e.target.closest && e.target.closest('.yhn-mb-scrubber-range');
+      if (range) handleMobileScrubberInput(range);
+    });
+    const finishMbScrubDrag = (e) => {
+      const range = e.target && e.target.closest && e.target.closest('.yhn-mb-scrubber-range');
+      if (!range) return;
+      if (mbScrubTimer) clearTimeout(mbScrubTimer);
+      mbScrubTimer = setTimeout(() => {
+        mbScrubDragging = false;
+        mbScrubTimer = 0;
+        updateProgressRail();
+      }, 180);
+    };
+    modalOverlay.addEventListener('pointerdown', (e) => {
+      const range = e.target && e.target.closest && e.target.closest('.yhn-mb-scrubber-range');
+      if (!range) return;
+      mbScrubDragging = true;
+      if (mbScrubTimer) {
+        clearTimeout(mbScrubTimer);
+        mbScrubTimer = 0;
+      }
+    });
+    modalOverlay.addEventListener('touchstart', (e) => {
+      const range = e.target && e.target.closest && e.target.closest('.yhn-mb-scrubber-range');
+      if (!range) return;
+      mbScrubDragging = true;
+      if (mbScrubTimer) {
+        clearTimeout(mbScrubTimer);
+        mbScrubTimer = 0;
+      }
+    }, { passive: true });
+    modalOverlay.addEventListener('change', finishMbScrubDrag);
+    modalOverlay.addEventListener('pointerup', finishMbScrubDrag);
+    modalOverlay.addEventListener('touchend', finishMbScrubDrag, { passive: true });
+    modalOverlay.addEventListener('pointercancel', finishMbScrubDrag);
 
     // 划词 Base64 解码
     modalOverlay.addEventListener('mouseup', (e) => {
@@ -4755,6 +4967,7 @@ ${endNoticeStyle}</style>
       else if (saveOverlay.style.display !== 'none') saveOverlay.style.display = 'none';
       else if (inboxOverlay.style.display !== 'none') inboxOverlay.style.display = 'none';
       else if (tagOverlay.style.display !== 'none') tagOverlay.style.display = 'none';
+      else if (closeMobileScrubber()) { /* 关闭底部跳楼滑块 */ }
       else if (state.showRelation) updateRelationPanel();
       else if (state.showDetail && !state.isStandalone) closePostDetail();
     });
@@ -4984,10 +5197,19 @@ ${endNoticeStyle}</style>
       white-space: nowrap;
     }
     .yhn-html-body img { max-width: 100%; height: auto; border-radius: 5px; }
-    .yhn-html-body img:not([width]):not(.ubbemoji) { max-height: 440px; object-fit: contain; cursor: zoom-in; }
-    .yhn-comment-main .yhn-html-body img:not([width]):not(.ubbemoji) { max-height: 280px; }
+    .yhn-html-body img:not([width]):not(.ubbemoji):not([src^="face/"]):not([src*="/face/"]) { max-height: 440px; object-fit: contain; cursor: zoom-in; }
+    .yhn-comment-main .yhn-html-body img:not([width]):not(.ubbemoji):not([src^="face/"]):not([src*="/face/"]) { max-height: 280px; }
     .yhn-html-body img.ubbemoji { display: inline; max-height: 240px; vertical-align: middle; border-radius: 3px; cursor: default; }
-    .yhn-html-body img[src^="face/"], .yhn-html-body img[src*="/face/"] { display: inline; max-height: 36px; vertical-align: middle; border-radius: 2px; cursor: default; }
+    .yhn-html-body img[src^="face/"], .yhn-html-body img[src*="/face/"] {
+      display: inline;
+      width: auto;
+      height: auto;
+      max-height: 120px;
+      max-width: 100%;
+      vertical-align: middle;
+      border-radius: 3px;
+      cursor: default;
+    }
     .yhn-comment-main .retext { font-size: 14.5px !important; line-height: 1.72 !important; }
     .yhn-html-body .replay-other { font-size: 12.5px !important; color: var(--yhn-primary); margin-right: 4px; }
     .yhn-html-body .replay-other a { font-size: 12.5px !important; color: var(--yhn-primary); text-decoration: none; font-weight: 500; }
@@ -5613,6 +5835,64 @@ ${endNoticeStyle}</style>
     }
     #yh-next-app.yhn-dark .yhn-pr-track::before { background: var(--yhn-border); }
     #yh-next-app.yhn-dark .yhn-pr-thumb { border-color: var(--yhn-card); }
+
+    /* 手机端顶部零遮挡阅读进度线 + 底部快捷跳楼滑块 */
+    .yhn-mb-progress-line, .yhn-mb-progress-pill { display: none; }
+    .yhn-mb-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--yhn-primary);
+      transition: width 0.08s linear;
+    }
+    .yhn-mb-scrubber-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 100055;
+      background: rgba(15, 23, 42, 0.42);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 12px;
+    }
+    .yhn-mb-scrubber {
+      width: min(440px, 100%);
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+      border: 1px solid var(--yhn-border);
+      border-radius: 16px;
+      padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+      box-shadow: var(--yhn-shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .yhn-mb-scrubber-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+    }
+    .yhn-mb-scrubber-title { font-weight: 700; }
+    .yhn-mb-scrubber-info {
+      margin-left: auto;
+      margin-right: 6px;
+      font-size: 12px;
+      color: var(--yhn-text-sub);
+      font-variant-numeric: tabular-nums;
+    }
+    .yhn-mb-scrubber-range {
+      width: 100%;
+      height: 28px;
+      accent-color: var(--yhn-primary);
+      cursor: pointer;
+    }
+    .yhn-mb-scrubber-foot {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .yhn-mb-scrubber-foot .yhn-btn { flex: 1; }
 
     .yhn-preview-modal {
       position: fixed; inset: 0; z-index: 100080;
@@ -6283,6 +6563,26 @@ ${endNoticeStyle}</style>
       .yhn-side-btn { width: 36px; min-height: 36px; font-size: 15px; }
       .yhn-side-btn.yhn-jump-box { display: none; }
       .yhn-progress-rail { display: none; }
+      .yhn-mb-progress-line {
+        display: block;
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 2.5px;
+        z-index: 100028;
+        background: rgba(148, 163, 184, 0.18);
+        pointer-events: none;
+      }
+      .yhn-mb-progress-pill {
+        display: inline-flex;
+        width: auto;
+        min-width: 50px;
+        padding: 0 9px;
+        font-size: 11.5px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
       .yhn-relation-panel { position: fixed; inset: 8% 3%; width: auto; max-height: 84vh; z-index: 100030; }
       .yhn-modal-mask { padding: 10px; }
       .yhn-setting-box, .yhn-inbox-box { width: 96vw; max-height: 86dvh; }

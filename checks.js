@@ -982,6 +982,78 @@ function v1116(l) {
   log('PASS v1.11.6：孤儿引用隐藏 / 同树16色头像防撞 / 进度条阈值与移动端隐藏 / 主题切换 / Reddit楼号胶囊 / 主帖更多菜单');
 }
 
+async function faceAndMobileProgress(l) {
+  const {q,state:s}=l;
+  l.el.width = 1280;
+
+  // 1. face/ 表情包保持原比例，不再被旧 max-height: 36px 压扁
+  const facePost = setup(l, 4, { dt: 0, style: 'default', theme: 'light' });
+  facePost.contentHtml = '<p>表情测试</p><img src="face/滑稽砳砳.gif">';
+  facePost.endNotice = '';
+  l.renderPostDetail();
+  const faceImg = q('.yhn-post-content-body img[src^="face/"]');
+  assert(faceImg, 'face image rendered in post body');
+  const faceStyle = l.w.getComputedStyle(faceImg);
+  assert(faceStyle.maxHeight === '120px', 'face post max-height 120px: ' + faceStyle.maxHeight);
+  let faceRule = null;
+  for (const sheet of Array.from(l.w.document.styleSheets)) {
+    for (const rule of Array.from(sheet.cssRules || [])) {
+      if (rule.selectorText && rule.selectorText.includes('img[src^="face/"]')) faceRule = rule.style;
+    }
+  }
+  assert(faceRule && faceRule.width === 'auto' && faceRule.height === 'auto' && faceRule.maxHeight === '120px',
+    'face rule keeps natural ratio: ' + (faceRule ? `${faceRule.width}/${faceRule.height}/${faceRule.maxHeight}` : 'missing'));
+
+  const faceReplyPost = setup(l, 4, { dt: 0, style: 'default', theme: 'light' });
+  const faceReplyHtml = `<div class="forum-post" data-floor="1"><span class="user-nick"><a href="/bbs/userinfo.aspx?touserid=1">用户1</a></span><i class="post-date">12-12 16:00</i><div class="post-content"><span class="retext">表情回复<img src="face/滑稽砳砳.gif"></span></div></div>`;
+  l.parser.buildReplyTrees(faceReplyPost, l.parser.parseRepliesFromDoc(l.parseHtmlToDoc(faceReplyHtml), '1'));
+  l.renderPostDetail();
+  const faceReplyImg = q('.yhn-comment-main .yhn-html-body img[src^="face/"]');
+  assert(faceReplyImg, 'face image rendered in comment body');
+  const faceReplyStyle = l.w.getComputedStyle(faceReplyImg);
+  assert(faceReplyStyle.maxHeight === '120px', 'face comment max-height 120px: ' + faceReplyStyle.maxHeight);
+  assert(faceRule && faceReplyStyle.maxHeight !== '36px', 'face comment not flattened by legacy 36px cap');
+
+  // 2. 390px 移动端：顶部进度线 + 右下进度胶囊 + 底部跳楼滑块
+  l.el.width = 390;
+  setup(l, 25, { dt: 0, style: 'default', theme: 'light' });
+  l.renderPostDetail();
+  assert(l.w.innerWidth === 390, 'mobile progress viewport width ' + l.w.innerWidth);
+  const line = q('.yhn-mb-progress-line');
+  const fill = q('.yhn-mb-progress-fill');
+  const pill = q('.yhn-mb-progress-pill');
+  const mask = q('.yhn-mb-scrubber-mask');
+  assert(line && fill && pill && mask, 'mobile progress elements rendered');
+  assert(l.w.getComputedStyle(line).display === 'block', 'mobile progress line visible: ' + l.w.getComputedStyle(line).display);
+  assert(l.w.getComputedStyle(pill).display !== 'none', 'mobile progress pill visible: ' + l.w.getComputedStyle(pill).display);
+  assert(pill.textContent.includes('/ 25'), 'mobile progress pill initial count: ' + pill.textContent);
+  assert(mask.style.display === 'none', 'mobile scrubber hidden initially');
+
+  click(l, '.yhn-mb-progress-pill');
+  assert(mask.style.display === 'flex' && mask.classList.contains('is-open'), 'mobile scrubber opens from pill');
+  const range = q('.yhn-mb-scrubber-range');
+  const info = q('.yhn-mb-scrubber-info');
+  assert(range && range.min === '0' && range.max === '24' && range.value === '0', 'mobile scrubber range bounds');
+  assert(info && info.textContent.includes('第 1 / 25 条') && info.textContent.includes('#1楼'), 'mobile scrubber initial info: ' + info.textContent);
+
+  range.value = '12';
+  range.dispatchEvent(new l.w.Event('input', { bubbles: true }));
+  assert(info.textContent.includes('第 13 / 25 条') && info.textContent.includes('#13楼'),
+    'mobile scrubber info synced after input: ' + info.textContent);
+  await wait(620);
+  assert(parseFloat(fill.style.width) > 0, 'mobile progress fill updated after seek: ' + fill.style.width);
+  assert(/\(\d+ \/ 25\)/.test('(' + pill.textContent.trim() + ')') && !pill.textContent.trim().startsWith('1 /'),
+    'mobile progress pill updated after seek: ' + pill.textContent);
+
+  mask.click();
+  assert(mask.style.display === 'none' && !mask.classList.contains('is-open'), 'mobile scrubber closes on mask click');
+
+  l.closePostDetail();
+  l.el.width = 1280;
+  clean(l);
+  log('PASS face/ 表情原比例 120px 不压扁 / 390px 手机进度线、胶囊与底部跳楼滑块交互');
+}
+
 const summary=arr=>{
   const sorted=arr.slice().sort((a,b)=>a-b);
   return [.5,.95].map(p=>+sorted[Math.ceil(sorted.length*p)-1].toFixed(3));
@@ -1105,6 +1177,7 @@ async function main() {
   eatMeatFolding(b);
   await upgrades(b);
   v1116(b);
+  await faceAndMobileProgress(b);
   statusLine.textContent='模拟分页与故障回放';
   await paging(b);
   await matrix(a,b);
