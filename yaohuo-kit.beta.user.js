@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.6-beta.3
+// @version      1.11.7-beta.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.6-beta.3';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.7-beta.1';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -912,11 +912,9 @@
       return items;
     },
 
-    async fetchReplyPage(post, pageNo) {
+    async fetchReplyPage(post, pageNo, signal) {
       const url = `${location.origin}/bbs/book_re.aspx?action=class&siteid=${post.siteid || '1000'}&classid=${post.classid || '0'}&id=${post.id}&ot=0&page=${pageNo}`;
-      const res = await fetch(url, { credentials: 'same-origin' });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const html = await res.text();
+      const html = await fetchTextWithTimeout(url, { signal, timeoutMs: 12000 });
       const doc = parseHtmlToDoc(html);
       let totalPages = post.totalPages;
       const tip = doc.querySelector('#KL_show_tip, .showpage');
@@ -971,7 +969,9 @@
     detailLoading: false,
     bgFetchingPages: false,
     loadingMore: false,
-    prefetchCache: new Map(), // url -> Promise<string> 悬浮预加载缓存
+    prefetchCache: new Map(), // url -> { promise, ts, controller } 悬浮预加载缓存（20s 过期）
+    fetchController: null, // 当前帖子拉取与分页的 AbortController，切帖/关闭时立即中止释放会话锁
+    ignoreNextPopstate: false,
     showRelation: false,
     relationTarget: null,
     isSticky: false,
@@ -2063,19 +2063,74 @@
     }
   }
 
-  let hoverTimer;
-  function fetchHtmlWithPrefetch(url, bypassPrefetch = false) {
-    clearTimeout(hoverTimer);
-    if (bypassPrefetch) state.prefetchCache.delete(url);
-    if (!bypassPrefetch && state.prefetchCache.has(url)) {
-      const p = state.prefetchCache.get(url);
-      state.prefetchCache.delete(url);
-      return p;
+  const PREFETCH_TTL_MS = 20000;
+  function fetchTextWithTimeout(url, { signal, timeoutMs = 12000, cache } = {}) {
+    const ac = new AbortController();
+    let timedOut = false;
+    const onParentAbort = () => ac.abort();
+    if (signal) {
+      if (signal.aborted) {
+        ac.abort();
+      } else {
+        signal.addEventListener('abort', onParentAbort, { once: true });
+      }
     }
-    return fetch(url, { credentials: 'same-origin' }).then((res) => {
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      return res.text();
+    const tid = setTimeout(() => {
+      timedOut = true;
+      ac.abort();
+    }, timeoutMs);
+    const opts = { credentials: 'same-origin', signal: ac.signal };
+    if (cache) opts.cache = cache;
+    return fetch(url, opts)
+      .then((res) => {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.text();
+      })
+      .catch((err) => {
+        if (timedOut) {
+          const e = new Error('请求超时');
+          e.isTimeout = true;
+          throw e;
+        }
+        throw err;
+      })
+      .finally(() => {
+        clearTimeout(tid);
+        if (signal) signal.removeEventListener('abort', onParentAbort);
+      });
+  }
+
+  function clearPrefetchCache() {
+    state.prefetchCache.forEach((entry) => {
+      try { entry && entry.controller && entry.controller.abort(); } catch (e) {}
     });
+    state.prefetchCache.clear();
+  }
+
+  let hoverTimer;
+  async function fetchHtmlWithPrefetch(url, bypassPrefetch = false, signal = null) {
+    clearTimeout(hoverTimer);
+    const existing = state.prefetchCache.get(url);
+    if (existing) {
+      state.prefetchCache.delete(url);
+      const fresh = !bypassPrefetch && (Date.now() - existing.ts < PREFETCH_TTL_MS);
+      if (fresh) {
+        try {
+          return await existing.promise;
+        } catch (e) {
+          // 预加载失败或超时时静默回退到全新请求，不阻塞正常打开
+        }
+      } else {
+        try { existing.controller && existing.controller.abort(); } catch (e) {}
+      }
+    }
+    try {
+      return await fetchTextWithTimeout(url, { signal, timeoutMs: 12000 });
+    } catch (err) {
+      if (signal && signal.aborted) throw err;
+      // 闲置页面常见死 keep-alive 连接超时：自动用 no-store 重试一次
+      return await fetchTextWithTimeout(url, { signal, timeoutMs: 12000, cache: 'no-store' });
+    }
   }
 
   // 一次打开只属于一个 post 对象；同帖刷新也会使旧任务失效。
@@ -2084,6 +2139,14 @@
   function resetDetailJobs() {
     replyRefreshTimers.forEach(clearTimeout);
     replyRefreshTimers = [];
+    if (state.fetchController) {
+      try { state.fetchController.abort(); } catch (e) {}
+      state.fetchController = null;
+    }
+    if (state.replyIframeEl) {
+      try { state.replyIframeEl.src = 'about:blank'; } catch (e) {}
+      try { state.replyIframeEl.remove(); } catch (e) {}
+    }
     state.bgFetchingPages = state.loadingMore = state.iframeSubmitted = false;
     state.showRelation = false;
     state.relationTarget = state.replyTarget = state.replyIframeEl = null;
@@ -2091,8 +2154,26 @@
     displayedRoots = [];
   }
 
+  function resetPostScrollTop(post) {
+    if (state.isStandalone) {
+      if (!/^#floor-\d+$/i.test(location.hash || '')) {
+        window.scrollTo(0, 0);
+      }
+    } else if (modalOverlay) {
+      modalOverlay.scrollTop = 0;
+      requestAnimationFrame(() => {
+        if (isCurrent(post) && !state.isStandalone && modalOverlay) {
+          modalOverlay.scrollTop = 0;
+          updateProgressRail();
+        }
+      });
+    }
+  }
+
   async function openPostDetail(id, href, title = '', fromCurrentDoc = false, isRefresh = false) {
     resetDetailJobs();
+    const ac = new AbortController();
+    state.fetchController = ac;
     state.eatMeatItems = [];
     state.eatMeatExpanded = false;
     const cached = !isRefresh && state.cache[id]?.ts > cacheCutoff() ? state.cache[id] : null;
@@ -2107,13 +2188,15 @@
     state.hiddenFloors.clear();
     state.expandedDupGroups.clear();
     if (!state.isStandalone && !window.history.state?.yhnModal) {
+      state.ignoreNextPopstate = false;
       window.history.pushState({ yhnModal: true }, '', post.href);
     }
     try {
       let doc = document;
       if (!fromCurrentDoc) {
         renderPostDetail();
-        const html = await fetchHtmlWithPrefetch(post.href, isRefresh);
+        if (modalOverlay) modalOverlay.scrollTop = 0;
+        const html = await fetchHtmlWithPrefetch(post.href, isRefresh, ac.signal);
         if (!isCurrent(post)) return;
         doc = parseHtmlToDoc(html);
       }
@@ -2133,9 +2216,10 @@
       state.detailLoading = false;
       state.bgFetchingPages = !!post.classid && post.hasMorePages && (missingFirst || autoLimit() > 1);
       renderPostDetail();
+      resetPostScrollTop(post);
       if (state.bgFetchingPages) return loadPages('auto');
     } catch (err) {
-      if (!isCurrent(post)) return;
+      if (!isCurrent(post) || (err && err.name === 'AbortError')) return;
       state.detailLoading = state.bgFetchingPages = false;
       showToast('帖子加载失败：' + err.message, 'error');
       renderPostDetail();
@@ -2189,7 +2273,7 @@
         const batch = [page];
         if (auto && page > 1 && page < Math.min(limit, post.totalPages)) batch.push(page + 1);
         cursor += batch.length;
-        const results = await Promise.allSettled(batch.map((n) => YaohuoParser.fetchReplyPage(post, n)));
+        const results = await Promise.allSettled(batch.map((n) => YaohuoParser.fetchReplyPage(post, n, state.fetchController?.signal)));
         if (!isCurrent(post)) return;
         results.forEach((result, i) => {
           if (result.status === 'fulfilled') acceptPage(post, batch[i], result.value);
@@ -2218,8 +2302,12 @@
     if (state.isStandalone || !state.showDetail) return;
     state.showDetail = false;
     resetDetailJobs();
+    if (modalOverlay) modalOverlay.scrollTop = 0;
     renderPostDetail();
-    if (!fromHistory && window.history.state?.yhnModal) window.history.back();
+    if (!fromHistory && window.history.state?.yhnModal) {
+      state.ignoreNextPopstate = true;
+      window.history.back();
+    }
   }
 
   function getNativeStickyBox() {
@@ -4907,20 +4995,31 @@ ${endNoticeStyle}</style>
       const a = e.target.closest ? e.target.closest('a') : null;
       if (!a || a.closest('#yh-next-app')) return;
       const topic = parseTopicLink(a);
-      if (!topic || state.prefetchCache.has(topic.href)) return;
+      if (!topic) return;
+      const prev = state.prefetchCache.get(topic.href);
+      if (prev && Date.now() - prev.ts < PREFETCH_TTL_MS) return;
       clearTimeout(hoverTimer);
       hoverTimer = setTimeout(() => {
+        if (state.showDetail) return; // 弹框打开期间不后台抢占预加载连接
         if (state.prefetchCache.size >= 12) {
           const firstKey = state.prefetchCache.keys().next().value;
+          const old = state.prefetchCache.get(firstKey);
+          try { old && old.controller && old.controller.abort(); } catch (err) {}
           state.prefetchCache.delete(firstKey);
         }
-        const req = fetch(topic.href, { credentials: 'same-origin' }).then((r) => (r.ok ? r.text() : Promise.reject()));
-        req.catch(() => {
-          if (state.prefetchCache.get(topic.href) === req) state.prefetchCache.delete(topic.href);
+        const controller = new AbortController();
+        const promise = fetchTextWithTimeout(topic.href, { signal: controller.signal, timeoutMs: 8000 });
+        const entry = { promise, ts: Date.now(), controller };
+        promise.catch(() => {
+          if (state.prefetchCache.get(topic.href) === entry) state.prefetchCache.delete(topic.href);
         });
-        state.prefetchCache.set(topic.href, req);
+        state.prefetchCache.set(topic.href, entry);
       }, 140);
     }, true);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') clearPrefetchCache();
+    });
 
     // 全局点击拦截（帖子弹框、信箱弹框、隐藏 Base64 提示、关闭主帖操作菜单）
     document.addEventListener('click', (e) => {
@@ -4973,6 +5072,10 @@ ${endNoticeStyle}</style>
     });
 
     window.addEventListener('popstate', () => {
+      if (state.ignoreNextPopstate) {
+        state.ignoreNextPopstate = false;
+        return;
+      }
       if (previewOverlay.style.display !== 'none') {
         closeImagePreview();
         return;
@@ -5051,7 +5154,7 @@ ${endNoticeStyle}</style>
     .yhn-post-detail {
       position: fixed; inset: 0; z-index: 100010;
       background: transparent;
-      overflow-y: auto; display: none; justify-content: center; align-items: flex-start;
+      overflow-y: auto; overflow-anchor: none; display: none; justify-content: center; align-items: flex-start;
       padding: 24px 16px 80px; box-sizing: border-box;
       animation: yhn-fade-in 0.16s ease-out;
     }
