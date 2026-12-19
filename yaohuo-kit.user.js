@@ -993,7 +993,7 @@
   };
 
   // ==================== UI 根容器 ====================
-  let appRoot, modalOverlay, settingOverlay, inboxOverlay, tagOverlay, saveOverlay, previewOverlay, toastBox, b64Box;
+  let appRoot, bottomNavBar, modalOverlay, settingOverlay, inboxOverlay, tagOverlay, saveOverlay, previewOverlay, toastBox, b64Box;
 
   function showToast(text, type = 'info') {
     if (!toastBox) return;
@@ -1008,7 +1008,6 @@
     if (!appRoot) return;
     const dark = isDarkMode(state.config.themeMode);
     appRoot.classList.toggle('yhn-dark', dark);
-    document.documentElement.classList.toggle('yhn-dark-root', dark);
     ['default', 'reddit', 'card', 'minimal'].forEach((s) => {
       appRoot.classList.toggle(`yhn-style-${s}`, (state.config.uiStyle || 'default') === s);
     });
@@ -1897,7 +1896,6 @@
                   <a href="/">妖火</a>
                   <span>›</span>
                   <a href="${escHtml(p.node.url || '/bbs/')}">${escHtml(p.node.title || '论坛')}</a>
-                  ${state.isStandalone && state.config.showTopNav !== false ? buildInlineNavHtml() : ''}
                   ${state.isStandalone ? `<span class="yhn-back-origin" data-exit-standalone="1">切换回妖火原版</span>` : ''}
                 </div>
               </div>
@@ -1938,7 +1936,6 @@
                 <a href="/">妖火</a>
                 <span>›</span>
                 <a href="${escHtml(p.node.url || '/bbs/')}">${escHtml(p.node.title || '论坛')}</a>
-                ${state.isStandalone && state.config.showTopNav !== false ? buildInlineNavHtml() : ''}
                 ${state.isStandalone ? `<span class="yhn-back-origin" data-exit-standalone="1">切换回妖火原版</span>` : ''}
               </div>
               <h1 class="yhn-post-title">${escHtml(p.title || '加载中...')}</h1>
@@ -3226,8 +3223,8 @@
         ` : ''}
         <div class="yhn-row">
           <div>
-            <div>原生顶栏融合快捷导航</div>
-            <div class="yhn-row-desc">在妖火原生顶栏右侧融合注入「新帖 / 热门 / 收藏 / 板块 / 我的」，不额外占用页面高度</div>
+            <div>底部悬浮快捷导航栏</div>
+            <div class="yhn-row-desc">在页面底部居中悬浮显示「首页 / 新帖 / 热门 / 收藏 / 板块 / 我的」，避开顶部圆角挖孔</div>
           </div>
           ${sw('showTopNav', c.showTopNav !== false)}
         </div>
@@ -4710,7 +4707,7 @@ ${endNoticeStyle}</style>
         state.config[k] = !state.config[k];
         saveConfig(state.config);
         applyThemeAndStyle();
-        if (k === 'showTopNav') renderTopNav();
+        if (k === 'showTopNav') renderBottomNav();
         updateDetailOptions(k);
         return renderSettingModal(true);
       }
@@ -5084,32 +5081,38 @@ ${endNoticeStyle}</style>
       }
     });
 
-    // 全局点击拦截（原生顶栏融合导航下拉、帖子弹框、信箱弹框、隐藏 Base64 提示、关闭主帖操作菜单）
+    // 全局点击拦截（底部胶囊菜单、帖子弹框、信箱弹框、隐藏 Base64 提示、关闭主帖操作菜单）
     document.addEventListener('click', (e) => {
-      const inlineToggle = e.target.closest ? e.target.closest('[data-inline-nav-toggle]') : null;
-      if (inlineToggle) {
+      const dockToggle = e.target.closest ? e.target.closest('[data-dock-toggle]') : null;
+      if (dockToggle) {
         e.preventDefault();
         e.stopPropagation();
-        const nav = inlineToggle.closest('.yhn-inline-nav');
-        const key = inlineToggle.dataset.inlineNavToggle;
-        const menu = nav ? nav.querySelector(`[data-inline-nav-menu="${key}"]`) : null;
+        const key = dockToggle.dataset.dockToggle;
+        const menu = key === 'more'
+          ? document.querySelector('.yhn-dock-more-pop')
+          : (dockToggle.closest('.yhn-dock') ? dockToggle.closest('.yhn-dock').querySelector(`[data-dock-menu="${key}"]`) : null);
         if (!menu) return;
-        const willOpen = menu.style.display !== 'flex';
-        closeAllInlineMenus();
-        if (willOpen) menu.style.display = 'flex';
-        return;
-      }
-      const inboxLink = e.target.closest ? e.target.closest('[data-topnav-inbox]') : null;
-      if (inboxLink) {
-        if (state.config.takeOverInbox && state.pageInfo.pageType !== PageType.Inbox) {
-          stopEvent(e);
-          closeAllInlineMenus();
-          openInboxModal();
+        const willOpen = !menu.classList.contains('is-open');
+        closeAllDockMenus();
+        if (willOpen) {
+          menu.classList.add('is-open');
+          dockToggle.setAttribute('aria-expanded', 'true');
         }
         return;
       }
-      if (!e.target.closest || !e.target.closest('.yhn-inline-nav')) {
-        closeAllInlineMenus();
+      const dockInbox = e.target.closest ? e.target.closest('[data-dock-inbox]') : null;
+      if (dockInbox) {
+        if (state.config.takeOverInbox && state.pageInfo.pageType !== PageType.Inbox) {
+          stopEvent(e);
+          closeAllDockMenus();
+          openInboxModal();
+        } else {
+          closeAllDockMenus();
+        }
+        return;
+      }
+      if (!e.target.closest || (!e.target.closest('.yhn-dock') && !e.target.closest('.yhn-dock-more-pop'))) {
+        closeAllDockMenus();
       }
       if (!e.target.closest || !e.target.closest('.yhn-tool-more-wrap')) {
         modalOverlay.querySelectorAll('.yhn-tool-more-menu').forEach((m) => { m.style.display = 'none'; });
@@ -5150,6 +5153,7 @@ ${endNoticeStyle}</style>
         if (e.key === 'Escape') { e.preventDefault(); closeImagePreview(); return; }
       }
       if (e.key !== 'Escape') return;
+      if (closeAllDockMenus()) return;
       if (settingOverlay.style.display !== 'none') renderSettingModal(false);
       else if (saveOverlay.style.display !== 'none') saveOverlay.style.display = 'none';
       else if (inboxOverlay.style.display !== 'none') inboxOverlay.style.display = 'none';
@@ -5227,122 +5231,209 @@ ${endNoticeStyle}</style>
     /* 已处于独立楼中楼视图时隐藏冗余的“楼中楼视图”按钮，避免与悬浮工具栏重叠 */
     body.yhn-hide-origin-post .yhn-fab.primary { display: none !important; }
 
-    /* 原生顶栏融合快捷导航（方案 1：注入首页 div.top2 与内页 div.title 右侧，不额外占高） */
-    .yhn-native-nav-host {
-      display: flex !important;
-      align-items: center !important;
-      justify-content: space-between !important;
-      gap: 8px !important;
-      flex-wrap: nowrap !important;
-      overflow: visible !important;
+    /* 底部居中悬浮毛玻璃胶囊快捷导航 */
+    body.yhn-has-bottomnav {
+      padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
     }
-    .yhn-native-crumb {
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+    body.yhn-has-bottomnav .yhn-fab-group {
+      bottom: calc(64px + env(safe-area-inset-bottom, 0px));
     }
-    .yhn-inline-nav {
-      display: inline-flex;
+    .yhn-dock {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      z-index: 99980;
+      display: none;
       align-items: center;
       gap: 2px;
-      flex-shrink: 0;
-      font-size: 12.5px;
-      line-height: 1.4;
-      font-weight: 400;
+      padding: 5px 8px;
+      max-width: calc(100vw - 16px);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(14px) saturate(160%);
+      -webkit-backdrop-filter: blur(14px) saturate(160%);
+      border: 1px solid rgba(15, 23, 42, 0.09);
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
     }
-    .yhn-inline-drop { position: relative; display: inline-flex; align-items: center; }
-    .yhn-inline-link, .yhn-inline-btn {
+    #yh-next-app.yhn-dark .yhn-dock {
+      background: rgba(24, 32, 42, 0.90);
+      border-color: rgba(255, 255, 255, 0.10);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.48);
+    }
+    .yhn-dock-item {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 2px;
-      padding: 2px 6px;
-      border-radius: 5px;
-      color: #2b6b68;
-      font-size: 12.5px !important;
-      line-height: 1.4;
-      font-weight: 400;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: 999px;
+      color: var(--yhn-text);
       font-family: inherit;
+      font-size: 13px !important;
+      font-weight: 500;
       text-decoration: none !important;
       background: transparent;
       border: none;
       cursor: pointer;
       white-space: nowrap;
+      user-select: none;
       transition: background 0.14s, color 0.14s;
     }
-    .yhn-inline-link:hover, .yhn-inline-btn:hover {
-      color: #1d4ed8;
-      background: rgba(0, 0, 0, 0.05);
+    .yhn-dock-item:hover {
+      background: var(--yhn-card-alt);
+      color: var(--yhn-primary);
     }
-    .yhn-inline-link.active {
+    .yhn-dock-item.active {
+      background: rgba(37, 99, 235, 0.11);
+      color: var(--yhn-primary);
       font-weight: 600;
-      color: #0f766e;
-      background: rgba(15, 118, 110, 0.10);
     }
-    .yhn-inline-menu {
+    #yh-next-app.yhn-dark .yhn-dock-item.active {
+      background: rgba(88, 166, 255, 0.16);
+      color: var(--yhn-nick);
+    }
+    .yhn-dock-post { color: var(--yhn-primary); }
+    .yhn-dock-sep {
+      width: 1px;
+      height: 16px;
+      background: var(--yhn-border);
+      margin: 0 3px;
+      flex-shrink: 0;
+    }
+    .yhn-dock-drop {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+    .yhn-dock-mb-only { display: none !important; }
+    .yhn-dock-pop {
       position: absolute;
-      top: calc(100% + 4px);
+      bottom: calc(100% + 10px);
       right: 0;
-      min-width: 118px;
-      padding: 5px;
-      border-radius: 8px;
-      background: #fff;
-      border: 1px solid #e2e8f0;
-      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+      min-width: 132px;
+      padding: 6px;
+      border-radius: 12px;
+      background: var(--yhn-card);
+      border: 1px solid var(--yhn-border);
+      box-shadow: 0 12px 34px rgba(15, 23, 42, 0.18);
       z-index: 99985;
       display: none;
       flex-direction: column;
-      gap: 1px;
+      gap: 2px;
     }
-    .yhn-inline-menu a {
+    .yhn-dock-pop.is-open { display: flex; }
+    .yhn-dock-pop a {
       display: flex;
       align-items: center;
-      padding: 5px 8px;
-      border-radius: 5px;
-      color: #334155;
+      padding: 6px 9px;
+      border-radius: 7px;
+      color: var(--yhn-text);
       text-decoration: none !important;
       font-size: 12.5px !important;
       line-height: 1.5;
       white-space: nowrap;
       transition: background 0.12s, color 0.12s;
     }
-    .yhn-inline-menu a:hover {
-      background: rgba(15, 118, 110, 0.08);
-      color: #0f766e;
+    .yhn-dock-pop a:hover {
+      background: var(--yhn-card-alt);
+      color: var(--yhn-primary);
     }
-    .yhn-inline-menu a.yhn-inline-mobile-only { display: none; }
-    .yhn-breadcrumb > .yhn-inline-nav { margin-left: auto; }
-    .yhn-breadcrumb > .yhn-inline-nav + .yhn-back-origin { margin-left: 4px; }
-    html.yhn-dark-root .yhn-inline-link,
-    html.yhn-dark-root .yhn-inline-btn {
-      color: #94a3b8;
+    .yhn-dock-search {
+      display: flex;
+      align-items: center;
+      gap: 5px;
     }
-    html.yhn-dark-root .yhn-inline-link:hover,
-    html.yhn-dark-root .yhn-inline-btn:hover {
-      color: #79c0ff;
-      background: rgba(255, 255, 255, 0.08);
+    .yhn-dock-search input[type="search"] {
+      width: 148px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text);
+      font-family: inherit;
+      font-size: 12.5px;
+      outline: none;
+      box-sizing: border-box;
     }
-    html.yhn-dark-root .yhn-inline-link.active {
+    .yhn-dock-search input[type="search"]:focus {
+      border-color: var(--yhn-primary);
+    }
+    .yhn-dock-search button {
+      height: 28px;
+      padding: 0 10px;
+      border: none;
+      border-radius: 999px;
+      background: rgba(37, 99, 235, 0.11);
+      color: var(--yhn-primary);
+      font-family: inherit;
+      font-size: 12px;
       font-weight: 600;
-      color: #58a6ff;
-      background: rgba(88, 166, 255, 0.12);
+      cursor: pointer;
+      white-space: nowrap;
     }
-    html.yhn-dark-root .yhn-inline-menu {
-      background: #18202a;
-      border-color: #2a3441;
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+    .yhn-dock-search button:hover { background: rgba(37, 99, 235, 0.18); }
+    .yhn-dock-more-pop {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+      right: auto;
+      width: min(320px, calc(100vw - 24px));
+      min-width: 0;
+      padding: 12px;
+      gap: 10px;
     }
-    html.yhn-dark-root .yhn-inline-menu a { color: #cbd5e1; }
-    html.yhn-dark-root .yhn-inline-menu a:hover {
-      background: rgba(255, 255, 255, 0.08);
-      color: #79c0ff;
+    .yhn-dock-more-search { width: 100%; }
+    .yhn-dock-more-search input[type="search"] { width: auto; flex: 1; min-width: 0; }
+    .yhn-dock-more-sec { display: flex; flex-direction: column; gap: 6px; }
+    .yhn-dock-more-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--yhn-text-muted);
+      letter-spacing: 0.04em;
+      padding: 0 2px;
     }
-    @media (max-width: 640px) {
-      .yhn-native-nav-host { gap: 4px !important; }
-      .yhn-inline-nav { gap: 1px; font-size: 12px; }
-      .yhn-inline-pc-only { display: none !important; }
-      .yhn-inline-link, .yhn-inline-btn { padding: 2px 4px; font-size: 12px !important; }
-      .yhn-inline-menu a.yhn-inline-mobile-only { display: flex; }
+    .yhn-dock-more-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .yhn-dock-more-grid a {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 32px;
+      padding: 4px 6px;
+      border-radius: 8px;
+      background: var(--yhn-card-alt);
+      border: 1px solid transparent;
+      color: var(--yhn-text);
+      font-size: 12px !important;
+      line-height: 1.3;
+      text-decoration: none !important;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background 0.12s, color 0.12s, border-color 0.12s;
+    }
+    .yhn-dock-more-grid a:hover {
+      background: rgba(37, 99, 235, 0.08);
+      border-color: rgba(37, 99, 235, 0.18);
+      color: var(--yhn-primary);
+    }
+    @media (min-width: 769px) {
+      .yhn-dock-more-pop { display: none !important; }
+    }
+    @media (max-width: 768px) {
+      .yhn-dock-pc-only { display: none !important; }
+      .yhn-dock-mb-only { display: inline-flex !important; }
+      .yhn-dock { gap: 0; padding: 5px 6px; }
+      .yhn-dock-item { padding: 0 10px; }
+      body.yhn-hide-origin-post .yhn-dock { display: none !important; }
     }
 
     .yhn-fab-group {
@@ -6933,120 +7024,131 @@ ${endNoticeStyle}</style>
     }
   `);
 
-  // ==================== 原生顶栏融合快捷导航（方案 1） ====================
-  function closeAllInlineMenus() {
-    document.querySelectorAll('.yhn-inline-menu').forEach((m) => { m.style.display = 'none'; });
+  // ==================== 底部悬浮胶囊快捷导航 ====================
+  function closeAllDockMenus() {
+    let closed = false;
+    document.querySelectorAll('.yhn-dock-pop.is-open').forEach((menu) => {
+      menu.classList.remove('is-open');
+      closed = true;
+    });
+    document.querySelectorAll('[data-dock-toggle][aria-expanded="true"]').forEach((btn) => {
+      btn.setAttribute('aria-expanded', 'false');
+    });
+    return closed;
   }
 
-  function buildInlineNavHtml() {
+  function renderBottomNav() {
+    if (!bottomNavBar) return;
+    const enabled = window.self === window.top && state.config.showTopNav !== false;
+    if (!enabled) {
+      bottomNavBar.style.display = 'none';
+      bottomNavBar.innerHTML = '';
+      if (appRoot) appRoot.querySelectorAll('.yhn-dock-more-pop').forEach((el) => el.remove());
+      document.body.classList.remove('yhn-has-bottomnav');
+      return;
+    }
+
     const pathname = (location.pathname || '').toLowerCase();
     const params = new URLSearchParams(location.search || '');
     const action = (params.get('action') || '').toLowerCase();
     const classid = params.get('classid') || '';
     const uid = state.user.uid || '';
 
+    const isHome = pathname === '/' || pathname === '/default.aspx';
     const isNew = pathname.includes('/bbs/book_list.aspx') && action === 'new' && (!classid || classid === '0');
     const isHot = pathname.includes('/bbs/book_list.aspx') && action === 'hot';
+    const isBoards = pathname === '/bbs/' || pathname === '/bbs/default.aspx' ||
+      pathname.includes('/bbs/list.aspx') || pathname.includes('/bbs/book_list_rank.aspx') ||
+      (pathname.includes('/bbs/book_list.aspx') && action === 'new' && !!classid && classid !== '0');
     const isFav = pathname.includes('/bbs/favlist.aspx');
+    const isInbox = pathname.includes('/bbs/messagelist.aspx');
+    const isMy = pathname.includes('/myfile.aspx') || pathname.includes('/bbs/book_re_my.aspx') ||
+      (pathname.includes('/bbs/userinfo.aspx') && !!uid && params.get('touserid') === uid);
+    const isPost = pathname.includes('/wapindex.aspx');
+    const isSearch = pathname.includes('/bbs/book_list_search.aspx');
+    const isMore = isBoards || isInbox || isMy || isPost || isSearch;
 
     const myPostsUrl = uid ? `/bbs/book_list_search.aspx?action=search&key=${encodeURIComponent(uid)}&type=pub` : '/myfile.aspx';
     const myRepliesUrl = uid ? `/bbs/book_re_my.aspx?action=class&touserid=${encodeURIComponent(uid)}` : '/myfile.aspx';
     const mySpaceUrl = uid ? `/bbs/userinfo.aspx?touserid=${encodeURIComponent(uid)}` : '/myfile.aspx';
 
-    return `
-      <span class="yhn-inline-nav" aria-label="快捷导航">
-        <a class="yhn-inline-link${isNew ? ' active' : ''}" href="/bbs/book_list.aspx?gettotal=2026&action=new">新帖</a>
-        <a class="yhn-inline-link${isHot ? ' active' : ''}" href="/bbs/book_list.aspx?action=hot&classid=0&days=1">热门</a>
-        <a class="yhn-inline-link${isFav ? ' active' : ''}" href="/bbs/favlist.aspx">收藏</a>
-        <span class="yhn-inline-drop yhn-inline-pc-only">
-          <button type="button" class="yhn-inline-btn" data-inline-nav-toggle="boards">板块 ▾</button>
-          <div class="yhn-inline-menu" data-inline-nav-menu="boards">
-            <a href="/bbs/">全部板块</a>
-            <a href="/bbs/book_list.aspx?action=new&classid=177">妖火茶馆</a>
-            <a href="/bbs/list.aspx?classid=201">资源共享</a>
-            <a href="/bbs/list.aspx?classid=197">综合技术</a>
-            <a href="/bbs/book_list.aspx?action=new&classid=213">悬赏问答</a>
-            <a href="/bbs/book_list.aspx?action=new&classid=204">活动线报</a>
-            <a href="/bbs/list.aspx?classid=203">免流专区</a>
-            <a href="/bbs/book_list_rank.aspx">风云榜</a>
-          </div>
-        </span>
-        <span class="yhn-inline-drop">
-          <button type="button" class="yhn-inline-btn" data-inline-nav-toggle="mine">我的 ▾</button>
-          <div class="yhn-inline-menu" data-inline-nav-menu="mine">
-            <a class="yhn-inline-mobile-only" href="/bbs/">全部板块</a>
+    const boardsHtml = `
+      <a href="/bbs/">全部板块</a>
+      <a href="/bbs/book_list.aspx?action=new&classid=177">妖火茶馆</a>
+      <a href="/bbs/list.aspx?classid=201">资源共享</a>
+      <a href="/bbs/list.aspx?classid=197">综合技术</a>
+      <a href="/bbs/book_list.aspx?action=new&classid=213">悬赏问答</a>
+      <a href="/bbs/book_list.aspx?action=new&classid=204">活动线报</a>
+      <a href="/bbs/list.aspx?classid=203">免流专区</a>
+      <a href="/bbs/book_list_rank.aspx">风云榜</a>
+    `;
+    const searchFormHtml = (extraClass = '') => `
+      <form class="yhn-dock-search${extraClass}" action="/bbs/book_list_search.aspx" method="get">
+        <input type="hidden" name="action" value="search" />
+        <input type="hidden" name="type" value="title" />
+        <input type="hidden" name="classid" value="0" />
+        <input type="search" name="key" placeholder="搜索帖子标题..." autocomplete="off" />
+        <button type="submit">搜索</button>
+      </form>
+    `;
+
+    bottomNavBar.innerHTML = `
+      <a class="yhn-dock-item${isHome ? ' active' : ''}" href="/">首页</a>
+      <a class="yhn-dock-item${isNew ? ' active' : ''}" href="/bbs/book_list.aspx?gettotal=2026&action=new">新帖</a>
+      <a class="yhn-dock-item${isHot ? ' active' : ''}" href="/bbs/book_list.aspx?action=hot&classid=0&days=1">热门</a>
+      <span class="yhn-dock-drop yhn-dock-pc-only">
+        <button type="button" class="yhn-dock-item${isBoards ? ' active' : ''}" data-dock-toggle="boards" aria-expanded="false">板块 ▴</button>
+        <div class="yhn-dock-pop" data-dock-menu="boards">${boardsHtml}</div>
+      </span>
+      <span class="yhn-dock-sep yhn-dock-pc-only"></span>
+      <a class="yhn-dock-item${isFav ? ' active' : ''}" href="/bbs/favlist.aspx">收藏</a>
+      <a class="yhn-dock-item yhn-dock-pc-only${isInbox ? ' active' : ''}" href="/bbs/messagelist.aspx?types=0" data-dock-inbox="1">信箱</a>
+      <span class="yhn-dock-drop yhn-dock-pc-only">
+        <button type="button" class="yhn-dock-item${isMy ? ' active' : ''}" data-dock-toggle="mine" aria-expanded="false">我的 ▴</button>
+        <div class="yhn-dock-pop" data-dock-menu="mine">
+          <a href="/myfile.aspx">我的地盘</a>
+          <a href="${escHtml(myPostsUrl)}">我的发帖</a>
+          <a href="${escHtml(myRepliesUrl)}">我的回帖</a>
+          <a href="${escHtml(mySpaceUrl)}">个人空间</a>
+          <a href="/bbs/FriendList.aspx?friendtype=0">好友列表</a>
+        </div>
+      </span>
+      <a class="yhn-dock-item yhn-dock-pc-only yhn-dock-post${isPost ? ' active' : ''}" href="/wapindex.aspx?classid=206">发帖</a>
+      <span class="yhn-dock-drop yhn-dock-pc-only">
+        <button type="button" class="yhn-dock-item${isSearch ? ' active' : ''}" data-dock-toggle="search" aria-label="搜索帖子" title="搜索帖子" aria-expanded="false">搜</button>
+        <div class="yhn-dock-pop yhn-dock-search-pop" data-dock-menu="search">${searchFormHtml()}</div>
+      </span>
+      <button type="button" class="yhn-dock-item yhn-dock-mb-only${isMore ? ' active' : ''}" data-dock-toggle="more" aria-expanded="false">更多 ▴</button>
+    `;
+
+    if (appRoot) {
+      appRoot.querySelectorAll('.yhn-dock-more-pop').forEach((el) => el.remove());
+      const morePop = document.createElement('div');
+      morePop.className = 'yhn-dock-pop yhn-dock-more-pop';
+      morePop.dataset.dockMenu = 'more';
+      morePop.innerHTML = `
+        ${searchFormHtml(' yhn-dock-more-search')}
+        <div class="yhn-dock-more-sec">
+          <div class="yhn-dock-more-title">我的</div>
+          <div class="yhn-dock-more-grid">
             <a href="/myfile.aspx">我的地盘</a>
-            <a href="/bbs/favlist.aspx">我的收藏</a>
             <a href="${escHtml(myPostsUrl)}">我的发帖</a>
             <a href="${escHtml(myRepliesUrl)}">我的回帖</a>
-            <a href="/bbs/messagelist.aspx?types=0" data-topnav-inbox="1">站内信箱</a>
+            <a href="/bbs/messagelist.aspx?types=0" data-dock-inbox="1">站内信箱</a>
             <a href="${escHtml(mySpaceUrl)}">个人空间</a>
             <a href="/wapindex.aspx?classid=206">发表新帖</a>
           </div>
-        </span>
-      </span>
-    `;
-  }
-
-  function syncStandaloneBreadcrumbNav() {
-    if (!modalOverlay) return;
-    const bc = modalOverlay.querySelector('.yhn-post-header > .yhn-breadcrumb');
-    if (!bc) return;
-    const existing = Array.from(bc.children).find((el) => el.classList && el.classList.contains('yhn-inline-nav'));
-    if (existing) existing.remove();
-    if (!state.isStandalone || state.config.showTopNav === false) return;
-    const back = bc.querySelector('.yhn-back-origin');
-    if (back) back.insertAdjacentHTML('beforebegin', buildInlineNavHtml());
-    else bc.insertAdjacentHTML('beforeend', buildInlineNavHtml());
-  }
-
-  function renderTopNav() {
-    if (!appRoot) return;
-    if (window.self !== window.top) return;
-    const enabled = state.config.showTopNav !== false;
-    if (!enabled) {
-      document.querySelectorAll('.yhn-inline-nav').forEach((el) => el.remove());
-      document.querySelectorAll('.yhn-native-nav-host').forEach((host) => {
-        const crumb = Array.from(host.children).find((el) => el.classList && el.classList.contains('yhn-native-crumb'));
-        if (crumb) {
-          while (crumb.firstChild) host.insertBefore(crumb.firstChild, crumb);
-          crumb.remove();
-        }
-        host.classList.remove('yhn-native-nav-host', 'yhn-native-nav-home');
-      });
-      return;
+        </div>
+        <div class="yhn-dock-more-sec">
+          <div class="yhn-dock-more-title">常用板块</div>
+          <div class="yhn-dock-more-grid">${boardsHtml}</div>
+        </div>
+      `;
+      appRoot.insertBefore(morePop, bottomNavBar.nextSibling);
     }
 
-    const pathname = (location.pathname || '').toLowerCase();
-    const isHome = pathname === '/' || pathname === '/default.aspx';
-    let host = null;
-    let isHomeHost = false;
-    if (isHome) {
-      const top2 = document.querySelector('div.top2');
-      if (top2 && !top2.closest('#yh-next-app')) {
-        host = top2;
-        isHomeHost = true;
-      }
-    }
-    if (!host) {
-      host = Array.from(document.querySelectorAll('div.title')).find((el) => !el.closest('#yh-next-app')) || null;
-    }
-    if (host) {
-      host.classList.add('yhn-native-nav-host');
-      if (isHomeHost) host.classList.add('yhn-native-nav-home');
-      let crumb = Array.from(host.children).find((el) => el.classList && el.classList.contains('yhn-native-crumb'));
-      if (!crumb) {
-        crumb = document.createElement('span');
-        crumb.className = 'yhn-native-crumb';
-        while (host.firstChild) crumb.appendChild(host.firstChild);
-        host.appendChild(crumb);
-      }
-      Array.from(host.children).forEach((el) => {
-        if (el.classList && el.classList.contains('yhn-inline-nav')) el.remove();
-      });
-      host.insertAdjacentHTML('beforeend', buildInlineNavHtml());
-    }
-    syncStandaloneBreadcrumbNav();
+    bottomNavBar.style.display = 'flex';
+    document.body.classList.add('yhn-has-bottomnav');
   }
 
   // ==================== 启动挂载 ====================
@@ -7055,6 +7157,11 @@ ${endNoticeStyle}</style>
 
     appRoot = document.createElement('div');
     appRoot.id = 'yh-next-app';
+
+    bottomNavBar = document.createElement('nav');
+    bottomNavBar.className = 'yhn-dock';
+    bottomNavBar.setAttribute('aria-label', 'Yaohuo Kit 快捷导航');
+    bottomNavBar.style.display = 'none';
 
     const fabGroup = document.createElement('div');
     fabGroup.className = 'yhn-fab-group';
@@ -7106,11 +7213,11 @@ ${endNoticeStyle}</style>
       layer.style.display = 'none';
     }
 
-    appRoot.append(fabGroup, modalOverlay, settingOverlay, inboxOverlay, tagOverlay, saveOverlay, previewOverlay, b64Box, toastBox);
+    appRoot.append(bottomNavBar, fabGroup, modalOverlay, settingOverlay, inboxOverlay, tagOverlay, saveOverlay, previewOverlay, b64Box, toastBox);
     document.body.appendChild(appRoot);
 
     applyThemeAndStyle();
-    renderTopNav();
+    renderBottomNav();
     positionFabGroup();
     window.addEventListener('resize', positionFabGroup);
     bindEvents();
