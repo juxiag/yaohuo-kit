@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.8-beta.12
+// @version      1.11.8-beta.13
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.8-beta.12';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.8-beta.13';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -5124,13 +5124,19 @@ ${endNoticeStyle}</style>
         const key = dockToggle.dataset.dockToggle;
         const menu = key === 'more'
           ? document.querySelector('.yhn-dock-more-pop')
-          : (dockToggle.closest('.yhn-dock') ? dockToggle.closest('.yhn-dock').querySelector(`[data-dock-menu="${key}"]`) : null);
+          : (key === 'search'
+              ? document.querySelector('.yhn-dock-search-pop')
+              : (dockToggle.closest('.yhn-dock') ? dockToggle.closest('.yhn-dock').querySelector(`[data-dock-menu="${key}"]`) : null));
         if (!menu) return;
         const willOpen = !menu.classList.contains('is-open');
         closeAllDockMenus();
         if (willOpen) {
           menu.classList.add('is-open');
           dockToggle.setAttribute('aria-expanded', 'true');
+          if (key === 'search') {
+            const inp = menu.querySelector('input[type="search"]');
+            if (inp) setTimeout(() => inp.focus(), 40);
+          }
         }
         return;
       }
@@ -5145,7 +5151,7 @@ ${endNoticeStyle}</style>
         }
         return;
       }
-      if (!e.target.closest || (!e.target.closest('.yhn-dock') && !e.target.closest('.yhn-dock-more-pop'))) {
+      if (!e.target.closest || (!e.target.closest('.yhn-dock') && !e.target.closest('.yhn-dock-more-pop') && !e.target.closest('.yhn-dock-search-pop'))) {
         closeAllDockMenus();
       }
       if (!e.target.closest || !e.target.closest('.yhn-tool-more-wrap')) {
@@ -5439,6 +5445,18 @@ ${endNoticeStyle}</style>
       white-space: nowrap;
     }
     .yhn-dock-search button:hover { background: rgba(37, 99, 235, 0.18); }
+    .yhn-dock-search-pop {
+      position: fixed;
+      left: 50%;
+      right: auto;
+      transform: translateX(-50%);
+      bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+      width: min(360px, calc(100vw - 24px));
+      padding: 10px;
+      z-index: 99995;
+    }
+    .yhn-dock-search-pop .yhn-dock-search { width: 100%; }
+    .yhn-dock-search-pop input[type="search"] { width: auto; flex: 1; min-width: 0; }
     .yhn-dock-more-pop {
       position: fixed;
       left: 50%;
@@ -5490,24 +5508,31 @@ ${endNoticeStyle}</style>
       color: var(--yhn-primary);
     }
     @media (min-width: 769px) {
-      .yhn-dock-more-pop { display: none !important; }
+      .yhn-dock-search-pop {
+      position: fixed;
+      left: 50%;
+      right: auto;
+      transform: translateX(-50%);
+      bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+      width: min(360px, calc(100vw - 24px));
+      padding: 10px;
+      z-index: 99995;
+    }
+    .yhn-dock-search-pop .yhn-dock-search { width: 100%; }
+    .yhn-dock-search-pop input[type="search"] { width: auto; flex: 1; min-width: 0; }
+    .yhn-dock-more-pop { display: none !important; }
     }
     @media (max-width: 768px) {
       .yhn-dock-pc-only { display: none !important; }
       .yhn-dock-mb-only { display: inline-flex !important; }
       .yhn-dock { gap: 1px; padding: 5px 6px; }
       .yhn-dock-item { padding: 0 8px; font-size: 12.5px !important; }
+      /* 手机端搜索框浮在屏幕顶部居中，彻底避开软键盘与左右边缘裁切 */
       .yhn-dock-search-pop {
-        position: absolute;
-        left: 50%;
-        right: auto;
-        transform: translateX(-50%);
-        bottom: calc(100% + 10px);
-        width: min(300px, calc(100vw - 24px));
-        padding: 10px;
+        top: calc(16px + env(safe-area-inset-top, 0px));
+        bottom: auto;
+        width: min(340px, calc(100vw - 24px));
       }
-      .yhn-dock-search-pop .yhn-dock-search { width: 100%; }
-      .yhn-dock-search-pop input[type="search"] { width: auto; flex: 1; min-width: 0; }
       body.yhn-hide-origin-post .yhn-dock { display: none !important; }
     }
 
@@ -7200,17 +7225,19 @@ ${endNoticeStyle}</style>
         </div>
       </span>
       <a class="yhn-dock-item yhn-dock-pc-only${isPost ? ' active' : ''}" href="/wapindex.aspx?classid=206">发帖</a>
-      <span class="yhn-dock-drop">
-        <button type="button" class="yhn-dock-item${isSearch ? ' active' : ''}" data-dock-toggle="search" aria-label="搜索帖子" title="搜索帖子" aria-expanded="false">搜</button>
-        <div class="yhn-dock-pop yhn-dock-search-pop" data-dock-menu="search">${searchFormHtml()}</div>
-      </span>
+      <button type="button" class="yhn-dock-item${isSearch ? ' active' : ''}" data-dock-toggle="search" aria-label="搜索帖子" title="搜索帖子" aria-expanded="false">搜</button>
       <span class="yhn-dock-sep yhn-dock-pc-only"></span>
       <button type="button" class="yhn-dock-item yhn-dock-pc-only${state.updateInfo && state.updateInfo.hasUpdate ? ' has-update' : ''}" data-dock-setting="1" title="${escHtml(FAB_LABEL)} 设置">⚙</button>
       <button type="button" class="yhn-dock-item yhn-dock-mb-only${isMore ? ' active' : ''}${state.updateInfo && state.updateInfo.hasUpdate ? ' has-update' : ''}" data-dock-toggle="more" aria-expanded="false">更多 ▴</button>
     `;
 
     if (appRoot) {
-      appRoot.querySelectorAll('.yhn-dock-more-pop').forEach((el) => el.remove());
+      appRoot.querySelectorAll('.yhn-dock-more-pop, .yhn-dock-search-pop').forEach((el) => el.remove());
+      const searchPop = document.createElement('div');
+      searchPop.className = 'yhn-dock-pop yhn-dock-search-pop';
+      searchPop.dataset.dockMenu = 'search';
+      searchPop.innerHTML = searchFormHtml();
+      appRoot.appendChild(searchPop);
       const morePop = document.createElement('div');
       morePop.className = 'yhn-dock-pop yhn-dock-more-pop';
       morePop.dataset.dockMenu = 'more';
