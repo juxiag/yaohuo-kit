@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.8-beta.11
+// @version      1.11.8-beta.12
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.8-beta.11';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.8-beta.12';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -244,6 +244,7 @@
       paibiHtml: '',
       xuanshangHtml: '',
       createDate: '',
+      rewardTotal: '',
       clickCount: 0,
       replyCount: 0,
       totalReplies: 0,
@@ -600,13 +601,32 @@
           }
           const pTime = cloneInfo.querySelector('.Postime');
           if (pTime) {
+            const pTimeText = pTime.textContent || '';
+            const rm = pTimeText.match(/获赏\s*(\d[\d,]*)/);
+            if (rm) post.rewardTotal = rm[1];
             const dt = pTime.querySelector('.DateAndTime');
-            post.createDate = (dt ? dt.textContent : pTime.textContent.replace('[时间]', '')).trim();
+            post.createDate = (dt ? dt.textContent : pTimeText.replace('[时间]', ''))
+              .replace(/获赏\s*\d[\d,]*/g, '')
+              .trim();
             pTime.remove();
+          }
+          // 兜底：若「获赏」节点位于 .Postime 之外（直接挂在 .Postinfo 下），提取后清理以免污染标题
+          const rewardNodes = Array.from(cloneInfo.querySelectorAll('*')).filter((el) => /获赏\s*\d/.test(el.textContent || '') && el.children.length === 0);
+          rewardNodes.forEach((el) => {
+            const rm = (el.textContent || '').match(/获赏\s*(\d[\d,]*)/);
+            if (rm && !post.rewardTotal) post.rewardTotal = rm[1];
+            el.remove();
+          });
+          if (!post.rewardTotal) {
+            const rm = (cloneInfo.textContent || '').match(/获赏\s*(\d[\d,]*)/);
+            if (rm) post.rewardTotal = rm[1];
           }
           const biao = cloneInfo.querySelector('.biaotiwenzi');
           if (biao) biao.remove();
-          const parsedTitle = cloneInfo.textContent.replace(/^\[标题\]\s*/, '').trim();
+          const parsedTitle = cloneInfo.textContent
+            .replace(/^\[标题\]\s*/, '')
+            .replace(/获赏\s*\d[\d,]*/g, '')
+            .trim();
           if (parsedTitle) post.title = parsedTitle;
         }
 
@@ -1944,6 +1964,7 @@
                 <span class="yhn-badge op">楼主</span>
                 ${p.member.level ? `<span class="yhn-badge level">${escHtml(p.member.level)}</span>` : ''}
                 ${p.member.isOnline ? `<span class="yhn-badge online">在线</span>` : ''}
+                ${p.rewardTotal ? `<span class="yhn-badge reward" title="本帖累计获赏妖晶">获赏 ${escHtml(p.rewardTotal)}</span>` : ''}
                 ${(p.createDate || p.clickCount) ? `<span class="yhn-post-meta-stats">${p.createDate ? `<span>${escHtml(p.createDate)}</span>` : ''}${p.createDate && p.clickCount ? `<span>·</span>` : ''}${p.clickCount ? `<span>${escHtml(p.clickCount)} 阅</span>` : ''}</span>` : ''}
                 ${renderUserTagsHtml(opTagKey, p.member.username)}
               </div>
@@ -5289,10 +5310,20 @@ ${endNoticeStyle}</style>
       text-decoration: none !important;
       background: transparent;
       border: none;
+      outline: none;
+      -webkit-tap-highlight-color: transparent;
       cursor: pointer;
       white-space: nowrap;
       user-select: none;
-      transition: background 0.14s, color 0.14s;
+      transition: background 0.14s, color 0.14s, transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .yhn-dock-item:focus-visible {
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.28);
+    }
+    .yhn-dock-item:active {
+      transform: scale(0.92);
+      background: rgba(37, 99, 235, 0.14);
+      color: var(--yhn-primary);
     }
     .yhn-dock-item:hover {
       background: var(--yhn-card-alt);
@@ -5362,7 +5393,12 @@ ${endNoticeStyle}</style>
       font-size: 12.5px !important;
       line-height: 1.5;
       white-space: nowrap;
-      transition: background 0.12s, color 0.12s;
+      outline: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: background 0.12s, color 0.12s, transform 0.1s;
+    }
+    .yhn-dock-pop a:active, .yhn-dock-more-grid a:active {
+      transform: scale(0.95);
     }
     .yhn-dock-pop a:hover {
       background: var(--yhn-card-alt);
@@ -5459,8 +5495,19 @@ ${endNoticeStyle}</style>
     @media (max-width: 768px) {
       .yhn-dock-pc-only { display: none !important; }
       .yhn-dock-mb-only { display: inline-flex !important; }
-      .yhn-dock { gap: 0; padding: 5px 6px; }
-      .yhn-dock-item { padding: 0 10px; }
+      .yhn-dock { gap: 1px; padding: 5px 6px; }
+      .yhn-dock-item { padding: 0 8px; font-size: 12.5px !important; }
+      .yhn-dock-search-pop {
+        position: absolute;
+        left: 50%;
+        right: auto;
+        transform: translateX(-50%);
+        bottom: calc(100% + 10px);
+        width: min(300px, calc(100vw - 24px));
+        padding: 10px;
+      }
+      .yhn-dock-search-pop .yhn-dock-search { width: 100%; }
+      .yhn-dock-search-pop input[type="search"] { width: auto; flex: 1; min-width: 0; }
       body.yhn-hide-origin-post .yhn-dock { display: none !important; }
     }
 
@@ -5908,6 +5955,17 @@ ${endNoticeStyle}</style>
     .yhn-badge.dup { color: #ef4444; background: rgba(239, 68, 68, 0.12); }
     .yhn-badge.level { background: var(--yhn-floor-bg); color: var(--yhn-text-sub); }
     .yhn-badge.online { background: rgba(22, 163, 74, 0.15); color: #16a34a; }
+    .yhn-badge.reward {
+      color: #dc2626;
+      background: rgba(239, 68, 68, 0.08);
+      border: 1px solid rgba(239, 68, 68, 0.34);
+      font-variant-numeric: tabular-nums;
+    }
+    #yh-next-app.yhn-dark .yhn-badge.reward {
+      color: #f87171;
+      background: rgba(248, 113, 113, 0.12);
+      border-color: rgba(248, 113, 113, 0.36);
+    }
     .yhn-floor {
       display: inline-flex;
       align-items: center;
@@ -7142,7 +7200,7 @@ ${endNoticeStyle}</style>
         </div>
       </span>
       <a class="yhn-dock-item yhn-dock-pc-only${isPost ? ' active' : ''}" href="/wapindex.aspx?classid=206">发帖</a>
-      <span class="yhn-dock-drop yhn-dock-pc-only">
+      <span class="yhn-dock-drop">
         <button type="button" class="yhn-dock-item${isSearch ? ' active' : ''}" data-dock-toggle="search" aria-label="搜索帖子" title="搜索帖子" aria-expanded="false">搜</button>
         <div class="yhn-dock-pop yhn-dock-search-pop" data-dock-menu="search">${searchFormHtml()}</div>
       </span>
