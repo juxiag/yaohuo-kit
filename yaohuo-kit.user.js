@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.11.7
+// @version      1.11.8
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.7';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.8';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -2063,10 +2063,41 @@
     }
   }
 
-  const PREFETCH_TTL_MS = 20000;
-  function fetchTextWithTimeout(url, { signal, timeoutMs = 12000, cache } = {}) {
+  const PREFETCH_TTL_MS = 15000;
+  function gmFetchText(url, timeoutMs = 8000) {
+    if (typeof GM_xmlhttpRequest !== 'function') {
+      return Promise.reject(new Error('GM_xmlhttpRequest 不可用'));
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (fn, val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(tid);
+        fn(val);
+      };
+      const tid = setTimeout(() => done(reject, new Error('备用通道请求超时')), timeoutMs + 500);
+      try {
+        GM_xmlhttpRequest({
+          method: 'GET',
+          url,
+          timeout: timeoutMs,
+          headers: { 'Cache-Control': 'no-cache' },
+          onload: (res) => {
+            if (res.status >= 200 && res.status < 300) done(resolve, res.responseText || '');
+            else done(reject, new Error('HTTP ' + res.status));
+          },
+          onerror: () => done(reject, new Error('备用通道网络错误')),
+          ontimeout: () => done(reject, new Error('备用通道请求超时'))
+        });
+      } catch (err) {
+        done(reject, err);
+      }
+    });
+  }
+
+  function fetchTextWithTimeout(url, { signal, timeoutMs = 6500, cache } = {}) {
     const ac = new AbortController();
-    let timedOut = false;
     const onParentAbort = () => ac.abort();
     if (signal) {
       if (signal.aborted) {
@@ -2075,61 +2106,73 @@
         signal.addEventListener('abort', onParentAbort, { once: true });
       }
     }
-    const tid = setTimeout(() => {
-      timedOut = true;
-      ac.abort();
-    }, timeoutMs);
     const opts = { credentials: 'same-origin', signal: ac.signal };
     if (cache) opts.cache = cache;
-    return fetch(url, opts)
-      .then((res) => {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return res.text();
-      })
-      .catch((err) => {
-        if (timedOut) {
-          const e = new Error('请求超时');
-          e.isTimeout = true;
-          throw e;
-        }
-        throw err;
-      })
-      .finally(() => {
-        clearTimeout(tid);
-        if (signal) signal.removeEventListener('abort', onParentAbort);
-      });
+
+    // 使用 Promise.race 硬超时，防止闲置页面死连接导致 fetch 忽略 abort 无限挂起
+    let tid;
+    const timeoutPromise = new Promise((_, reject) => {
+      tid = setTimeout(() => {
+        try { ac.abort(); } catch (e) {}
+        const e = new Error('请求超时');
+        e.isTimeout = true;
+        reject(e);
+      }, timeoutMs);
+    });
+
+    const fetchPromise = fetch(url, opts).then((res) => {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    });
+
+    return Promise.race([fetchPromise, timeoutPromise]).finally(() => {
+      clearTimeout(tid);
+      if (signal) signal.removeEventListener('abort', onParentAbort);
+    });
   }
 
-  function clearPrefetchCache() {
-    state.prefetchCache.forEach((entry) => {
+  function clearPrefetchCache(exceptUrl = '') {
+    state.prefetchCache.forEach((entry, key) => {
+      if (exceptUrl && key === exceptUrl) return;
       try { entry && entry.controller && entry.controller.abort(); } catch (e) {}
+      state.prefetchCache.delete(key);
     });
-    state.prefetchCache.clear();
   }
 
   let hoverTimer;
   async function fetchHtmlWithPrefetch(url, bypassPrefetch = false, signal = null) {
     clearTimeout(hoverTimer);
+    // 立刻中止其他无关的悬浮预加载，释放妖火 ASP.NET 会话锁与连接池
+    clearPrefetchCache(url);
     const existing = state.prefetchCache.get(url);
     if (existing) {
       state.prefetchCache.delete(url);
       const fresh = !bypassPrefetch && (Date.now() - existing.ts < PREFETCH_TTL_MS);
       if (fresh) {
         try {
-          return await existing.promise;
+          return await Promise.race([
+            existing.promise,
+            new Promise((_, reject) => setTimeout(() => reject(new Error('预加载超时')), 4500))
+          ]);
         } catch (e) {
-          // 预加载失败或超时时静默回退到全新请求，不阻塞正常打开
+          try { existing.controller && existing.controller.abort(); } catch (err) {}
         }
       } else {
         try { existing.controller && existing.controller.abort(); } catch (e) {}
       }
     }
+    if (signal && signal.aborted) throw new Error('已取消');
     try {
-      return await fetchTextWithTimeout(url, { signal, timeoutMs: 12000 });
+      return await fetchTextWithTimeout(url, { signal, timeoutMs: 6500 });
     } catch (err) {
       if (signal && signal.aborted) throw err;
-      // 闲置页面常见死 keep-alive 连接超时：自动用 no-store 重试一次
-      return await fetchTextWithTimeout(url, { signal, timeoutMs: 12000, cache: 'no-store' });
+      // 主通道超时/断连时，切换扩展后台通道 GM_xmlhttpRequest 绕开页面死 keep-alive 连接
+      try {
+        return await gmFetchText(url, 8000);
+      } catch (gmErr) {
+        if (signal && signal.aborted) throw err;
+        return await fetchTextWithTimeout(url, { signal, timeoutMs: 6500, cache: 'no-store' });
+      }
     }
   }
 
@@ -2219,9 +2262,11 @@
       resetPostScrollTop(post);
       if (state.bgFetchingPages) return loadPages('auto');
     } catch (err) {
-      if (!isCurrent(post) || (err && err.name === 'AbortError')) return;
+      if (!isCurrent(post)) return;
+      console.warn('[YaohuoKit] openPostDetail failed:', err);
       state.detailLoading = state.bgFetchingPages = false;
-      showToast('帖子加载失败：' + err.message, 'error');
+      post.contentHtml = `<div class="yhn-empty" style="padding:24px 12px;">帖子加载失败（${escHtml(err && err.message ? err.message : '网络异常')}）<div style="margin-top:12px;display:flex;gap:10px;justify-content:center;"><button type="button" class="yhn-btn small" data-refresh-post="1">重新加载</button><button type="button" class="yhn-btn link small" data-open-newtab="1">新标签打开原帖 ↗</button></div></div>`;
+      showToast('帖子加载失败：' + (err && err.message ? err.message : '网络异常'), 'error');
       renderPostDetail();
     }
   }
