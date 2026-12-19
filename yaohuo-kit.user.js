@@ -5301,22 +5301,28 @@ ${endNoticeStyle}</style>
       border-color: rgba(255, 255, 255, 0.10);
       box-shadow: 0 10px 32px rgba(0, 0, 0, 0.48);
     }
-    .yhn-dock-item {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
+    #yh-next-app .yhn-dock .yhn-dock-item {
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
       gap: 2px;
-      height: 32px;
-      padding: 0 11px;
-      border-radius: 999px;
+      height: 32px !important;
+      min-height: 32px !important;
+      margin: 0 !important;
+      padding: 0 11px !important;
+      border-radius: 999px !important;
       color: var(--yhn-text);
-      font-family: inherit;
+      font-family: inherit !important;
       font-size: 13px !important;
+      line-height: 1 !important;
       font-weight: 500;
+      vertical-align: middle !important;
       text-decoration: none !important;
       background: transparent;
-      border: none;
-      outline: none;
+      border: none !important;
+      outline: none !important;
+      appearance: none !important;
+      -webkit-appearance: none !important;
       -webkit-tap-highlight-color: transparent;
       cursor: pointer;
       white-space: nowrap;
@@ -5371,8 +5377,11 @@ ${endNoticeStyle}</style>
       position: relative;
       display: inline-flex;
       align-items: center;
+      height: 32px;
+      margin: 0;
+      padding: 0;
     }
-    .yhn-dock-mb-only { display: none !important; }
+    #yh-next-app .yhn-dock .yhn-dock-mb-only { display: none !important; }
     .yhn-dock-pop {
       position: absolute;
       bottom: calc(100% + 10px);
@@ -5523,10 +5532,16 @@ ${endNoticeStyle}</style>
     .yhn-dock-more-pop { display: none !important; }
     }
     @media (max-width: 768px) {
-      .yhn-dock-pc-only { display: none !important; }
-      .yhn-dock-mb-only { display: inline-flex !important; }
+      #yh-next-app .yhn-dock .yhn-dock-pc-only { display: none !important; }
+      #yh-next-app .yhn-dock .yhn-dock-mb-only { display: inline-flex !important; }
       .yhn-dock { gap: 1px; padding: 5px 6px; }
-      .yhn-dock-item { padding: 0 8px; font-size: 12.5px !important; }
+      #yh-next-app .yhn-dock .yhn-dock-item {
+        height: 30px !important;
+        min-height: 30px !important;
+        padding: 0 8px !important;
+        font-size: 12.5px !important;
+      }
+      .yhn-dock-drop { height: 30px; }
       /* 手机端搜索框浮在屏幕顶部居中，彻底避开软键盘与左右边缘裁切 */
       .yhn-dock-search-pop {
         top: calc(16px + env(safe-area-inset-top, 0px));

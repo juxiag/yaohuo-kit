@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.8-beta.13
+// @version      1.11.8-beta.14
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.8-beta.13';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.8-beta.14';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -5301,22 +5301,28 @@ ${endNoticeStyle}</style>
       border-color: rgba(255, 255, 255, 0.10);
       box-shadow: 0 10px 32px rgba(0, 0, 0, 0.48);
     }
-    .yhn-dock-item {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
+    #yh-next-app .yhn-dock .yhn-dock-item {
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
       gap: 2px;
-      height: 32px;
-      padding: 0 11px;
-      border-radius: 999px;
+      height: 32px !important;
+      min-height: 32px !important;
+      margin: 0 !important;
+      padding: 0 11px !important;
+      border-radius: 999px !important;
       color: var(--yhn-text);
-      font-family: inherit;
+      font-family: inherit !important;
       font-size: 13px !important;
+      line-height: 1 !important;
       font-weight: 500;
+      vertical-align: middle !important;
       text-decoration: none !important;
       background: transparent;
-      border: none;
-      outline: none;
+      border: none !important;
+      outline: none !important;
+      appearance: none !important;
+      -webkit-appearance: none !important;
       -webkit-tap-highlight-color: transparent;
       cursor: pointer;
       white-space: nowrap;
@@ -5371,8 +5377,11 @@ ${endNoticeStyle}</style>
       position: relative;
       display: inline-flex;
       align-items: center;
+      height: 32px;
+      margin: 0;
+      padding: 0;
     }
-    .yhn-dock-mb-only { display: none !important; }
+    #yh-next-app .yhn-dock .yhn-dock-mb-only { display: none !important; }
     .yhn-dock-pop {
       position: absolute;
       bottom: calc(100% + 10px);
@@ -5523,10 +5532,16 @@ ${endNoticeStyle}</style>
     .yhn-dock-more-pop { display: none !important; }
     }
     @media (max-width: 768px) {
-      .yhn-dock-pc-only { display: none !important; }
-      .yhn-dock-mb-only { display: inline-flex !important; }
+      #yh-next-app .yhn-dock .yhn-dock-pc-only { display: none !important; }
+      #yh-next-app .yhn-dock .yhn-dock-mb-only { display: inline-flex !important; }
       .yhn-dock { gap: 1px; padding: 5px 6px; }
-      .yhn-dock-item { padding: 0 8px; font-size: 12.5px !important; }
+      #yh-next-app .yhn-dock .yhn-dock-item {
+        height: 30px !important;
+        min-height: 30px !important;
+        padding: 0 8px !important;
+        font-size: 12.5px !important;
+      }
+      .yhn-dock-drop { height: 30px; }
       /* 手机端搜索框浮在屏幕顶部居中，彻底避开软键盘与左右边缘裁切 */
       .yhn-dock-search-pop {
         top: calc(16px + env(safe-area-inset-top, 0px));
