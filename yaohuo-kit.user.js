@@ -2043,6 +2043,20 @@
       });
     }
     root.querySelectorAll('.yhn-post-content-body').forEach((body) => enhancePostBodyImages(body));
+    // 复刻妖火原版 ImageStyle.js 的视频比例识别：竖屏视频自动加 .yh-portrait 以 400px 宽按原比例展示，避免弹框拉满变形
+    root.querySelectorAll('.yhn-html-body video').forEach((v) => {
+      if (v.dataset.yhnVideoBound) return;
+      v.dataset.yhnVideoBound = '1';
+      v.removeAttribute('height');
+      if (!v.hasAttribute('playsinline')) v.setAttribute('playsinline', '');
+      const checkPortrait = () => {
+        if (v.videoWidth > 0 && v.videoHeight > 1.05 * v.videoWidth) {
+          v.classList.add('yh-portrait');
+        }
+      };
+      if (v.readyState >= 1) checkPortrait();
+      else v.addEventListener('loadedmetadata', checkPortrait, { once: true });
+    });
 
     // 超长正文智能折叠：仅当高度 > 1500px 时才折叠到 900px（至少节省 600px，绝不只折一点点）
     if (state.config.contentAutoCollapse) {
@@ -5550,6 +5564,24 @@ ${endNoticeStyle}</style>
     }
     .yhn-post-content-body a:has(> img.yhn-article-img) {
       display: block;
+    }
+    /* 视频展示对齐妖火原版（Style-Light.css）：横屏适配容器、竖屏 400px 宽自适应高度不撑爆 */
+    .yhn-html-body video {
+      display: block;
+      max-width: 100%;
+      height: auto !important;
+      margin: 10px 0 18px;
+      border-radius: 10px;
+      background: #000;
+    }
+    .yhn-html-body video.ubbvideo {
+      width: 100%;
+      max-height: 75vh;
+    }
+    .yhn-html-body video.ubbvideo.yh-portrait {
+      width: min(400px, 100%) !important;
+      height: auto !important;
+      max-height: 78vh;
     }
     .yhn-tg-toggle:hover { text-decoration: underline; }
     .yhn-toolbar {
