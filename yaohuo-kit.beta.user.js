@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.8-beta.10
+// @version      1.11.8-beta.11
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.8-beta.10';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.8-beta.11';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3895,8 +3895,13 @@ ${endNoticeStyle}</style>
 
   function updateFabBadge() {
     const btn = document.getElementById('yhn-setting-fab');
-    if (!btn) return;
     const hasNew = !!(state.updateInfo && state.updateInfo.hasUpdate);
+    if (bottomNavBar) {
+      bottomNavBar.querySelectorAll('[data-dock-setting], [data-dock-toggle="more"]').forEach((el) => {
+        el.classList.toggle('has-update', hasNew);
+      });
+    }
+    if (!btn) return;
     btn.classList.toggle('has-update', hasNew);
     if (hasNew) {
       const ver = state.updateInfo.latest ? ` v${escHtml(state.updateInfo.latest)}` : '';
@@ -5083,6 +5088,14 @@ ${endNoticeStyle}</style>
 
     // 全局点击拦截（底部胶囊菜单、帖子弹框、信箱弹框、隐藏 Base64 提示、关闭主帖操作菜单）
     document.addEventListener('click', (e) => {
+      const dockSetting = e.target.closest ? e.target.closest('[data-dock-setting]') : null;
+      if (dockSetting) {
+        stopEvent(e);
+        closeAllDockMenus();
+        if (state.updateInfo && state.updateInfo.hasUpdate) state.settingTab = 3;
+        openSettingModal();
+        return;
+      }
       const dockToggle = e.target.closest ? e.target.closest('[data-dock-toggle]') : null;
       if (dockToggle) {
         e.preventDefault();
@@ -5294,7 +5307,22 @@ ${endNoticeStyle}</style>
       background: rgba(88, 166, 255, 0.16);
       color: var(--yhn-nick);
     }
-    .yhn-dock-post { color: var(--yhn-primary); }
+    .yhn-dock-item.has-update { position: relative; color: var(--yhn-primary); }
+    .yhn-dock-item.has-update::after {
+      content: '';
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #ef4444;
+    }
+    /* 底部胶囊开启时，把设置入口收进胶囊内部，隐藏多余的独立“⚙ Yaohuo Kit”悬浮球 */
+    body.yhn-has-bottomnav:not(.yhn-hide-origin-post) #yhn-setting-fab { display: none !important; }
+    @media (min-width: 769px) {
+      body.yhn-has-bottomnav #yhn-setting-fab { display: none !important; }
+    }
     .yhn-dock-sep {
       width: 1px;
       height: 16px;
@@ -7113,12 +7141,14 @@ ${endNoticeStyle}</style>
           <a href="/bbs/FriendList.aspx?friendtype=0">好友列表</a>
         </div>
       </span>
-      <a class="yhn-dock-item yhn-dock-pc-only yhn-dock-post${isPost ? ' active' : ''}" href="/wapindex.aspx?classid=206">发帖</a>
+      <a class="yhn-dock-item yhn-dock-pc-only${isPost ? ' active' : ''}" href="/wapindex.aspx?classid=206">发帖</a>
       <span class="yhn-dock-drop yhn-dock-pc-only">
         <button type="button" class="yhn-dock-item${isSearch ? ' active' : ''}" data-dock-toggle="search" aria-label="搜索帖子" title="搜索帖子" aria-expanded="false">搜</button>
         <div class="yhn-dock-pop yhn-dock-search-pop" data-dock-menu="search">${searchFormHtml()}</div>
       </span>
-      <button type="button" class="yhn-dock-item yhn-dock-mb-only${isMore ? ' active' : ''}" data-dock-toggle="more" aria-expanded="false">更多 ▴</button>
+      <span class="yhn-dock-sep yhn-dock-pc-only"></span>
+      <button type="button" class="yhn-dock-item yhn-dock-pc-only${state.updateInfo && state.updateInfo.hasUpdate ? ' has-update' : ''}" data-dock-setting="1" title="${escHtml(FAB_LABEL)} 设置">⚙</button>
+      <button type="button" class="yhn-dock-item yhn-dock-mb-only${isMore ? ' active' : ''}${state.updateInfo && state.updateInfo.hasUpdate ? ' has-update' : ''}" data-dock-toggle="more" aria-expanded="false">更多 ▴</button>
     `;
 
     if (appRoot) {
@@ -7137,6 +7167,7 @@ ${endNoticeStyle}</style>
             <a href="/bbs/messagelist.aspx?types=0" data-dock-inbox="1">站内信箱</a>
             <a href="${escHtml(mySpaceUrl)}">个人空间</a>
             <a href="/wapindex.aspx?classid=206">发表新帖</a>
+            <a href="javascript:void(0)" data-dock-setting="1">⚙ 脚本设置</a>
           </div>
         </div>
         <div class="yhn-dock-more-sec">
