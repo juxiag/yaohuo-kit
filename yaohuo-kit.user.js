@@ -2063,7 +2063,6 @@
     }
   }
 
-  const PREFETCH_TTL_MS = 15000;
   function gmFetchText(url, timeoutMs = 8000) {
     if (typeof GM_xmlhttpRequest !== 'function') {
       return Promise.reject(new Error('GM_xmlhttpRequest 不可用'));
@@ -2081,6 +2080,7 @@
         GM_xmlhttpRequest({
           method: 'GET',
           url,
+          anonymous: false,
           timeout: timeoutMs,
           headers: { 'Cache-Control': 'no-cache' },
           onload: (res) => {
@@ -2096,7 +2096,7 @@
     });
   }
 
-  function fetchTextWithTimeout(url, { signal, timeoutMs = 6500, cache } = {}) {
+  function fetchTextWithTimeout(url, { signal, timeoutMs = 8000, cache } = {}) {
     const ac = new AbortController();
     const onParentAbort = () => ac.abort();
     if (signal) {
@@ -2131,57 +2131,29 @@
     });
   }
 
-  function clearPrefetchCache(exceptUrl = '') {
-    state.prefetchCache.forEach((entry, key) => {
-      if (exceptUrl && key === exceptUrl) return;
-      try { entry && entry.controller && entry.controller.abort(); } catch (e) {}
-      state.prefetchCache.delete(key);
-    });
-  }
-
-  let hoverTimer;
-  async function fetchHtmlWithPrefetch(url, bypassPrefetch = false, signal = null) {
-    clearTimeout(hoverTimer);
-    // 立刻中止其他无关的悬浮预加载，释放妖火 ASP.NET 会话锁与连接池
-    clearPrefetchCache(url);
-    const existing = state.prefetchCache.get(url);
-    if (existing) {
-      state.prefetchCache.delete(url);
-      const fresh = !bypassPrefetch && (Date.now() - existing.ts < PREFETCH_TTL_MS);
-      if (fresh) {
-        try {
-          return await Promise.race([
-            existing.promise,
-            new Promise((_, reject) => setTimeout(() => reject(new Error('预加载超时')), 4500))
-          ]);
-        } catch (e) {
-          try { existing.controller && existing.controller.abort(); } catch (err) {}
-        }
-      } else {
-        try { existing.controller && existing.controller.abort(); } catch (e) {}
-      }
-    }
+  async function fetchPostHtmlClean(url, signal = null) {
+    const t0 = Date.now();
     if (signal && signal.aborted) throw new Error('已取消');
     try {
-      return await fetchTextWithTimeout(url, { signal, timeoutMs: 6500 });
+      return await fetchTextWithTimeout(url, { signal, timeoutMs: 8000, cache: 'no-store' });
     } catch (err) {
       if (signal && signal.aborted) throw err;
-      // 主通道超时/断连时，切换扩展后台通道 GM_xmlhttpRequest 绕开页面死 keep-alive 连接
-      try {
-        return await gmFetchText(url, 8000);
-      } catch (gmErr) {
-        if (signal && signal.aborted) throw err;
-        return await fetchTextWithTimeout(url, { signal, timeoutMs: 6500, cache: 'no-store' });
-      }
+      console.warn(`[YaohuoKit] 主 fetch 失败 (${Date.now() - t0}ms)，切备用通道:`, err);
+      return await gmFetchText(url, 8000);
     }
   }
 
   // 一次打开只属于一个 post 对象；同帖刷新也会使旧任务失效。
   const isCurrent = (post) => state.showDetail && state.post === post;
 
+  let slowLoadingTimer = null;
+  let ignorePopstateTimer = null;
+
   function resetDetailJobs() {
     replyRefreshTimers.forEach(clearTimeout);
     replyRefreshTimers = [];
+    clearTimeout(slowLoadingTimer);
+    slowLoadingTimer = null;
     if (state.fetchController) {
       try { state.fetchController.abort(); } catch (e) {}
       state.fetchController = null;
@@ -2198,6 +2170,7 @@
   }
 
   function resetPostScrollTop(post) {
+    if (!post || post._userScrolled) return;
     if (state.isStandalone) {
       if (!/^#floor-\d+$/i.test(location.hash || '')) {
         window.scrollTo(0, 0);
@@ -2205,7 +2178,7 @@
     } else if (modalOverlay) {
       modalOverlay.scrollTop = 0;
       requestAnimationFrame(() => {
-        if (isCurrent(post) && !state.isStandalone && modalOverlay) {
+        if (isCurrent(post) && !post._userScrolled && !state.isStandalone && modalOverlay) {
           modalOverlay.scrollTop = 0;
           updateProgressRail();
         }
@@ -2224,22 +2197,41 @@
       id, href: href || `${location.origin}/bbs-${id}.html`,
       title: cached?.title || title, contentHtml: cached?.contentHtml || ''
     });
+    post._userScrolled = false;
     state.post = post;
     state.showDetail = true;
     state.detailLoading = !fromCurrentDoc && !cached;
     state.collapsedFloors.clear();
     state.hiddenFloors.clear();
     state.expandedDupGroups.clear();
-    if (!state.isStandalone && !window.history.state?.yhnModal) {
+    if (!state.isStandalone) {
       state.ignoreNextPopstate = false;
-      window.history.pushState({ yhnModal: true }, '', post.href);
+      clearTimeout(ignorePopstateTimer);
+      if (!window.history.state?.yhnModal) {
+        window.history.pushState({ yhnModal: true }, '', post.href);
+      } else {
+        window.history.replaceState({ yhnModal: true }, '', post.href);
+      }
     }
     try {
       let doc = document;
       if (!fromCurrentDoc) {
         renderPostDetail();
         if (modalOverlay) modalOverlay.scrollTop = 0;
-        const html = await fetchHtmlWithPrefetch(post.href, isRefresh, ac.signal);
+        // 超过 3.5 秒仍未返回时在转圈下方提示，允许随时重试或新标签直达
+        slowLoadingTimer = setTimeout(() => {
+          if (!isCurrent(post) || !state.detailLoading) return;
+          const wrap = modalOverlay && modalOverlay.querySelector('.yhn-post-body .yhn-center-pad');
+          if (wrap && !wrap.querySelector('.yhn-slow-tip')) {
+            const tip = document.createElement('div');
+            tip.className = 'yhn-slow-tip';
+            tip.style.cssText = 'margin-top:12px;font-size:12px;color:var(--yhn-text-muted);display:flex;gap:10px;justify-content:center;align-items:center;';
+            tip.innerHTML = '<span>加载较慢...</span><button type="button" class="yhn-btn small" data-refresh-post="1">重试</button><button type="button" class="yhn-btn link small" data-open-newtab="1">新标签打开 ↗</button>';
+            wrap.appendChild(tip);
+          }
+        }, 3500);
+        const html = await fetchPostHtmlClean(post.href, ac.signal);
+        clearTimeout(slowLoadingTimer);
         if (!isCurrent(post)) return;
         doc = parseHtmlToDoc(html);
       }
@@ -2295,7 +2287,13 @@
   async function loadPages(mode) {
     const post = state.post;
     const auto = mode === 'auto';
-    if (!isCurrent(post) || state.loadingMore || !post.hasMorePages) return;
+    if (!isCurrent(post) || state.loadingMore || !post.hasMorePages) {
+      if (auto && isCurrent(post)) {
+        state.bgFetchingPages = false;
+        renderCommentsOnly();
+      }
+      return;
+    }
     if (!auto && state.bgFetchingPages) {
       if (mode === 'all') post.loadAllAfterAuto = true;
       return;
@@ -2351,6 +2349,8 @@
     renderPostDetail();
     if (!fromHistory && window.history.state?.yhnModal) {
       state.ignoreNextPopstate = true;
+      clearTimeout(ignorePopstateTimer);
+      ignorePopstateTimer = setTimeout(() => { state.ignoreNextPopstate = false; }, 350);
       window.history.back();
     }
   }
@@ -2669,10 +2669,17 @@
       `;
 
       const syncHeight = () => {
+        const prevTop = (!state.isStandalone && modalOverlay) ? modalOverlay.scrollTop : 0;
         const bodyH = doc.body ? Math.ceil(doc.body.scrollHeight + 12) : 240;
         const sticky = doc.querySelector('.sticky');
         const stickyH = sticky ? Math.ceil(sticky.getBoundingClientRect().height + 16) : 240;
         iframe.style.height = Math.max(bodyH, stickyH, 230) + 'px';
+        // 防止回复框 iframe 加载/撑高时触发浏览器把视口自动拉到底部评论区
+        if (!state.isStandalone && modalOverlay && state.post && !state.post._userScrolled) {
+          modalOverlay.scrollTop = 0;
+        } else if (!state.isStandalone && modalOverlay && Math.abs(modalOverlay.scrollTop - prevTop) > 120) {
+          modalOverlay.scrollTop = prevTop;
+        }
       };
       iframe.__yhnSyncHeight = syncHeight;
       syncHeight();
@@ -4241,6 +4248,9 @@ ${endNoticeStyle}</style>
 
   function enterStandalonePost() {
     state.isStandalone = true;
+    if ('scrollRestoration' in history) {
+      try { history.scrollRestoration = 'manual'; } catch (e) {}
+    }
     document.body.classList.add('yhn-hide-origin-post');
     positionFabGroup();
     openPostDetail(state.pageInfo.pageData.id, location.href, document.title, true);
@@ -5034,36 +5044,18 @@ ${endNoticeStyle}</style>
       touchDeltaX = 0;
     }, { passive: true });
 
-    // 鼠标悬浮帖子链接 140ms 自动静默预拉取，点击时几乎 0 延迟秒开
-    document.addEventListener('mouseover', (e) => {
-      if (state.config.openMode !== 'modal' || state.pageInfo.pageType === PageType.Post) return;
-      const a = e.target.closest ? e.target.closest('a') : null;
-      if (!a || a.closest('#yh-next-app')) return;
-      const topic = parseTopicLink(a);
-      if (!topic) return;
-      const prev = state.prefetchCache.get(topic.href);
-      if (prev && Date.now() - prev.ts < PREFETCH_TTL_MS) return;
-      clearTimeout(hoverTimer);
-      hoverTimer = setTimeout(() => {
-        if (state.showDetail) return; // 弹框打开期间不后台抢占预加载连接
-        if (state.prefetchCache.size >= 12) {
-          const firstKey = state.prefetchCache.keys().next().value;
-          const old = state.prefetchCache.get(firstKey);
-          try { old && old.controller && old.controller.abort(); } catch (err) {}
-          state.prefetchCache.delete(firstKey);
-        }
-        const controller = new AbortController();
-        const promise = fetchTextWithTimeout(topic.href, { signal: controller.signal, timeoutMs: 8000 });
-        const entry = { promise, ts: Date.now(), controller };
-        promise.catch(() => {
-          if (state.prefetchCache.get(topic.href) === entry) state.prefetchCache.delete(topic.href);
-        });
-        state.prefetchCache.set(topic.href, entry);
-      }, 140);
-    }, true);
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') clearPrefetchCache();
+    // 记录用户主动滚动意图：未主动滚动前禁止 iframe 挂载或浏览器滚动恢复把视口拉到评论区
+    const markUserScrolled = () => {
+      if (state.showDetail && state.post) state.post._userScrolled = true;
+    };
+    modalOverlay.addEventListener('wheel', markUserScrolled, { passive: true });
+    modalOverlay.addEventListener('touchmove', markUserScrolled, { passive: true });
+    window.addEventListener('wheel', markUserScrolled, { passive: true });
+    window.addEventListener('touchmove', markUserScrolled, { passive: true });
+    window.addEventListener('load', () => {
+      if (state.isStandalone && state.showDetail && state.post && !state.post._userScrolled) {
+        resetPostScrollTop(state.post);
+      }
     });
 
     // 全局点击拦截（帖子弹框、信箱弹框、隐藏 Base64 提示、关闭主帖操作菜单）
