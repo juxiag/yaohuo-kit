@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.8-beta.4
+// @version      1.11.8-beta.5
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.8-beta.4';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.8-beta.5';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -5209,24 +5209,24 @@ ${endNoticeStyle}</style>
       padding: 24px 16px 80px; box-sizing: border-box;
       animation: yhn-fade-in 0.16s ease-out;
     }
-    /* 将毛玻璃背景抽离到 ::before，采用清透轻磨砂避免厚重发灰，同时避免父容器建立 fixed 包含块 */
+    /* 将毛玻璃背景抽离到 ::before，采用亮色冰雾玻璃（仿 macOS 亮色磨砂），同时避免父容器建立 fixed 包含块 */
     .yhn-post-detail::before {
       content: '';
       position: fixed;
       inset: 0;
       z-index: -1;
       pointer-events: none;
-      background: rgba(15, 23, 42, 0.20);
-      backdrop-filter: blur(4px) saturate(150%);
-      -webkit-backdrop-filter: blur(4px) saturate(150%);
+      background: rgba(248, 250, 252, 0.52);
+      backdrop-filter: blur(6px) saturate(170%);
+      -webkit-backdrop-filter: blur(6px) saturate(170%);
     }
     #yh-next-app.yhn-dark .yhn-post-detail::before {
-      background: rgba(4, 8, 15, 0.45);
-      backdrop-filter: blur(6px) saturate(140%);
-      -webkit-backdrop-filter: blur(6px) saturate(140%);
+      background: rgba(9, 13, 20, 0.48);
+      backdrop-filter: blur(6px) saturate(150%);
+      -webkit-backdrop-filter: blur(6px) saturate(150%);
     }
     .yhn-post-detail:not(.yhn-standalone) .yhn-box {
-      box-shadow: 0 14px 40px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06);
+      box-shadow: 0 16px 44px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.05);
     }
     #yh-next-app.yhn-dark .yhn-post-detail:not(.yhn-standalone) .yhn-box {
       box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52);

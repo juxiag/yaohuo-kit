@@ -5209,24 +5209,24 @@ ${endNoticeStyle}</style>
       padding: 24px 16px 80px; box-sizing: border-box;
       animation: yhn-fade-in 0.16s ease-out;
     }
-    /* 将毛玻璃背景抽离到 ::before，采用清透轻磨砂避免厚重发灰，同时避免父容器建立 fixed 包含块 */
+    /* 将毛玻璃背景抽离到 ::before，采用亮色冰雾玻璃（仿 macOS 亮色磨砂），同时避免父容器建立 fixed 包含块 */
     .yhn-post-detail::before {
       content: '';
       position: fixed;
       inset: 0;
       z-index: -1;
       pointer-events: none;
-      background: rgba(15, 23, 42, 0.20);
-      backdrop-filter: blur(4px) saturate(150%);
-      -webkit-backdrop-filter: blur(4px) saturate(150%);
+      background: rgba(248, 250, 252, 0.52);
+      backdrop-filter: blur(6px) saturate(170%);
+      -webkit-backdrop-filter: blur(6px) saturate(170%);
     }
     #yh-next-app.yhn-dark .yhn-post-detail::before {
-      background: rgba(4, 8, 15, 0.45);
-      backdrop-filter: blur(6px) saturate(140%);
-      -webkit-backdrop-filter: blur(6px) saturate(140%);
+      background: rgba(9, 13, 20, 0.48);
+      backdrop-filter: blur(6px) saturate(150%);
+      -webkit-backdrop-filter: blur(6px) saturate(150%);
     }
     .yhn-post-detail:not(.yhn-standalone) .yhn-box {
-      box-shadow: 0 14px 40px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06);
+      box-shadow: 0 16px 44px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.05);
     }
     #yh-next-app.yhn-dark .yhn-post-detail:not(.yhn-standalone) .yhn-box {
       box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52);
