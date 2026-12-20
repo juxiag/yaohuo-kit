@@ -2047,86 +2047,196 @@
 
   function getAttachmentIconMeta(ext, btnText) {
     const clean = String(ext || '').replace(/^\./, '').toLowerCase();
-    if (/^(apk|app|xapk|ipa)$/.test(clean)) return { label: clean.toUpperCase(), cls: 'is-apk' };
-    if (/^(zip|rar|7z|tar|gz|xz)$/.test(clean)) return { label: clean.toUpperCase(), cls: 'is-zip' };
-    if (/^(txt|md|pdf|doc|docx|xls|xlsx|csv|json|js|ts|py|sh|ini|xml)$/.test(clean)) {
-      return { label: clean.toUpperCase().slice(0, 4), cls: 'is-doc' };
+    const text = String(btnText || '');
+    const svgWrap = (inner) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+    if (/^(apk|app|xapk|ipa)$/.test(clean)) {
+      return {
+        cls: 'is-apk',
+        isExternal: false,
+        svg: svgWrap('<rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M12 18h.01"/><path d="M9.5 9.5 12 12l2.5-2.5"/><path d="M12 7v5"/>'),
+      };
     }
-    if (/网盘|云盘|蓝奏|夸克|百度|天翼|阿里|123/.test(btnText || '')) return { label: '云盘', cls: 'is-cloud' };
-    if (/github|链接|直链/i.test(btnText || '')) return { label: '链接', cls: 'is-cloud' };
-    if (clean) return { label: clean.toUpperCase().slice(0, 4), cls: 'is-doc' };
-    return { label: '文件', cls: 'is-cloud' };
+    if (/^(zip|rar|7z|tar|gz|xz)$/.test(clean)) {
+      return {
+        cls: 'is-zip',
+        isExternal: false,
+        svg: svgWrap('<path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/>'),
+      };
+    }
+    if (/^(mp4|mkv|avi|mov|webm|mp3|flac|wav|m4a|ogg)$/.test(clean)) {
+      return {
+        cls: 'is-media',
+        isExternal: false,
+        svg: svgWrap('<circle cx="12" cy="12" r="9"/><polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none"/>'),
+      };
+    }
+    if (/^(txt|md|pdf|doc|docx|xls|xlsx|csv|json|js|ts|py|sh|ini|xml|html|css)$/.test(clean)) {
+      return {
+        cls: 'is-doc',
+        isExternal: false,
+        svg: svgWrap('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>'),
+      };
+    }
+    if (/网盘|云盘|蓝奏|夸克|百度|天翼|阿里|123|uc/i.test(text)) {
+      return {
+        cls: 'is-cloud',
+        isExternal: true,
+        svg: svgWrap('<path d="M17.5 19H7a5 5 0 0 1-.5-9.97A7 7 0 0 1 19.6 10.5 4.2 4.2 0 0 1 17.5 19z"/><path d="M12 11v5"/><path d="m9.5 13.5 2.5 2.5 2.5-2.5"/>'),
+      };
+    }
+    if (/github|链接|直链|跳转|访问|官网/i.test(text)) {
+      return {
+        cls: 'is-link',
+        isExternal: true,
+        svg: svgWrap('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'),
+      };
+    }
+    return {
+      cls: 'is-file',
+      isExternal: false,
+      svg: svgWrap('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 11v6"/><path d="m9.5 14.5 2.5 2.5 2.5-2.5"/>'),
+    };
   }
 
   // 归一化妖火文件附件（兼容有无文件大小两种服务端嵌套结构，保护混排图片附件 .attachmentimage）
   function enhanceAttachments(root) {
     if (!root || !root.querySelectorAll) return;
-    root.querySelectorAll('.yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo').forEach((info) => {
-      if (info.dataset.yhnAttachEnhanced || info.querySelector('.attachmentimage')) return;
-      const link = info.querySelector('a.urlbtn');
-      if (!link) return;
-      info.dataset.yhnAttachEnhanced = '1';
+    const downloadSvg = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+    const externalSvg = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+    const clipSvg = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
 
-      const title = (info.querySelector('.attachmentitle')?.textContent || '').trim() || '未命名附件';
-      const ext = (info.querySelector('.FileExtension')?.textContent || '').trim();
-      const sizeRaw = (info.querySelector('.attachmentsize')?.textContent || '').trim().replace(/^\(|\)$/g, '').trim();
-      const countRaw = (info.querySelector('.downloadcount')?.textContent || '').trim().replace(/^\(|\)$/g, '').trim();
-      const chargeRaw = (info.querySelector('.attachmentCharge')?.textContent || '').trim();
-      const noteRaw = (info.querySelector('.attachmentNote')?.textContent || '').trim();
-      const btnText = (link.textContent || '点击下载').trim();
-      const btnHref = link.getAttribute('href') || '#';
-      const iconMeta = getAttachmentIconMeta(ext, btnText);
+    root.querySelectorAll('.yhn-html-body .attachment:not(.attachment-plain)').forEach((box) => {
+      const cards = [];
+      box.querySelectorAll('.attachmentinfo').forEach((info) => {
+        if (info.dataset.yhnAttachEnhanced || info.querySelector('.attachmentimage')) return;
+        const link = info.querySelector('a.urlbtn');
+        if (!link) return;
+        info.dataset.yhnAttachEnhanced = '1';
 
-      const metaParts = [];
-      if (sizeRaw) metaParts.push(sizeRaw);
-      if (countRaw) metaParts.push(/下载/.test(countRaw) ? countRaw : `${countRaw}下载`);
-      if (chargeRaw) metaParts.push(chargeRaw);
+        const title = (info.querySelector('.attachmentitle')?.textContent || '').trim() || '未命名附件';
+        const extRaw = (info.querySelector('.FileExtension')?.textContent || '').trim();
+        const extClean = extRaw.replace(/^\./, '').toUpperCase();
+        const sizeRaw = (info.querySelector('.attachmentsize')?.textContent || '').trim().replace(/^\(|\)$/g, '').trim();
+        const countRaw = (info.querySelector('.downloadcount')?.textContent || '').trim().replace(/^\(|\)$/g, '').trim();
+        const chargeRaw = (info.querySelector('.attachmentCharge')?.textContent || '').trim();
+        const noteRaw = (info.querySelector('.attachmentNote')?.textContent || '').trim();
+        const btnText = (link.textContent || '点击下载').trim();
+        const btnHref = link.getAttribute('href') || '#';
+        const iconMeta = getAttachmentIconMeta(extRaw, btnText);
 
-      info.classList.add('yhn-attach-card');
-      info.textContent = '';
+        info.classList.add('yhn-attach-card');
+        info.textContent = '';
 
-      const iconEl = document.createElement('div');
-      iconEl.className = `yhn-attach-icon ${iconMeta.cls}`;
-      iconEl.textContent = iconMeta.label;
+        const iconEl = document.createElement('div');
+        iconEl.className = `yhn-attach-icon ${iconMeta.cls}`;
+        iconEl.innerHTML = iconMeta.svg;
 
-      const bodyEl = document.createElement('div');
-      bodyEl.className = 'yhn-attach-body';
+        const bodyEl = document.createElement('div');
+        bodyEl.className = 'yhn-attach-body';
 
-      const titleRow = document.createElement('div');
-      titleRow.className = 'yhn-attach-title-row';
-      const titleEl = document.createElement('span');
-      titleEl.className = 'yhn-attach-title';
-      titleEl.textContent = title;
-      titleRow.appendChild(titleEl);
-      if (ext) {
-        const extEl = document.createElement('span');
-        extEl.className = 'yhn-attach-ext';
-        extEl.textContent = ext;
-        titleRow.appendChild(extEl);
+        const titleEl = document.createElement('div');
+        titleEl.className = 'yhn-attach-title';
+        titleEl.textContent = title;
+        bodyEl.appendChild(titleEl);
+
+        const metaTexts = [];
+        if (sizeRaw) metaTexts.push(sizeRaw);
+        if (countRaw) metaTexts.push(/下载/.test(countRaw) ? countRaw : `${countRaw}下载`);
+
+        if (extClean || metaTexts.length || chargeRaw) {
+          const metaEl = document.createElement('div');
+          metaEl.className = 'yhn-attach-meta';
+          if (extClean) {
+            const extEl = document.createElement('span');
+            extEl.className = `yhn-attach-ext ${iconMeta.cls}`;
+            extEl.textContent = extClean.slice(0, 6);
+            metaEl.appendChild(extEl);
+          }
+          if (metaTexts.length) {
+            const infoSpan = document.createElement('span');
+            infoSpan.className = 'yhn-attach-meta-text';
+            infoSpan.textContent = metaTexts.join(' · ');
+            metaEl.appendChild(infoSpan);
+          }
+          if (chargeRaw) {
+            const chargeEl = document.createElement('span');
+            chargeEl.className = 'yhn-attach-charge';
+            chargeEl.textContent = chargeRaw;
+            metaEl.appendChild(chargeEl);
+          }
+          bodyEl.appendChild(metaEl);
+        }
+
+        if (noteRaw) {
+          const noteEl = document.createElement('div');
+          noteEl.className = 'yhn-attach-note';
+          const noteTextEl = document.createElement('span');
+          noteTextEl.className = 'yhn-attach-note-text';
+          noteTextEl.textContent = noteRaw;
+          noteEl.appendChild(noteTextEl);
+
+          const pwdMatch = noteRaw.match(/(?:解压密码|提取码|访问码|密码|密)[:：\s=]*([A-Za-z0-9._-]{2,24})/);
+          if (pwdMatch && pwdMatch[1]) {
+            const code = pwdMatch[1];
+            const copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.className = 'yhn-attach-copy';
+            copyBtn.textContent = '复制';
+            copyBtn.title = `复制 ${code}`;
+            copyBtn.addEventListener('click', (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              const done = () => {
+                copyBtn.textContent = '已复制';
+                copyBtn.classList.add('is-copied');
+                setTimeout(() => {
+                  copyBtn.textContent = '复制';
+                  copyBtn.classList.remove('is-copied');
+                }, 1500);
+              };
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(code).then(done).catch(() => {});
+              } else {
+                const ta = document.createElement('textarea');
+                ta.value = code;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                try { document.execCommand('copy'); done(); } catch (_) {}
+                ta.remove();
+              }
+            });
+            noteEl.appendChild(copyBtn);
+          }
+          bodyEl.appendChild(noteEl);
+        }
+
+        const btnEl = document.createElement('a');
+        btnEl.className = 'yhn-attach-btn';
+        btnEl.href = btnHref;
+        if (link.target) btnEl.target = link.target;
+        btnEl.innerHTML = iconMeta.isExternal ? externalSvg : downloadSvg;
+        const btnLabel = document.createElement('span');
+        btnLabel.textContent = btnText;
+        btnEl.appendChild(btnLabel);
+
+        info.append(iconEl, bodyEl, btnEl);
+        cards.push(info);
+      });
+
+      if (cards.length && !box.querySelector('.yhn-attach-group')) {
+        const group = document.createElement('div');
+        group.className = 'yhn-attach-group';
+        const head = document.createElement('div');
+        head.className = 'yhn-attach-group-head';
+        head.innerHTML = `${clipSvg}<span>附件下载</span>${cards.length > 1 ? `<span class="yhn-attach-group-count">${cards.length} 项</span>` : ''}`;
+        const list = document.createElement('div');
+        list.className = 'yhn-attach-list';
+        cards[0].parentNode.insertBefore(group, cards[0]);
+        cards.forEach((c) => list.appendChild(c));
+        group.append(head, list);
       }
-      bodyEl.appendChild(titleRow);
-
-      if (metaParts.length) {
-        const metaEl = document.createElement('div');
-        metaEl.className = 'yhn-attach-meta';
-        metaEl.textContent = metaParts.join(' · ');
-        bodyEl.appendChild(metaEl);
-      }
-
-      if (noteRaw) {
-        const noteEl = document.createElement('div');
-        noteEl.className = 'yhn-attach-note';
-        noteEl.textContent = noteRaw;
-        bodyEl.appendChild(noteEl);
-      }
-
-      const btnEl = document.createElement('a');
-      btnEl.className = 'yhn-attach-btn';
-      btnEl.href = btnHref;
-      btnEl.textContent = btnText;
-      if (link.target) btnEl.target = link.target;
-
-      info.append(iconEl, bodyEl, btnEl);
     });
   }
 
@@ -5892,96 +6002,171 @@ ${endNoticeStyle}</style>
 
     /* 附件下载卡片（DOM 归一化 + 零红橙清爽设计，保护混排图片附件） */
     #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) {
-      margin: 12px 0;
+      margin: 14px 0;
       padding: 0 !important;
       border: none !important;
       background: transparent !important;
       box-shadow: none !important;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
+    }
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) > br {
+      display: none;
+    }
+    .yhn-attach-group {
+      border-radius: 14px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.03);
+      overflow: hidden;
+    }
+    #yh-next-app.yhn-dark .yhn-attach-group {
+      box-shadow: 0 2px 14px rgba(0, 0, 0, 0.22);
+    }
+    .yhn-attach-group-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      background: var(--yhn-card-alt);
+      border-bottom: 1px solid var(--yhn-border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--yhn-text-sub);
+      letter-spacing: 0.01em;
+      user-select: none;
+    }
+    .yhn-attach-group-head svg {
+      color: var(--yhn-text-muted);
+      flex-shrink: 0;
+    }
+    .yhn-attach-group-count {
+      margin-left: auto;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--yhn-text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .yhn-attach-list {
+      display: flex;
+      flex-direction: column;
     }
     #yh-next-app .yhn-html-body .attachmentinfo.yhn-attach-card {
       display: flex;
       align-items: center;
       gap: 12px;
-      padding: 11px 14px;
-      border-radius: 12px;
-      background: var(--yhn-card);
-      border: 1px solid var(--yhn-border);
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
-      transition: border-color 0.16s, box-shadow 0.16s;
+      margin: 0 !important;
+      padding: 13px 15px !important;
+      border: none !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      transition: background 0.16s ease;
+    }
+    #yh-next-app .yhn-html-body .attachmentinfo.yhn-attach-card + .attachmentinfo.yhn-attach-card {
+      border-top: 1px solid var(--yhn-border) !important;
     }
     #yh-next-app .yhn-html-body .attachmentinfo.yhn-attach-card:hover {
-      border-color: rgba(37, 99, 235, 0.34);
-      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.07);
+      background: rgba(37, 99, 235, 0.03) !important;
+    }
+    #yh-next-app.yhn-dark .yhn-html-body .attachmentinfo.yhn-attach-card:hover {
+      background: rgba(96, 165, 250, 0.05) !important;
     }
     .yhn-attach-icon {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
       flex-shrink: 0;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.02em;
       user-select: none;
+      transition: transform 0.16s ease;
     }
-    .yhn-attach-icon.is-apk { background: rgba(15, 118, 110, 0.10); color: #0f766e; }
-    .yhn-attach-icon.is-zip { background: rgba(79, 70, 229, 0.10); color: #4f46e5; }
-    .yhn-attach-icon.is-doc { background: rgba(100, 116, 139, 0.12); color: #475569; }
-    .yhn-attach-icon.is-cloud { background: rgba(37, 99, 235, 0.10); color: #2563eb; }
-    #yh-next-app.yhn-dark .yhn-attach-icon.is-apk { background: rgba(45, 212, 191, 0.14); color: #5eead4; }
-    #yh-next-app.yhn-dark .yhn-attach-icon.is-zip { background: rgba(129, 140, 248, 0.15); color: #a5b4fc; }
-    #yh-next-app.yhn-dark .yhn-attach-icon.is-doc { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
-    #yh-next-app.yhn-dark .yhn-attach-icon.is-cloud { background: rgba(96, 165, 250, 0.15); color: #93c5fd; }
+    #yh-next-app .yhn-html-body .attachmentinfo.yhn-attach-card:hover .yhn-attach-icon {
+      transform: translateY(-1px);
+    }
+    .yhn-attach-icon.is-apk { background: rgba(13, 148, 136, 0.10); color: #0f766e; box-shadow: inset 0 0 0 1px rgba(13, 148, 136, 0.16); }
+    .yhn-attach-icon.is-zip { background: rgba(79, 70, 229, 0.09); color: #4f46e5; box-shadow: inset 0 0 0 1px rgba(79, 70, 229, 0.15); }
+    .yhn-attach-icon.is-media { background: rgba(8, 145, 178, 0.10); color: #0e7490; box-shadow: inset 0 0 0 1px rgba(8, 145, 178, 0.16); }
+    .yhn-attach-icon.is-doc { background: rgba(100, 116, 139, 0.11); color: #475569; box-shadow: inset 0 0 0 1px rgba(100, 116, 139, 0.16); }
+    .yhn-attach-icon.is-cloud { background: rgba(37, 99, 235, 0.09); color: #2563eb; box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.15); }
+    .yhn-attach-icon.is-link { background: rgba(2, 132, 199, 0.10); color: #0369a1; box-shadow: inset 0 0 0 1px rgba(2, 132, 199, 0.16); }
+    .yhn-attach-icon.is-file { background: rgba(59, 130, 246, 0.09); color: #2563eb; box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.15); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-apk { background: rgba(45, 212, 191, 0.13); color: #5eead4; box-shadow: inset 0 0 0 1px rgba(45, 212, 191, 0.22); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-zip { background: rgba(129, 140, 248, 0.14); color: #a5b4fc; box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.24); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-media { background: rgba(34, 211, 238, 0.13); color: #67e8f9; box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.22); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-doc { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.22); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-cloud { background: rgba(96, 165, 250, 0.14); color: #93c5fd; box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.24); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-link { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.24); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-file { background: rgba(96, 165, 250, 0.14); color: #93c5fd; box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.24); }
     .yhn-attach-body {
       flex: 1;
       min-width: 0;
       display: flex;
       flex-direction: column;
-      gap: 3px;
-    }
-    .yhn-attach-title-row {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 5px;
-      min-width: 0;
+      gap: 4px;
     }
     .yhn-attach-title {
-      font-size: 13.5px;
+      font-size: 14px;
       font-weight: 600;
       color: var(--yhn-text);
       line-height: 1.4;
       word-break: break-word;
+    }
+    .yhn-attach-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--yhn-text-muted);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.3;
     }
     .yhn-attach-ext {
       display: inline-flex;
       align-items: center;
       padding: 1px 6px;
       border-radius: 5px;
-      font-size: 11px;
-      font-weight: 600;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
       color: #475569;
-      background: rgba(100, 116, 139, 0.11);
+      background: rgba(100, 116, 139, 0.10);
       flex-shrink: 0;
     }
+    .yhn-attach-ext.is-apk { color: #0f766e; background: rgba(13, 148, 136, 0.10); }
+    .yhn-attach-ext.is-zip { color: #4f46e5; background: rgba(79, 70, 229, 0.10); }
+    .yhn-attach-ext.is-media { color: #0e7490; background: rgba(8, 145, 178, 0.10); }
     #yh-next-app.yhn-dark .yhn-attach-ext { color: #cbd5e1; background: rgba(148, 163, 184, 0.16); }
-    .yhn-attach-meta {
-      font-size: 11.5px;
-      color: var(--yhn-text-muted);
-      font-variant-numeric: tabular-nums;
-      line-height: 1.35;
+    #yh-next-app.yhn-dark .yhn-attach-ext.is-apk { color: #5eead4; background: rgba(45, 212, 191, 0.15); }
+    #yh-next-app.yhn-dark .yhn-attach-ext.is-zip { color: #a5b4fc; background: rgba(129, 140, 248, 0.16); }
+    #yh-next-app.yhn-dark .yhn-attach-ext.is-media { color: #67e8f9; background: rgba(34, 211, 238, 0.15); }
+    .yhn-attach-charge {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #0369a1;
+      background: rgba(2, 132, 199, 0.10);
+    }
+    #yh-next-app.yhn-dark .yhn-attach-charge {
+      color: #7dd3fc;
+      background: rgba(56, 189, 248, 0.14);
     }
     .yhn-attach-note {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
       align-self: flex-start;
       margin-top: 2px;
-      padding: 2px 7px;
-      border-radius: 6px;
+      padding: 3px 8px;
+      border-radius: 7px;
       font-size: 11.5px;
       line-height: 1.45;
       color: var(--yhn-text-sub);
@@ -5989,40 +6174,78 @@ ${endNoticeStyle}</style>
       border: 1px solid var(--yhn-border);
       word-break: break-word;
     }
+    .yhn-attach-copy {
+      border: 1px solid rgba(37, 99, 235, 0.22);
+      background: rgba(37, 99, 235, 0.08);
+      color: #2563eb;
+      border-radius: 5px;
+      padding: 1px 6px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.4;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .yhn-attach-copy:hover {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: #fff;
+    }
+    .yhn-attach-copy.is-copied {
+      background: rgba(13, 148, 136, 0.12);
+      border-color: rgba(13, 148, 136, 0.28);
+      color: #0f766e;
+    }
+    #yh-next-app.yhn-dark .yhn-attach-copy {
+      border-color: rgba(96, 165, 250, 0.28);
+      background: rgba(96, 165, 250, 0.14);
+      color: #93c5fd;
+    }
+    #yh-next-app.yhn-dark .yhn-attach-copy.is-copied {
+      background: rgba(45, 212, 191, 0.16);
+      border-color: rgba(45, 212, 191, 0.30);
+      color: #5eead4;
+    }
     #yh-next-app .yhn-html-body .yhn-attach-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      height: 30px;
+      gap: 5px;
+      height: 32px;
       padding: 0 13px;
-      border-radius: 999px;
-      background: rgba(37, 99, 235, 0.09) !important;
-      border: 1px solid rgba(37, 99, 235, 0.22) !important;
-      color: #2563eb !important;
+      border-radius: 9px;
+      background: rgba(37, 99, 235, 0.08) !important;
+      border: 1px solid rgba(37, 99, 235, 0.18) !important;
+      color: #1d4ed8 !important;
       font-size: 12.5px !important;
       font-weight: 600;
       text-decoration: none !important;
       white-space: nowrap;
       flex-shrink: 0;
       -webkit-tap-highlight-color: transparent;
-      transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.12s;
+      transition: background 0.15s, color 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.12s;
+    }
+    #yh-next-app .yhn-html-body .yhn-attach-btn svg {
+      flex-shrink: 0;
     }
     #yh-next-app .yhn-html-body .yhn-attach-btn:hover {
       background: #2563eb !important;
       border-color: #2563eb !important;
       color: #fff !important;
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.22);
     }
     #yh-next-app.yhn-dark .yhn-html-body .yhn-attach-btn {
-      background: rgba(96, 165, 250, 0.14) !important;
-      border-color: rgba(96, 165, 250, 0.28) !important;
+      background: rgba(96, 165, 250, 0.12) !important;
+      border-color: rgba(96, 165, 250, 0.24) !important;
       color: #93c5fd !important;
     }
     #yh-next-app.yhn-dark .yhn-html-body .yhn-attach-btn:hover {
       background: #3b82f6 !important;
       border-color: #3b82f6 !important;
       color: #fff !important;
+      box-shadow: 0 3px 12px rgba(59, 130, 246, 0.28);
     }
-    #yh-next-app .yhn-html-body .yhn-attach-btn:active { transform: scale(0.95); }
+    #yh-next-app .yhn-html-body .yhn-attach-btn:active { transform: scale(0.96); }
 
     /* 类 Telegram 多图宫格自动折叠（含竖长图横排并列优化） */
     .yhn-tg-album {
@@ -7331,12 +7554,16 @@ ${endNoticeStyle}</style>
         padding: 7px 0 0 0 !important;
       }
       .yhn-tg-album { max-width: 100%; }
+      .yhn-attach-group { border-radius: 12px; }
+      .yhn-attach-group-head { padding: 7px 12px; }
       #yh-next-app .yhn-html-body .attachmentinfo.yhn-attach-card {
-        padding: 10px 11px;
-        gap: 9px;
+        padding: 11px 12px !important;
+        gap: 10px;
       }
-      .yhn-attach-icon { width: 34px; height: 34px; font-size: 10.5px; border-radius: 9px; }
-      #yh-next-app .yhn-html-body .yhn-attach-btn { height: 28px; padding: 0 11px; font-size: 12px !important; }
+      .yhn-attach-icon { width: 36px; height: 36px; border-radius: 9px; }
+      .yhn-attach-icon svg { width: 18px; height: 18px; }
+      .yhn-attach-title { font-size: 13.5px; }
+      #yh-next-app .yhn-html-body .yhn-attach-btn { height: 30px; padding: 0 10px; font-size: 12px !important; border-radius: 8px; }
       .yhn-post-content-body img.yhn-article-img {
         max-width: 100% !important;
         margin: 8px 0 18px !important;
