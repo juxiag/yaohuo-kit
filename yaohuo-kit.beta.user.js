@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.8-beta.14
+// @version      1.11.9-beta.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.8-beta.14';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.9-beta.1';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -151,6 +151,7 @@
       uiStyle: 'default', // default | reddit | card | minimal
       redditLineMode: 'pair', // default | pair
       themeMode: 'auto', // auto | light | dark
+      fontSize: 'normal', // compact | normal | comfort | large
       replyTimeFormat: 'relative' // exact | relative
     };
   }
@@ -1031,6 +1032,8 @@
     ['default', 'reddit', 'card', 'minimal'].forEach((s) => {
       appRoot.classList.toggle(`yhn-style-${s}`, (state.config.uiStyle || 'default') === s);
     });
+    const fontScaleMap = { compact: '0.93', normal: '1', comfort: '1.07', large: '1.15' };
+    appRoot.style.setProperty('--yhn-font-scale', fontScaleMap[state.config.fontSize] || '1');
     if (state.config.customBgColor) {
       document.body.style.backgroundColor = state.config.customBgColor;
     }
@@ -3273,6 +3276,18 @@
         </div>
         <div class="yhn-row">
           <div>
+            <div>阅读字号大小</div>
+            <div class="yhn-row-desc">统一缩放主帖标题、正文与回复字号，即时生效</div>
+          </div>
+          <div class="yhn-radio-group">
+            <span class="${(c.fontSize || 'normal') === 'compact' ? 'active' : ''}" data-cfg-set="fontSize" data-val="compact">紧凑</span>
+            <span class="${(c.fontSize || 'normal') === 'normal' ? 'active' : ''}" data-cfg-set="fontSize" data-val="normal">标准</span>
+            <span class="${(c.fontSize || 'normal') === 'comfort' ? 'active' : ''}" data-cfg-set="fontSize" data-val="comfort">舒适</span>
+            <span class="${(c.fontSize || 'normal') === 'large' ? 'active' : ''}" data-cfg-set="fontSize" data-val="large">大号</span>
+          </div>
+        </div>
+        <div class="yhn-row">
+          <div>
             <div>Reddit 楼中楼连线</div>
             <div class="yhn-row-desc">仅 Reddit 风格生效：默认单色连线，或按两人讨论对区分多彩连线</div>
           </div>
@@ -5238,10 +5253,15 @@ ${endNoticeStyle}</style>
       --yhn-floor-bg: #f1f5f9;
       --yhn-quote-bg: #f8fafc;
       --yhn-shadow: 0 2px 12px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.03);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      --yhn-font-scale: 1;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", Roboto, "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
       font-size: 14px;
       line-height: 1.65;
       color: var(--yhn-text);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+      font-kerning: normal;
     }
     #yh-next-app, #yh-next-app * { box-sizing: border-box; }
     #yh-next-app a { font-size: inherit; }
@@ -5620,11 +5640,11 @@ ${endNoticeStyle}</style>
       margin-left: auto; cursor: pointer; color: var(--yhn-primary); font-size: 12px;
       padding: 2px 8px; border-radius: 4px; background: var(--yhn-card-alt);
     }
-    .yhn-post-title { margin: 10px 0 8px; font-size: 20px; font-weight: 700; line-height: 1.4; color: var(--yhn-text); }
+    .yhn-post-title { margin: 10px 0 8px; font-size: calc(21px * var(--yhn-font-scale, 1)); font-weight: 700; line-height: 1.38; letter-spacing: -0.01em; color: var(--yhn-text); }
     .yhn-post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--yhn-text-sub); }
     .yhn-post-meta-stats { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
     .yhn-banner { margin-top: 10px; padding: 8px 12px; border-radius: 6px; background: var(--yhn-card-alt); font-size: 13px; }
-    .yhn-post-body { padding: 22px 24px; font-size: 15px; line-height: 1.78; word-break: break-word; color: var(--yhn-text); }
+    .yhn-post-body { padding: 22px 24px; font-size: calc(15.5px * var(--yhn-font-scale, 1)); line-height: 1.82; word-break: break-word; color: var(--yhn-text); }
     .yhn-end-notice {
       display: flex;
       align-items: center;
@@ -5733,7 +5753,7 @@ ${endNoticeStyle}</style>
       border-radius: 3px;
       cursor: default;
     }
-    .yhn-comment-main .retext { font-size: 14.5px !important; line-height: 1.72 !important; }
+    .yhn-comment-main .retext { font-size: calc(14.5px * var(--yhn-font-scale, 1)) !important; line-height: 1.74 !important; }
     .yhn-html-body .replay-other { font-size: 12.5px !important; color: var(--yhn-primary); margin-right: 4px; }
     .yhn-html-body .replay-other a { font-size: 12.5px !important; color: var(--yhn-primary); text-decoration: none; font-weight: 500; }
     .yhn-html-body .recolon { font-size: 12.5px; color: var(--yhn-text-muted); margin-right: 4px; }
@@ -5989,7 +6009,7 @@ ${endNoticeStyle}</style>
     .yhn-username { font-size: 13px; font-weight: 600; color: var(--yhn-nick); text-decoration: none; letter-spacing: 0.01em; }
     .yhn-username.is-op { color: var(--yhn-nick-op); }
     .yhn-username:hover { text-decoration: underline; }
-    .yhn-uid, .yhn-date { font-size: 11.5px; color: var(--yhn-text-muted); }
+    .yhn-uid, .yhn-date { font-size: 11.5px; color: var(--yhn-text-muted); font-variant-numeric: tabular-nums; }
     .yhn-badge { font-size: 11px; padding: 1px 6px; border-radius: 4px; font-weight: 600; line-height: 1.3; white-space: nowrap; flex-shrink: 0; }
     .yhn-badge.op { color: var(--yhn-primary); background: rgba(37, 99, 235, 0.12); }
     .yhn-badge.dup { color: #ef4444; background: rgba(239, 68, 68, 0.12); }
@@ -6049,7 +6069,7 @@ ${endNoticeStyle}</style>
       background: var(--yhn-guide); transition: background 0.15s;
     }
     .yhn-expand-line:hover::after { background: var(--yhn-primary); }
-    .yhn-comment-main { flex: 1; min-width: 0; word-break: break-word; font-size: 14.5px; line-height: 1.72; color: var(--yhn-text); padding: 2px 0; }
+    .yhn-comment-main { flex: 1; min-width: 0; word-break: break-word; font-size: calc(14.5px * var(--yhn-font-scale, 1)); line-height: 1.74; color: var(--yhn-text); padding: 2px 0; }
     .yhn-children { margin-top: 6px; padding-left: 4px; }
     .yhn-comment-main .reply-quote {
       background: var(--yhn-quote-bg) !important;
@@ -6981,8 +7001,8 @@ ${endNoticeStyle}</style>
         gap: 10px;
       }
       .yhn-post-header { padding: 14px 14px 10px; }
-      .yhn-post-title { font-size: 18px; }
-      .yhn-post-body { padding: 14px; font-size: 14.5px; }
+      .yhn-post-title { font-size: calc(18.5px * var(--yhn-font-scale, 1)); }
+      .yhn-post-body { padding: 14px; font-size: calc(15px * var(--yhn-font-scale, 1)); line-height: 1.78; }
       .yhn-post-meta { gap: 4px 6px; font-size: 12px; }
       .yhn-post-meta-stats { width: 100%; font-size: 11.5px; color: var(--yhn-text-muted); margin-top: 2px; }
       .yhn-end-notice { padding: 7px 10px; gap: 4px 8px; font-size: 12.5px; border-radius: 8px; }
