@@ -2045,125 +2045,6 @@
     syncProgressRail();
   }
 
-  const PAN_CODE_RE = /(?:提取码|访问码|密码|口令|提取|取件码|pwd|code)\s*[:：=是为]?\s*([A-Za-z0-9]{4,8})/i;
-
-  function detectPanName(host) {
-    const h = String(host || '').toLowerCase();
-    if (h === 'pan.quark.cn') return '夸克网盘';
-    if (h === 'pan.baidu.com') return '百度网盘';
-    if (/(?:^|\.)lanzou[a-z0-9]*\.com$/.test(h) || /(?:^|\.)lanzn\.com$/.test(h)) return '蓝奏云';
-    if (/(?:^|\.)(?:123pan|123684|123865|123912)\.(?:com|cn)$/.test(h)) return '123云盘';
-    if (h === 'cloud.189.cn') return '天翼云盘';
-    if (/(?:^|\.)(?:alipan|aliyundrive)\.com$/.test(h)) return '阿里云盘';
-    if (h === 'pan.xunlei.com') return '迅雷云盘';
-    if (h === 'drive.uc.cn') return 'UC网盘';
-    if (h === 'caiyun.139.com') return '移动云盘';
-    return '';
-  }
-
-  function normalizePanCode(value) {
-    const m = String(value || '').trim().match(/^[A-Za-z0-9]{4,8}$/);
-    return m ? m[0] : '';
-  }
-
-  function extractPanCodeFromUrl(urlObj) {
-    if (!urlObj) return '';
-    for (const key of ['pwd', 'code', 'passcode']) {
-      const code = normalizePanCode(urlObj.searchParams.get(key));
-      if (code) return code;
-    }
-    for (const [key, value] of urlObj.searchParams.entries()) {
-      if (/^(?:pwd|code|passcode)$/i.test(key)) {
-        const code = normalizePanCode(value);
-        if (code) return code;
-      }
-    }
-    return '';
-  }
-
-  function getAdjacentPanText(anchor, maxLen = 40) {
-    let out = '';
-    let stopped = false;
-    const walk = (node) => {
-      if (stopped || out.length >= maxLen || !node) return;
-      if (node.nodeType === 3) {
-        out += node.nodeValue || '';
-        if (out.length >= maxLen) {
-          out = out.slice(0, maxLen);
-          stopped = true;
-        }
-        return;
-      }
-      if (node.nodeType !== 1) return;
-      if (node.tagName === 'A') {
-        stopped = true;
-        return;
-      }
-      if (node.tagName === 'SCRIPT' || node.tagName === 'STYLE' || node.classList.contains('yhn-pan-pill')) return;
-      for (let child = node.firstChild; child && !stopped; child = child.nextSibling) walk(child);
-    };
-    let sibling = anchor.nextSibling;
-    while (sibling && !stopped && out.length < maxLen) {
-      walk(sibling);
-      sibling = sibling.nextSibling;
-    }
-    return out;
-  }
-
-  function enhancePanLinks(root) {
-    if (!root || !root.querySelectorAll) return;
-    root.querySelectorAll('.yhn-html-body a[href]').forEach((a) => {
-      if (a.dataset.yhnPanEnhanced || a.closest('.yhn-pan-pill')) return;
-      const rawHref = (a.getAttribute('href') || '').trim();
-      if (!rawHref || /^(?:javascript|mailto|tel):/i.test(rawHref)) return;
-      let urlObj;
-      try { urlObj = new URL(rawHref, location.href); } catch (e) { return; }
-      if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') return;
-      const panName = detectPanName(urlObj.hostname);
-      if (!panName) return;
-      a.dataset.yhnPanEnhanced = '1';
-
-      let code = extractPanCodeFromUrl(urlObj);
-      if (!code) {
-        const nearMatch = getAdjacentPanText(a, 40).match(PAN_CODE_RE);
-        if (nearMatch) code = normalizePanCode(nearMatch[1]);
-      }
-      if (!code) {
-        const selfMatch = (a.textContent || '').slice(0, 200).match(PAN_CODE_RE);
-        if (selfMatch) code = normalizePanCode(selfMatch[1]);
-      }
-
-      const pill = document.createElement('span');
-      pill.className = 'yhn-pan-pill';
-      const tag = document.createElement('span');
-      tag.className = 'yhn-pan-tag';
-      tag.textContent = panName;
-      pill.appendChild(tag);
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'yhn-pan-btn';
-      btn.dataset.panUrl = urlObj.href;
-      btn.dataset.panName = panName;
-
-      if (code) {
-        btn.dataset.panCode = code;
-        btn.textContent = '复制码并打开 ↗';
-        const codeEl = document.createElement('span');
-        codeEl.className = 'yhn-pan-code';
-        codeEl.appendChild(document.createTextNode('码 '));
-        const codeVal = document.createElement('b');
-        codeVal.textContent = code;
-        codeEl.appendChild(codeVal);
-        pill.appendChild(codeEl);
-      } else {
-        btn.textContent = '直达 ↗';
-      }
-      pill.appendChild(btn);
-      a.insertAdjacentElement('afterend', pill);
-    });
-  }
-
   function enhanceContent(root) {
     if (state.post.maxLevel >= 64) {
       const pending = Array.from(root.querySelectorAll('.yhn-children[data-next-tree]'));
@@ -2199,8 +2080,6 @@
       if (v.readyState >= 1) checkPortrait();
       else v.addEventListener('loadedmetadata', checkPortrait, { once: true });
     });
-
-    enhancePanLinks(root);
 
     // 超长正文智能折叠：仅当高度 > 1500px 时才折叠到 900px（至少节省 600px，绝不只折一点点）
     if (state.config.contentAutoCollapse) {
@@ -4494,21 +4373,6 @@ ${endNoticeStyle}</style>
 
       const target = e.target;
 
-      // 网盘链接胶囊：复制提取码并打开链接
-      const panBtn = target.closest('[data-pan-url]');
-      if (panBtn) {
-        stopEvent(e);
-        const url = panBtn.dataset.panUrl || '';
-        const code = panBtn.dataset.panCode || '';
-        const name = panBtn.dataset.panName || '网盘';
-        if (code) {
-          copyTextSafe(code);
-          showToast(`已复制提取码「${code}」并打开${name}`, 'success');
-        }
-        if (url) window.open(url, '_blank', 'noopener,noreferrer');
-        return;
-      }
-
       // 手机端底部快捷跳楼滑块
       const mbScrubOpen = target.closest('[data-open-mb-scrubber]');
       if (mbScrubOpen) {
@@ -5940,8 +5804,8 @@ ${endNoticeStyle}</style>
       display: block;
     }
 
-    /* 附件下载卡片（去双层虚线框、克制中性配色，适配所有主题风格不突兀） */
-    .yhn-html-body .attachment:not(.attachment-plain) {
+    /* 附件下载卡片（清爽冷蓝/灰白设计，彻底无红橙色块、去双层虚线框，全风格协调） */
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) {
       margin: 12px 0;
       padding: 0 !important;
       border: none !important;
@@ -5951,22 +5815,41 @@ ${endNoticeStyle}</style>
       flex-direction: column;
       gap: 8px;
     }
-    .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo {
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo {
+      position: relative;
       display: flex;
       align-items: center;
       justify-content: space-between;
       flex-wrap: nowrap;
       gap: 10px 12px;
-      padding: 10px 13px;
-      border-radius: 10px;
-      background: var(--yhn-card-alt);
+      padding: 11px 14px;
+      border-radius: 12px;
+      background: var(--yhn-card);
       border: 1px solid var(--yhn-border);
-      transition: border-color 0.15s, background 0.15s;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+      transition: border-color 0.16s, box-shadow 0.16s;
     }
-    .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo:hover {
-      border-color: var(--yhn-text-muted);
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo::before {
+      content: '';
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      flex-shrink: 0;
+      background-color: rgba(37, 99, 235, 0.08);
+      background-repeat: no-repeat;
+      background-position: center;
+      background-size: 18px 18px;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/%3E%3Cpolyline points='14 2 14 8 20 8'/%3E%3Cpath d='M12 18v-6'/%3E%3Cpath d='M9 15l3 3 3-3'/%3E%3C/svg%3E");
     }
-    .yhn-html-body .attachment:not(.attachment-plain) .downloadname {
+    #yh-next-app.yhn-dark .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo::before {
+      background-color: rgba(96, 165, 250, 0.14);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393c5fd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/%3E%3Cpolyline points='14 2 14 8 20 8'/%3E%3Cpath d='M12 18v-6'/%3E%3Cpath d='M9 15l3 3 3-3'/%3E%3C/svg%3E");
+    }
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo:hover {
+      border-color: rgba(37, 99, 235, 0.34);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.07);
+    }
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .downloadname {
       display: flex;
       flex-direction: column;
       align-items: flex-start;
@@ -5974,7 +5857,7 @@ ${endNoticeStyle}</style>
       min-width: 0;
       flex: 1;
     }
-    .yhn-html-body .attachment:not(.attachment-plain) .attachmentname {
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentname {
       display: inline-flex;
       align-items: center;
       flex-wrap: wrap;
@@ -5982,115 +5865,89 @@ ${endNoticeStyle}</style>
       min-width: 0;
       max-width: 100%;
     }
-    .yhn-html-body .attachment:not(.attachment-plain) .attachmentitle {
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentitle {
       font-size: 13.5px;
       font-weight: 600;
       color: var(--yhn-text);
       word-break: break-word;
       line-height: 1.4;
     }
-    .yhn-html-body .attachment:not(.attachment-plain) .FileExtension {
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .FileExtension {
       display: inline-flex;
       align-items: center;
       padding: 1px 6px;
       border-radius: 5px;
       font-size: 11px;
       font-weight: 600;
-      color: var(--yhn-text-sub);
-      background: rgba(100, 116, 139, 0.12);
+      color: #475569;
+      background: rgba(100, 116, 139, 0.11);
       letter-spacing: 0.02em;
       flex-shrink: 0;
     }
-    .yhn-html-body .attachment:not(.attachment-plain) .attachmentsize {
+    #yh-next-app.yhn-dark .yhn-html-body .attachment:not(.attachment-plain) .FileExtension {
+      color: #cbd5e1;
+      background: rgba(148, 163, 184, 0.16);
+    }
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentsize {
       font-size: 11.5px;
       color: var(--yhn-text-muted);
       font-variant-numeric: tabular-nums;
       line-height: 1.3;
     }
-    .yhn-html-body .attachment:not(.attachment-plain) .downloadlink {
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .downloadlink {
       display: inline-flex;
       align-items: center;
       gap: 8px;
       flex-shrink: 0;
       margin-left: auto;
     }
-    .yhn-html-body .attachment:not(.attachment-plain) .downloadcount {
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .downloadcount {
       font-size: 11.5px;
       color: var(--yhn-text-muted);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
-    .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn {
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       height: 30px;
       padding: 0 13px;
       border-radius: 999px;
-      background: var(--yhn-card);
-      border: 1px solid var(--yhn-border);
-      color: var(--yhn-text) !important;
+      background: rgba(37, 99, 235, 0.09) !important;
+      border: 1px solid rgba(37, 99, 235, 0.22) !important;
+      color: #2563eb !important;
       font-size: 12.5px !important;
       font-weight: 600;
       text-decoration: none !important;
       white-space: nowrap;
       flex-shrink: 0;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-      transition: border-color 0.14s, color 0.14s, background 0.14s, transform 0.12s;
+      transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.12s;
     }
-    .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn:hover {
-      border-color: var(--yhn-nick);
-      color: var(--yhn-nick) !important;
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn:hover {
+      background: #2563eb !important;
+      border-color: #2563eb !important;
+      color: #fff !important;
     }
-    .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn:active { transform: scale(0.95); }
-    .yhn-html-body .attachment:not(.attachment-plain) .attachmentNote {
+    #yh-next-app.yhn-dark .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn {
+      background: rgba(96, 165, 250, 0.14) !important;
+      border-color: rgba(96, 165, 250, 0.28) !important;
+      color: #93c5fd !important;
+    }
+    #yh-next-app.yhn-dark .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn:hover {
+      background: #3b82f6 !important;
+      border-color: #3b82f6 !important;
+      color: #fff !important;
+    }
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn:active { transform: scale(0.95); }
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentNote {
       width: 100%;
       font-size: 12px;
       color: var(--yhn-text-sub);
       line-height: 1.5;
       margin-top: 2px;
     }
-    .yhn-html-body .attachment:not(.attachment-plain) .attachmentNote:empty { display: none; }
-
-    /* 网盘链接与提取码一键识别胶囊（克制中性配色，避免高饱和色块突兀） */
-    .yhn-pan-pill {
-      display: inline-flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 5px;
-      margin: 3px 4px 3px 6px;
-      padding: 2px 3px 2px 8px;
-      border-radius: 999px;
-      background: var(--yhn-card-alt);
-      border: 1px solid var(--yhn-border);
-      font-size: 12px;
-      line-height: 1.4;
-      vertical-align: middle;
-    }
-    .yhn-pan-tag { font-weight: 600; color: var(--yhn-text-sub); }
-    .yhn-pan-code {
-      color: var(--yhn-text);
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 11.5px;
-    }
-    .yhn-pan-code b { color: var(--yhn-nick); font-weight: 700; }
-    .yhn-pan-btn {
-      display: inline-flex;
-      align-items: center;
-      height: 22px;
-      padding: 0 9px;
-      border-radius: 999px;
-      border: 1px solid var(--yhn-border);
-      background: var(--yhn-card);
-      color: var(--yhn-text);
-      font-size: 11.5px;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: border-color 0.14s, color 0.14s, transform 0.1s;
-    }
-    .yhn-pan-btn:hover { border-color: var(--yhn-nick); color: var(--yhn-nick); }
-    .yhn-pan-btn:active { transform: scale(0.95); }
+    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentNote:empty { display: none; }
 
     /* 类 Telegram 多图宫格自动折叠（含竖长图横排并列优化） */
     .yhn-tg-album {
