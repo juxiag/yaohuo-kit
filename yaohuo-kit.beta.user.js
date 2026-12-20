@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.9-beta.1
+// @version      1.11.9-beta.2
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.9-beta.1';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.9-beta.2';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -134,7 +134,6 @@
       showTopNav: true,
       autoOpenDetail: true,
       openTag: true,
-      clickPostItemOpenDetail: true,
       closePostDetailBySpace: true,
       contentAutoCollapse: true,
       autoCollapseImages: true,
@@ -991,7 +990,6 @@
     detailLoading: false,
     bgFetchingPages: false,
     loadingMore: false,
-    prefetchCache: new Map(), // url -> { promise, ts, controller } 悬浮预加载缓存（20s 过期）
     fetchController: null, // 当前帖子拉取与分页的 AbortController，切帖/关闭时立即中止释放会话锁
     ignoreNextPopstate: false,
     showRelation: false,
@@ -2047,6 +2045,125 @@
     syncProgressRail();
   }
 
+  const PAN_CODE_RE = /(?:提取码|访问码|密码|口令|提取|取件码|pwd|code)\s*[:：=是为]?\s*([A-Za-z0-9]{4,8})/i;
+
+  function detectPanName(host) {
+    const h = String(host || '').toLowerCase();
+    if (h === 'pan.quark.cn') return '夸克网盘';
+    if (h === 'pan.baidu.com') return '百度网盘';
+    if (/(?:^|\.)lanzou[a-z0-9]*\.com$/.test(h) || /(?:^|\.)lanzn\.com$/.test(h)) return '蓝奏云';
+    if (/(?:^|\.)(?:123pan|123684|123865|123912)\.(?:com|cn)$/.test(h)) return '123云盘';
+    if (h === 'cloud.189.cn') return '天翼云盘';
+    if (/(?:^|\.)(?:alipan|aliyundrive)\.com$/.test(h)) return '阿里云盘';
+    if (h === 'pan.xunlei.com') return '迅雷云盘';
+    if (h === 'drive.uc.cn') return 'UC网盘';
+    if (h === 'caiyun.139.com') return '移动云盘';
+    return '';
+  }
+
+  function normalizePanCode(value) {
+    const m = String(value || '').trim().match(/^[A-Za-z0-9]{4,8}$/);
+    return m ? m[0] : '';
+  }
+
+  function extractPanCodeFromUrl(urlObj) {
+    if (!urlObj) return '';
+    for (const key of ['pwd', 'code', 'passcode']) {
+      const code = normalizePanCode(urlObj.searchParams.get(key));
+      if (code) return code;
+    }
+    for (const [key, value] of urlObj.searchParams.entries()) {
+      if (/^(?:pwd|code|passcode)$/i.test(key)) {
+        const code = normalizePanCode(value);
+        if (code) return code;
+      }
+    }
+    return '';
+  }
+
+  function getAdjacentPanText(anchor, maxLen = 40) {
+    let out = '';
+    let stopped = false;
+    const walk = (node) => {
+      if (stopped || out.length >= maxLen || !node) return;
+      if (node.nodeType === 3) {
+        out += node.nodeValue || '';
+        if (out.length >= maxLen) {
+          out = out.slice(0, maxLen);
+          stopped = true;
+        }
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      if (node.tagName === 'A') {
+        stopped = true;
+        return;
+      }
+      if (node.tagName === 'SCRIPT' || node.tagName === 'STYLE' || node.classList.contains('yhn-pan-pill')) return;
+      for (let child = node.firstChild; child && !stopped; child = child.nextSibling) walk(child);
+    };
+    let sibling = anchor.nextSibling;
+    while (sibling && !stopped && out.length < maxLen) {
+      walk(sibling);
+      sibling = sibling.nextSibling;
+    }
+    return out;
+  }
+
+  function enhancePanLinks(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('.yhn-html-body a[href]').forEach((a) => {
+      if (a.dataset.yhnPanEnhanced || a.closest('.yhn-pan-pill')) return;
+      const rawHref = (a.getAttribute('href') || '').trim();
+      if (!rawHref || /^(?:javascript|mailto|tel):/i.test(rawHref)) return;
+      let urlObj;
+      try { urlObj = new URL(rawHref, location.href); } catch (e) { return; }
+      if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') return;
+      const panName = detectPanName(urlObj.hostname);
+      if (!panName) return;
+      a.dataset.yhnPanEnhanced = '1';
+
+      let code = extractPanCodeFromUrl(urlObj);
+      if (!code) {
+        const nearMatch = getAdjacentPanText(a, 40).match(PAN_CODE_RE);
+        if (nearMatch) code = normalizePanCode(nearMatch[1]);
+      }
+      if (!code) {
+        const selfMatch = (a.textContent || '').slice(0, 200).match(PAN_CODE_RE);
+        if (selfMatch) code = normalizePanCode(selfMatch[1]);
+      }
+
+      const pill = document.createElement('span');
+      pill.className = 'yhn-pan-pill';
+      const tag = document.createElement('span');
+      tag.className = 'yhn-pan-tag';
+      tag.textContent = panName;
+      pill.appendChild(tag);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'yhn-pan-btn';
+      btn.dataset.panUrl = urlObj.href;
+      btn.dataset.panName = panName;
+
+      if (code) {
+        btn.dataset.panCode = code;
+        btn.textContent = '复制码并打开 ↗';
+        const codeEl = document.createElement('span');
+        codeEl.className = 'yhn-pan-code';
+        codeEl.appendChild(document.createTextNode('码 '));
+        const codeVal = document.createElement('b');
+        codeVal.textContent = code;
+        codeEl.appendChild(codeVal);
+        pill.appendChild(codeEl);
+      } else {
+        btn.textContent = '直达 ↗';
+      }
+      pill.appendChild(btn);
+      a.insertAdjacentElement('afterend', pill);
+    });
+  }
+
   function enhanceContent(root) {
     if (state.post.maxLevel >= 64) {
       const pending = Array.from(root.querySelectorAll('.yhn-children[data-next-tree]'));
@@ -2082,6 +2199,8 @@
       if (v.readyState >= 1) checkPortrait();
       else v.addEventListener('loadedmetadata', checkPortrait, { once: true });
     });
+
+    enhancePanLinks(root);
 
     // 超长正文智能折叠：仅当高度 > 1500px 时才折叠到 900px（至少节省 600px，绝不只折一点点）
     if (state.config.contentAutoCollapse) {
@@ -4375,6 +4494,21 @@ ${endNoticeStyle}</style>
 
       const target = e.target;
 
+      // 网盘链接胶囊：复制提取码并打开链接
+      const panBtn = target.closest('[data-pan-url]');
+      if (panBtn) {
+        stopEvent(e);
+        const url = panBtn.dataset.panUrl || '';
+        const code = panBtn.dataset.panCode || '';
+        const name = panBtn.dataset.panName || '网盘';
+        if (code) {
+          copyTextSafe(code);
+          showToast(`已复制提取码「${code}」并打开${name}`, 'success');
+        }
+        if (url) window.open(url, '_blank', 'noopener,noreferrer');
+        return;
+      }
+
       // 手机端底部快捷跳楼滑块
       const mbScrubOpen = target.closest('[data-open-mb-scrubber]');
       if (mbScrubOpen) {
@@ -5806,6 +5940,154 @@ ${endNoticeStyle}</style>
       display: block;
     }
 
+    /* 附件下载卡片（排除图片附件 .attachment-plain） */
+    .yhn-html-body .attachment:not(.attachment-plain) {
+      margin: 12px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      padding: 11px 14px;
+      border-radius: 10px;
+      background: var(--yhn-card-alt);
+      border: 1px solid var(--yhn-border);
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo:hover {
+      border-color: rgba(37, 99, 235, 0.35);
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+    }
+    .yhn-html-body .attachment:not(.attachment-plain) .downloadname {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+    .yhn-html-body .attachment:not(.attachment-plain) .downloadname::before {
+      content: '📦';
+      font-size: 13px;
+      line-height: 1;
+      flex-shrink: 0;
+      opacity: 0.9;
+    }
+    .yhn-html-body .attachment:not(.attachment-plain) .attachmentname {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .yhn-html-body .attachment:not(.attachment-plain) .attachmentitle {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--yhn-text);
+      word-break: break-all;
+    }
+    .yhn-html-body .attachment:not(.attachment-plain) .FileExtension {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--yhn-primary);
+      background: rgba(37, 99, 235, 0.10);
+      letter-spacing: 0.02em;
+      flex-shrink: 0;
+    }
+    .yhn-html-body .attachment:not(.attachment-plain) .attachmentsize {
+      font-size: 12px;
+      color: var(--yhn-text-muted);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    .yhn-html-body .attachment:not(.attachment-plain) .downloadlink {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      margin-left: auto;
+    }
+    .yhn-html-body .attachment:not(.attachment-plain) .downloadcount {
+      font-size: 11.5px;
+      color: var(--yhn-text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: var(--yhn-primary);
+      color: #fff !important;
+      font-size: 12.5px !important;
+      font-weight: 600;
+      text-decoration: none !important;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: opacity 0.14s, transform 0.12s;
+    }
+    .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn:hover { opacity: 0.9; }
+    .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn:active { transform: scale(0.95); }
+    .yhn-html-body .attachment:not(.attachment-plain) .attachmentNote {
+      width: 100%;
+      font-size: 12px;
+      color: var(--yhn-text-sub);
+      line-height: 1.5;
+      margin-top: 2px;
+    }
+    .yhn-html-body .attachment:not(.attachment-plain) .attachmentNote:empty { display: none; }
+
+    /* 网盘链接与提取码一键识别胶囊 */
+    .yhn-pan-pill {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin: 3px 4px 3px 6px;
+      padding: 2px 4px 2px 8px;
+      border-radius: 999px;
+      background: var(--yhn-card-alt);
+      border: 1px solid var(--yhn-border);
+      font-size: 12px;
+      line-height: 1.4;
+      vertical-align: middle;
+    }
+    .yhn-pan-tag { font-weight: 600; color: var(--yhn-text-sub); }
+    .yhn-pan-code {
+      color: var(--yhn-text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+    }
+    .yhn-pan-code b { color: var(--yhn-primary); font-weight: 700; }
+    .yhn-pan-btn {
+      display: inline-flex;
+      align-items: center;
+      height: 22px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: none;
+      background: var(--yhn-primary);
+      color: #fff;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: opacity 0.14s, transform 0.1s;
+    }
+    .yhn-pan-btn:hover { opacity: 0.9; }
+    .yhn-pan-btn:active { transform: scale(0.95); }
+
     /* 类 Telegram 多图宫格自动折叠（含竖长图横排并列优化） */
     .yhn-tg-album {
       margin: 10px 0 6px;
@@ -7113,6 +7395,15 @@ ${endNoticeStyle}</style>
         padding: 7px 0 0 0 !important;
       }
       .yhn-tg-album { max-width: 100%; }
+      .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo {
+        padding: 10px 12px;
+        gap: 8px;
+      }
+      .yhn-html-body .attachment:not(.attachment-plain) .downloadlink {
+        margin-left: 0;
+        max-width: 100%;
+      }
+      .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn { flex-shrink: 0; }
       .yhn-post-content-body img.yhn-article-img {
         max-width: 100% !important;
         margin: 8px 0 18px !important;
