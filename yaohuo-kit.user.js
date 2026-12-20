@@ -5940,9 +5940,13 @@ ${endNoticeStyle}</style>
       display: block;
     }
 
-    /* 附件下载卡片（排除图片附件 .attachment-plain） */
+    /* 附件下载卡片（去双层虚线框、克制中性配色，适配所有主题风格不突兀） */
     .yhn-html-body .attachment:not(.attachment-plain) {
       margin: 12px 0;
+      padding: 0 !important;
+      border: none !important;
+      background: transparent !important;
+      box-shadow: none !important;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -5951,36 +5955,29 @@ ${endNoticeStyle}</style>
       display: flex;
       align-items: center;
       justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 8px 12px;
-      padding: 11px 14px;
+      flex-wrap: nowrap;
+      gap: 10px 12px;
+      padding: 10px 13px;
       border-radius: 10px;
       background: var(--yhn-card-alt);
       border: 1px solid var(--yhn-border);
-      transition: border-color 0.15s, box-shadow 0.15s;
+      transition: border-color 0.15s, background 0.15s;
     }
     .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo:hover {
-      border-color: rgba(37, 99, 235, 0.35);
-      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+      border-color: var(--yhn-text-muted);
     }
     .yhn-html-body .attachment:not(.attachment-plain) .downloadname {
-      display: inline-flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 3px;
       min-width: 0;
       flex: 1;
-    }
-    .yhn-html-body .attachment:not(.attachment-plain) .downloadname::before {
-      content: '📦';
-      font-size: 13px;
-      line-height: 1;
-      flex-shrink: 0;
-      opacity: 0.9;
     }
     .yhn-html-body .attachment:not(.attachment-plain) .attachmentname {
       display: inline-flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 5px;
       min-width: 0;
       max-width: 100%;
@@ -5989,7 +5986,8 @@ ${endNoticeStyle}</style>
       font-size: 13.5px;
       font-weight: 600;
       color: var(--yhn-text);
-      word-break: break-all;
+      word-break: break-word;
+      line-height: 1.4;
     }
     .yhn-html-body .attachment:not(.attachment-plain) .FileExtension {
       display: inline-flex;
@@ -5998,16 +5996,16 @@ ${endNoticeStyle}</style>
       border-radius: 5px;
       font-size: 11px;
       font-weight: 600;
-      color: var(--yhn-primary);
-      background: rgba(37, 99, 235, 0.10);
+      color: var(--yhn-text-sub);
+      background: rgba(100, 116, 139, 0.12);
       letter-spacing: 0.02em;
       flex-shrink: 0;
     }
     .yhn-html-body .attachment:not(.attachment-plain) .attachmentsize {
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--yhn-text-muted);
       font-variant-numeric: tabular-nums;
-      flex-shrink: 0;
+      line-height: 1.3;
     }
     .yhn-html-body .attachment:not(.attachment-plain) .downloadlink {
       display: inline-flex;
@@ -6020,24 +6018,30 @@ ${endNoticeStyle}</style>
       font-size: 11.5px;
       color: var(--yhn-text-muted);
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
     .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      height: 28px;
-      padding: 0 12px;
+      height: 30px;
+      padding: 0 13px;
       border-radius: 999px;
-      background: var(--yhn-primary);
-      color: #fff !important;
+      background: var(--yhn-card);
+      border: 1px solid var(--yhn-border);
+      color: var(--yhn-text) !important;
       font-size: 12.5px !important;
       font-weight: 600;
       text-decoration: none !important;
       white-space: nowrap;
       flex-shrink: 0;
-      transition: opacity 0.14s, transform 0.12s;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      transition: border-color 0.14s, color 0.14s, background 0.14s, transform 0.12s;
     }
-    .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn:hover { opacity: 0.9; }
+    .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn:hover {
+      border-color: var(--yhn-nick);
+      color: var(--yhn-nick) !important;
+    }
     .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn:active { transform: scale(0.95); }
     .yhn-html-body .attachment:not(.attachment-plain) .attachmentNote {
       width: 100%;
@@ -6048,14 +6052,14 @@ ${endNoticeStyle}</style>
     }
     .yhn-html-body .attachment:not(.attachment-plain) .attachmentNote:empty { display: none; }
 
-    /* 网盘链接与提取码一键识别胶囊 */
+    /* 网盘链接与提取码一键识别胶囊（克制中性配色，避免高饱和色块突兀） */
     .yhn-pan-pill {
       display: inline-flex;
       align-items: center;
       flex-wrap: wrap;
       gap: 5px;
       margin: 3px 4px 3px 6px;
-      padding: 2px 4px 2px 8px;
+      padding: 2px 3px 2px 8px;
       border-radius: 999px;
       background: var(--yhn-card-alt);
       border: 1px solid var(--yhn-border);
@@ -6069,23 +6073,23 @@ ${endNoticeStyle}</style>
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 11.5px;
     }
-    .yhn-pan-code b { color: var(--yhn-primary); font-weight: 700; }
+    .yhn-pan-code b { color: var(--yhn-nick); font-weight: 700; }
     .yhn-pan-btn {
       display: inline-flex;
       align-items: center;
       height: 22px;
       padding: 0 9px;
       border-radius: 999px;
-      border: none;
-      background: var(--yhn-primary);
-      color: #fff;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card);
+      color: var(--yhn-text);
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
-      transition: opacity 0.14s, transform 0.1s;
+      transition: border-color 0.14s, color 0.14s, transform 0.1s;
     }
-    .yhn-pan-btn:hover { opacity: 0.9; }
+    .yhn-pan-btn:hover { border-color: var(--yhn-nick); color: var(--yhn-nick); }
     .yhn-pan-btn:active { transform: scale(0.95); }
 
     /* 类 Telegram 多图宫格自动折叠（含竖长图横排并列优化） */
