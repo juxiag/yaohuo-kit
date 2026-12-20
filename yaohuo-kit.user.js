@@ -2045,6 +2045,91 @@
     syncProgressRail();
   }
 
+  function getAttachmentIconMeta(ext, btnText) {
+    const clean = String(ext || '').replace(/^\./, '').toLowerCase();
+    if (/^(apk|app|xapk|ipa)$/.test(clean)) return { label: clean.toUpperCase(), cls: 'is-apk' };
+    if (/^(zip|rar|7z|tar|gz|xz)$/.test(clean)) return { label: clean.toUpperCase(), cls: 'is-zip' };
+    if (/^(txt|md|pdf|doc|docx|xls|xlsx|csv|json|js|ts|py|sh|ini|xml)$/.test(clean)) {
+      return { label: clean.toUpperCase().slice(0, 4), cls: 'is-doc' };
+    }
+    if (/网盘|云盘|蓝奏|夸克|百度|天翼|阿里|123/.test(btnText || '')) return { label: '云盘', cls: 'is-cloud' };
+    if (/github|链接|直链/i.test(btnText || '')) return { label: '链接', cls: 'is-cloud' };
+    if (clean) return { label: clean.toUpperCase().slice(0, 4), cls: 'is-doc' };
+    return { label: '文件', cls: 'is-cloud' };
+  }
+
+  // 归一化妖火文件附件（兼容有无文件大小两种服务端嵌套结构，保护混排图片附件 .attachmentimage）
+  function enhanceAttachments(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('.yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo').forEach((info) => {
+      if (info.dataset.yhnAttachEnhanced || info.querySelector('.attachmentimage')) return;
+      const link = info.querySelector('a.urlbtn');
+      if (!link) return;
+      info.dataset.yhnAttachEnhanced = '1';
+
+      const title = (info.querySelector('.attachmentitle')?.textContent || '').trim() || '未命名附件';
+      const ext = (info.querySelector('.FileExtension')?.textContent || '').trim();
+      const sizeRaw = (info.querySelector('.attachmentsize')?.textContent || '').trim().replace(/^\(|\)$/g, '').trim();
+      const countRaw = (info.querySelector('.downloadcount')?.textContent || '').trim().replace(/^\(|\)$/g, '').trim();
+      const chargeRaw = (info.querySelector('.attachmentCharge')?.textContent || '').trim();
+      const noteRaw = (info.querySelector('.attachmentNote')?.textContent || '').trim();
+      const btnText = (link.textContent || '点击下载').trim();
+      const btnHref = link.getAttribute('href') || '#';
+      const iconMeta = getAttachmentIconMeta(ext, btnText);
+
+      const metaParts = [];
+      if (sizeRaw) metaParts.push(sizeRaw);
+      if (countRaw) metaParts.push(/下载/.test(countRaw) ? countRaw : `${countRaw}下载`);
+      if (chargeRaw) metaParts.push(chargeRaw);
+
+      info.classList.add('yhn-attach-card');
+      info.textContent = '';
+
+      const iconEl = document.createElement('div');
+      iconEl.className = `yhn-attach-icon ${iconMeta.cls}`;
+      iconEl.textContent = iconMeta.label;
+
+      const bodyEl = document.createElement('div');
+      bodyEl.className = 'yhn-attach-body';
+
+      const titleRow = document.createElement('div');
+      titleRow.className = 'yhn-attach-title-row';
+      const titleEl = document.createElement('span');
+      titleEl.className = 'yhn-attach-title';
+      titleEl.textContent = title;
+      titleRow.appendChild(titleEl);
+      if (ext) {
+        const extEl = document.createElement('span');
+        extEl.className = 'yhn-attach-ext';
+        extEl.textContent = ext;
+        titleRow.appendChild(extEl);
+      }
+      bodyEl.appendChild(titleRow);
+
+      if (metaParts.length) {
+        const metaEl = document.createElement('div');
+        metaEl.className = 'yhn-attach-meta';
+        metaEl.textContent = metaParts.join(' · ');
+        bodyEl.appendChild(metaEl);
+      }
+
+      if (noteRaw) {
+        const noteEl = document.createElement('div');
+        noteEl.className = 'yhn-attach-note';
+        noteEl.textContent = noteRaw;
+        bodyEl.appendChild(noteEl);
+      }
+
+      const btnEl = document.createElement('a');
+      btnEl.className = 'yhn-attach-btn';
+      btnEl.href = btnHref;
+      btnEl.textContent = btnText;
+      if (link.target) btnEl.target = link.target;
+
+      info.append(iconEl, bodyEl, btnEl);
+    });
+  }
+
   function enhanceContent(root) {
     if (state.post.maxLevel >= 64) {
       const pending = Array.from(root.querySelectorAll('.yhn-children[data-next-tree]'));
@@ -2066,6 +2151,7 @@
       });
     }
     root.querySelectorAll('.yhn-post-content-body').forEach((body) => enhancePostBodyImages(body));
+    enhanceAttachments(root);
     // 复刻妖火原版 ImageStyle.js 的视频比例识别：竖屏视频自动加 .yh-portrait 以 400px 宽按原比例展示，避免弹框拉满变形
     root.querySelectorAll('.yhn-html-body video').forEach((v) => {
       if (v.dataset.yhnVideoBound) return;
@@ -5804,7 +5890,7 @@ ${endNoticeStyle}</style>
       display: block;
     }
 
-    /* 附件下载卡片（清爽冷蓝/灰白设计，彻底无红橙色块、去双层虚线框，全风格协调） */
+    /* 附件下载卡片（DOM 归一化 + 零红橙清爽设计，保护混排图片附件） */
     #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) {
       margin: 12px 0;
       padding: 0 !important;
@@ -5815,13 +5901,10 @@ ${endNoticeStyle}</style>
       flex-direction: column;
       gap: 8px;
     }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo {
-      position: relative;
+    #yh-next-app .yhn-html-body .attachmentinfo.yhn-attach-card {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      flex-wrap: nowrap;
-      gap: 10px 12px;
+      gap: 12px;
       padding: 11px 14px;
       border-radius: 12px;
       background: var(--yhn-card);
@@ -5829,50 +5912,53 @@ ${endNoticeStyle}</style>
       box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
       transition: border-color 0.16s, box-shadow 0.16s;
     }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo::before {
-      content: '';
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      flex-shrink: 0;
-      background-color: rgba(37, 99, 235, 0.08);
-      background-repeat: no-repeat;
-      background-position: center;
-      background-size: 18px 18px;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/%3E%3Cpolyline points='14 2 14 8 20 8'/%3E%3Cpath d='M12 18v-6'/%3E%3Cpath d='M9 15l3 3 3-3'/%3E%3C/svg%3E");
-    }
-    #yh-next-app.yhn-dark .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo::before {
-      background-color: rgba(96, 165, 250, 0.14);
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393c5fd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/%3E%3Cpolyline points='14 2 14 8 20 8'/%3E%3Cpath d='M12 18v-6'/%3E%3Cpath d='M9 15l3 3 3-3'/%3E%3C/svg%3E");
-    }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo:hover {
+    #yh-next-app .yhn-html-body .attachmentinfo.yhn-attach-card:hover {
       border-color: rgba(37, 99, 235, 0.34);
       box-shadow: 0 4px 12px rgba(37, 99, 235, 0.07);
     }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .downloadname {
+    .yhn-attach-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      user-select: none;
+    }
+    .yhn-attach-icon.is-apk { background: rgba(15, 118, 110, 0.10); color: #0f766e; }
+    .yhn-attach-icon.is-zip { background: rgba(79, 70, 229, 0.10); color: #4f46e5; }
+    .yhn-attach-icon.is-doc { background: rgba(100, 116, 139, 0.12); color: #475569; }
+    .yhn-attach-icon.is-cloud { background: rgba(37, 99, 235, 0.10); color: #2563eb; }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-apk { background: rgba(45, 212, 191, 0.14); color: #5eead4; }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-zip { background: rgba(129, 140, 248, 0.15); color: #a5b4fc; }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-doc { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-cloud { background: rgba(96, 165, 250, 0.15); color: #93c5fd; }
+    .yhn-attach-body {
+      flex: 1;
+      min-width: 0;
       display: flex;
       flex-direction: column;
-      align-items: flex-start;
       gap: 3px;
-      min-width: 0;
-      flex: 1;
     }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentname {
-      display: inline-flex;
+    .yhn-attach-title-row {
+      display: flex;
       align-items: center;
       flex-wrap: wrap;
       gap: 5px;
       min-width: 0;
-      max-width: 100%;
     }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentitle {
+    .yhn-attach-title {
       font-size: 13.5px;
       font-weight: 600;
       color: var(--yhn-text);
-      word-break: break-word;
       line-height: 1.4;
+      word-break: break-word;
     }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .FileExtension {
+    .yhn-attach-ext {
       display: inline-flex;
       align-items: center;
       padding: 1px 6px;
@@ -5881,33 +5967,29 @@ ${endNoticeStyle}</style>
       font-weight: 600;
       color: #475569;
       background: rgba(100, 116, 139, 0.11);
-      letter-spacing: 0.02em;
       flex-shrink: 0;
     }
-    #yh-next-app.yhn-dark .yhn-html-body .attachment:not(.attachment-plain) .FileExtension {
-      color: #cbd5e1;
-      background: rgba(148, 163, 184, 0.16);
-    }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentsize {
+    #yh-next-app.yhn-dark .yhn-attach-ext { color: #cbd5e1; background: rgba(148, 163, 184, 0.16); }
+    .yhn-attach-meta {
       font-size: 11.5px;
       color: var(--yhn-text-muted);
       font-variant-numeric: tabular-nums;
-      line-height: 1.3;
+      line-height: 1.35;
     }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .downloadlink {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      flex-shrink: 0;
-      margin-left: auto;
-    }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .downloadcount {
+    .yhn-attach-note {
+      display: inline-block;
+      align-self: flex-start;
+      margin-top: 2px;
+      padding: 2px 7px;
+      border-radius: 6px;
       font-size: 11.5px;
-      color: var(--yhn-text-muted);
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
+      line-height: 1.45;
+      color: var(--yhn-text-sub);
+      background: var(--yhn-card-alt);
+      border: 1px solid var(--yhn-border);
+      word-break: break-word;
     }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn {
+    #yh-next-app .yhn-html-body .yhn-attach-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -5922,32 +6004,25 @@ ${endNoticeStyle}</style>
       text-decoration: none !important;
       white-space: nowrap;
       flex-shrink: 0;
+      -webkit-tap-highlight-color: transparent;
       transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.12s;
     }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn:hover {
+    #yh-next-app .yhn-html-body .yhn-attach-btn:hover {
       background: #2563eb !important;
       border-color: #2563eb !important;
       color: #fff !important;
     }
-    #yh-next-app.yhn-dark .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn {
+    #yh-next-app.yhn-dark .yhn-html-body .yhn-attach-btn {
       background: rgba(96, 165, 250, 0.14) !important;
       border-color: rgba(96, 165, 250, 0.28) !important;
       color: #93c5fd !important;
     }
-    #yh-next-app.yhn-dark .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn:hover {
+    #yh-next-app.yhn-dark .yhn-html-body .yhn-attach-btn:hover {
       background: #3b82f6 !important;
       border-color: #3b82f6 !important;
       color: #fff !important;
     }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn:active { transform: scale(0.95); }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentNote {
-      width: 100%;
-      font-size: 12px;
-      color: var(--yhn-text-sub);
-      line-height: 1.5;
-      margin-top: 2px;
-    }
-    #yh-next-app .yhn-html-body .attachment:not(.attachment-plain) .attachmentNote:empty { display: none; }
+    #yh-next-app .yhn-html-body .yhn-attach-btn:active { transform: scale(0.95); }
 
     /* 类 Telegram 多图宫格自动折叠（含竖长图横排并列优化） */
     .yhn-tg-album {
@@ -7256,15 +7331,12 @@ ${endNoticeStyle}</style>
         padding: 7px 0 0 0 !important;
       }
       .yhn-tg-album { max-width: 100%; }
-      .yhn-html-body .attachment:not(.attachment-plain) .attachmentinfo {
-        padding: 10px 12px;
-        gap: 8px;
+      #yh-next-app .yhn-html-body .attachmentinfo.yhn-attach-card {
+        padding: 10px 11px;
+        gap: 9px;
       }
-      .yhn-html-body .attachment:not(.attachment-plain) .downloadlink {
-        margin-left: 0;
-        max-width: 100%;
-      }
-      .yhn-html-body .attachment:not(.attachment-plain) a.urlbtn { flex-shrink: 0; }
+      .yhn-attach-icon { width: 34px; height: 34px; font-size: 10.5px; border-radius: 9px; }
+      #yh-next-app .yhn-html-body .yhn-attach-btn { height: 28px; padding: 0 11px; font-size: 12px !important; }
       .yhn-post-content-body img.yhn-article-img {
         max-width: 100% !important;
         margin: 8px 0 18px !important;
