@@ -2045,10 +2045,103 @@
     syncProgressRail();
   }
 
-  function getAttachmentIconMeta(ext, btnText) {
+  function getAttachmentIconMeta(ext, btnText, title, btnHref) {
     const clean = String(ext || '').replace(/^\./, '').toLowerCase();
-    const text = String(btnText || '');
+    const linkSignal = `${btnText || ''} ${btnHref || ''}`;
+    const allSignal = clean ? linkSignal : `${title || ''} ${linkSignal}`;
     const svgWrap = (inner) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+    const brandSvg = (inner) => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">${inner}</svg>`;
+
+    // 主流网盘与代码托管官方风格 SVG 图标（纯内联零外链）
+    if (/夸克|quark/i.test(allSignal)) {
+      return {
+        cls: 'is-quark',
+        badge: '夸克网盘',
+        isExternal: true,
+        svg: brandSvg('<circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2.2"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-28 12 12)" fill="none" stroke="currentColor" stroke-width="1.7" opacity="0.82"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/><circle cx="17.8" cy="7.2" r="1.4" fill="currentColor"/>'),
+      };
+    }
+    if (/百度|pan\.baidu|baidupan|bdpan/i.test(allSignal)) {
+      return {
+        cls: 'is-baidu',
+        badge: '百度网盘',
+        isExternal: true,
+        svg: brandSvg('<path d="M17.8 18.8H7.2a4.6 4.6 0 0 1-.6-9.15A6.2 6.2 0 0 1 18.8 11a3.9 3.9 0 0 1-1 7.8z" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="9.6" cy="13.8" r="1.35" fill="currentColor"/><circle cx="14.4" cy="13.8" r="1.35" fill="currentColor"/><circle cx="12" cy="10.8" r="1.25" fill="currentColor"/><path d="M9.6 15.8c.7.9 1.5 1.2 2.4 1.2s1.7-.3 2.4-1.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>'),
+      };
+    }
+    if (/迅雷|xunlei/i.test(allSignal)) {
+      return {
+        cls: 'is-xunlei',
+        badge: '迅雷云盘',
+        isExternal: true,
+        svg: brandSvg('<path d="M4.5 15.5c3.2-1.2 5.4-3.7 6.8-7.4l4.1 1.6-2.5 3.6 6.6-2.2c-2.6 4.3-6.1 7.2-11.2 8.2l1.8-3.8-5.6 0z" fill="currentColor"/><path d="M14.2 5.2 19.5 6.8 16.4 9.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'),
+      };
+    }
+    if (/移动云盘|中国移动|和彩云|caiyun|yun\.139|139\.com|移动网盘|移动/i.test(allSignal)) {
+      return {
+        cls: 'is-cmcc',
+        badge: '移动云盘',
+        isExternal: true,
+        svg: brandSvg('<path d="M17.5 18.5H7.2a4.4 4.4 0 0 1-.5-8.77A6 6 0 0 1 18.4 10.8a3.85 3.85 0 0 1-.9 7.7z" fill="currentColor" opacity="0.14" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8.4 15.4V11.8l3.6 2.5 3.6-2.5v3.6" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>'),
+      };
+    }
+    if (/蓝奏|lanzou/i.test(allSignal)) {
+      return {
+        cls: 'is-lanzou',
+        badge: '蓝奏云',
+        isExternal: true,
+        svg: brandSvg('<path d="M17.6 18.4H7.2a4.4 4.4 0 0 1-.6-8.75A6 6 0 0 1 18.4 10.7a3.8 3.8 0 0 1-.8 7.7z" fill="currentColor" opacity="0.15" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 16V10.5M9.4 13l2.6-2.6 2.6 2.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>'),
+      };
+    }
+    if (/阿里|alipan|aliyundrive/i.test(allSignal)) {
+      return {
+        cls: 'is-alipan',
+        badge: '阿里云盘',
+        isExternal: true,
+        svg: brandSvg('<path d="M17.5 18.5H7.2a4.4 4.4 0 0 1-.5-8.77A6 6 0 0 1 18.4 10.8a3.85 3.85 0 0 1-.9 7.7z" fill="currentColor" opacity="0.15" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 9.8 15.4 15.6H8.6L12 9.8z" fill="currentColor"/>'),
+      };
+    }
+    if (/123云盘|123网盘|123pan|123684|123865|123912/i.test(allSignal)) {
+      return {
+        cls: 'is-123pan',
+        badge: '123云盘',
+        isExternal: true,
+        svg: brandSvg('<path d="M18 18.5H6.8a4.3 4.3 0 0 1-.5-8.57A5.9 5.9 0 0 1 17.9 10.8a3.8 3.8 0 0 1 .1 7.7z" fill="currentColor" opacity="0.15" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/><text x="12" y="15.3" text-anchor="middle" font-size="6.8" font-weight="800" fill="currentColor" font-family="system-ui, sans-serif">123</text>'),
+      };
+    }
+    if (/天翼|189\.cn|cloud\.189/i.test(allSignal)) {
+      return {
+        cls: 'is-tianyi',
+        badge: '天翼云盘',
+        isExternal: true,
+        svg: brandSvg('<path d="M4.5 14.8c2.6-3.8 6.4-5.9 11.4-6.2-2.2 1.6-3.8 3.4-4.8 5.4 2.7-1.1 5.5-1.2 8.4-.4-3.1 2.9-6.6 4.4-10.7 4.4-1.8 0-3.2-.8-4.3-3.2z" fill="currentColor"/>'),
+      };
+    }
+    if (/115网盘|115云盘|115\.com|115cdn/i.test(allSignal)) {
+      return {
+        cls: 'is-115',
+        badge: '115网盘',
+        isExternal: true,
+        svg: brandSvg('<rect x="3.5" y="5" width="17" height="14" rx="4.5" fill="currentColor" opacity="0.14" stroke="currentColor" stroke-width="1.7"/><text x="12" y="14.5" text-anchor="middle" font-size="7" font-weight="800" fill="currentColor" font-family="system-ui, sans-serif">115</text>'),
+      };
+    }
+    if (/uc网盘|uc云盘|drive\.uc\.cn/i.test(allSignal)) {
+      return {
+        cls: 'is-uc',
+        badge: 'UC网盘',
+        isExternal: true,
+        svg: brandSvg('<path d="M17.5 18.5H7.2a4.4 4.4 0 0 1-.5-8.77A6 6 0 0 1 18.4 10.8a3.85 3.85 0 0 1-.9 7.7z" fill="currentColor" opacity="0.15" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/><text x="12" y="15.4" text-anchor="middle" font-size="6.8" font-weight="800" fill="currentColor" font-family="system-ui, sans-serif">UC</text>'),
+      };
+    }
+    if (/github/i.test(allSignal)) {
+      return {
+        cls: 'is-github',
+        badge: 'GitHub',
+        isExternal: true,
+        svg: brandSvg('<path fill="currentColor" d="M12 2.5A9.5 9.5 0 0 0 9 21c.48.09.65-.2.65-.46v-1.6c-2.64.57-3.2-1.27-3.2-1.27-.43-1.1-1.06-1.4-1.06-1.4-.86-.59.07-.58.07-.58.95.07 1.46.98 1.46.98.85 1.45 2.22 1.03 2.76.79.09-.62.33-1.03.6-1.27-2.11-.24-4.33-1.05-4.33-4.69 0-1.04.37-1.88.98-2.55-.1-.24-.42-1.21.09-2.52 0 0 .8-.25 2.61.97a9.1 9.1 0 0 1 4.76 0c1.81-1.22 2.61-.97 2.61-.97.51 1.31.19 2.28.09 2.52.61.67.98 1.51.98 2.55 0 3.65-2.22 4.45-4.34 4.68.34.3.65.88.65 1.77v2.62c0 .26.17.55.66.46A9.5 9.5 0 0 0 12 2.5z"/>'),
+      };
+    }
+
     if (/^(apk|app|xapk|ipa)$/.test(clean)) {
       return {
         cls: 'is-apk',
@@ -2077,14 +2170,15 @@
         svg: svgWrap('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>'),
       };
     }
-    if (/网盘|云盘|蓝奏|夸克|百度|天翼|阿里|123|uc/i.test(text)) {
+    if (/网盘|云盘/i.test(allSignal)) {
       return {
         cls: 'is-cloud',
+        badge: '网盘',
         isExternal: true,
         svg: svgWrap('<path d="M17.5 19H7a5 5 0 0 1-.5-9.97A7 7 0 0 1 19.6 10.5 4.2 4.2 0 0 1 17.5 19z"/><path d="M12 11v5"/><path d="m9.5 13.5 2.5 2.5 2.5-2.5"/>'),
       };
     }
-    if (/github|链接|直链|跳转|访问|官网/i.test(text)) {
+    if (/链接|直链|跳转|访问|官网/i.test(allSignal)) {
       return {
         cls: 'is-link',
         isExternal: true,
@@ -2122,7 +2216,7 @@
         const noteRaw = (info.querySelector('.attachmentNote')?.textContent || '').trim();
         const btnText = (link.textContent || '点击下载').trim();
         const btnHref = link.getAttribute('href') || '#';
-        const iconMeta = getAttachmentIconMeta(extRaw, btnText);
+        const iconMeta = getAttachmentIconMeta(extRaw, btnText, title, btnHref);
 
         info.classList.add('yhn-attach-card');
         info.textContent = '';
@@ -2142,14 +2236,15 @@
         const metaTexts = [];
         if (sizeRaw) metaTexts.push(sizeRaw);
         if (countRaw) metaTexts.push(/下载/.test(countRaw) ? countRaw : `${countRaw}下载`);
+        const badgeLabel = extClean ? extClean.slice(0, 6) : (iconMeta.badge || '');
 
-        if (extClean || metaTexts.length || chargeRaw) {
+        if (badgeLabel || metaTexts.length || chargeRaw) {
           const metaEl = document.createElement('div');
           metaEl.className = 'yhn-attach-meta';
-          if (extClean) {
+          if (badgeLabel) {
             const extEl = document.createElement('span');
             extEl.className = `yhn-attach-ext ${iconMeta.cls}`;
-            extEl.textContent = extClean.slice(0, 6);
+            extEl.textContent = badgeLabel;
             metaEl.appendChild(extEl);
           }
           if (metaTexts.length) {
@@ -6087,6 +6182,17 @@ ${endNoticeStyle}</style>
     #yh-next-app .yhn-html-body .attachmentinfo.yhn-attach-card:hover .yhn-attach-icon {
       transform: translateY(-1px);
     }
+    .yhn-attach-icon.is-quark { background: rgba(79, 70, 229, 0.10); color: #4338ca; box-shadow: inset 0 0 0 1px rgba(79, 70, 229, 0.18); }
+    .yhn-attach-icon.is-baidu { background: rgba(6, 167, 255, 0.11); color: #0284c7; box-shadow: inset 0 0 0 1px rgba(6, 167, 255, 0.22); }
+    .yhn-attach-icon.is-xunlei { background: rgba(0, 145, 255, 0.10); color: #0369a1; box-shadow: inset 0 0 0 1px rgba(0, 145, 255, 0.20); }
+    .yhn-attach-icon.is-cmcc { background: rgba(13, 148, 136, 0.10); color: #0f766e; box-shadow: inset 0 0 0 1px rgba(13, 148, 136, 0.18); }
+    .yhn-attach-icon.is-lanzou { background: rgba(14, 165, 233, 0.11); color: #0284c7; box-shadow: inset 0 0 0 1px rgba(14, 165, 233, 0.20); }
+    .yhn-attach-icon.is-alipan { background: rgba(99, 102, 241, 0.10); color: #4f46e5; box-shadow: inset 0 0 0 1px rgba(99, 102, 241, 0.18); }
+    .yhn-attach-icon.is-123pan { background: rgba(37, 99, 235, 0.10); color: #2563eb; box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.18); }
+    .yhn-attach-icon.is-tianyi { background: rgba(3, 105, 161, 0.10); color: #0369a1; box-shadow: inset 0 0 0 1px rgba(3, 105, 161, 0.18); }
+    .yhn-attach-icon.is-115 { background: rgba(29, 78, 216, 0.10); color: #1d4ed8; box-shadow: inset 0 0 0 1px rgba(29, 78, 216, 0.18); }
+    .yhn-attach-icon.is-uc { background: rgba(2, 132, 199, 0.10); color: #0284c7; box-shadow: inset 0 0 0 1px rgba(2, 132, 199, 0.18); }
+    .yhn-attach-icon.is-github { background: rgba(30, 41, 59, 0.08); color: #1e293b; box-shadow: inset 0 0 0 1px rgba(30, 41, 59, 0.14); }
     .yhn-attach-icon.is-apk { background: rgba(13, 148, 136, 0.10); color: #0f766e; box-shadow: inset 0 0 0 1px rgba(13, 148, 136, 0.16); }
     .yhn-attach-icon.is-zip { background: rgba(79, 70, 229, 0.09); color: #4f46e5; box-shadow: inset 0 0 0 1px rgba(79, 70, 229, 0.15); }
     .yhn-attach-icon.is-media { background: rgba(8, 145, 178, 0.10); color: #0e7490; box-shadow: inset 0 0 0 1px rgba(8, 145, 178, 0.16); }
@@ -6094,6 +6200,17 @@ ${endNoticeStyle}</style>
     .yhn-attach-icon.is-cloud { background: rgba(37, 99, 235, 0.09); color: #2563eb; box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.15); }
     .yhn-attach-icon.is-link { background: rgba(2, 132, 199, 0.10); color: #0369a1; box-shadow: inset 0 0 0 1px rgba(2, 132, 199, 0.16); }
     .yhn-attach-icon.is-file { background: rgba(59, 130, 246, 0.09); color: #2563eb; box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.15); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-quark { background: rgba(129, 140, 248, 0.16); color: #a5b4fc; box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.26); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-baidu { background: rgba(56, 189, 248, 0.15); color: #7dd3fc; box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.26); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-xunlei { background: rgba(56, 189, 248, 0.15); color: #38bdf8; box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.26); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-cmcc { background: rgba(45, 212, 191, 0.14); color: #5eead4; box-shadow: inset 0 0 0 1px rgba(45, 212, 191, 0.24); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-lanzou { background: rgba(56, 189, 248, 0.15); color: #7dd3fc; box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-alipan { background: rgba(129, 140, 248, 0.15); color: #a5b4fc; box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.25); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-123pan { background: rgba(96, 165, 250, 0.15); color: #93c5fd; box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.25); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-tianyi { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.24); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-115 { background: rgba(96, 165, 250, 0.15); color: #93c5fd; box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.25); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-uc { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.24); }
+    #yh-next-app.yhn-dark .yhn-attach-icon.is-github { background: rgba(226, 232, 240, 0.12); color: #e2e8f0; box-shadow: inset 0 0 0 1px rgba(226, 232, 240, 0.22); }
     #yh-next-app.yhn-dark .yhn-attach-icon.is-apk { background: rgba(45, 212, 191, 0.13); color: #5eead4; box-shadow: inset 0 0 0 1px rgba(45, 212, 191, 0.22); }
     #yh-next-app.yhn-dark .yhn-attach-icon.is-zip { background: rgba(129, 140, 248, 0.14); color: #a5b4fc; box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.24); }
     #yh-next-app.yhn-dark .yhn-attach-icon.is-media { background: rgba(34, 211, 238, 0.13); color: #67e8f9; box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.22); }
@@ -6137,10 +6254,18 @@ ${endNoticeStyle}</style>
       background: rgba(100, 116, 139, 0.10);
       flex-shrink: 0;
     }
+    .yhn-attach-ext.is-quark, .yhn-attach-ext.is-alipan { color: #4338ca; background: rgba(79, 70, 229, 0.10); }
+    .yhn-attach-ext.is-baidu, .yhn-attach-ext.is-xunlei, .yhn-attach-ext.is-lanzou, .yhn-attach-ext.is-123pan, .yhn-attach-ext.is-tianyi, .yhn-attach-ext.is-115, .yhn-attach-ext.is-uc { color: #0369a1; background: rgba(2, 132, 199, 0.10); }
+    .yhn-attach-ext.is-cmcc { color: #0f766e; background: rgba(13, 148, 136, 0.10); }
+    .yhn-attach-ext.is-github { color: #1e293b; background: rgba(30, 41, 59, 0.09); }
     .yhn-attach-ext.is-apk { color: #0f766e; background: rgba(13, 148, 136, 0.10); }
     .yhn-attach-ext.is-zip { color: #4f46e5; background: rgba(79, 70, 229, 0.10); }
     .yhn-attach-ext.is-media { color: #0e7490; background: rgba(8, 145, 178, 0.10); }
     #yh-next-app.yhn-dark .yhn-attach-ext { color: #cbd5e1; background: rgba(148, 163, 184, 0.16); }
+    #yh-next-app.yhn-dark .yhn-attach-ext.is-quark, #yh-next-app.yhn-dark .yhn-attach-ext.is-alipan { color: #a5b4fc; background: rgba(129, 140, 248, 0.16); }
+    #yh-next-app.yhn-dark .yhn-attach-ext.is-baidu, #yh-next-app.yhn-dark .yhn-attach-ext.is-xunlei, #yh-next-app.yhn-dark .yhn-attach-ext.is-lanzou, #yh-next-app.yhn-dark .yhn-attach-ext.is-123pan, #yh-next-app.yhn-dark .yhn-attach-ext.is-tianyi, #yh-next-app.yhn-dark .yhn-attach-ext.is-115, #yh-next-app.yhn-dark .yhn-attach-ext.is-uc { color: #7dd3fc; background: rgba(56, 189, 248, 0.15); }
+    #yh-next-app.yhn-dark .yhn-attach-ext.is-cmcc { color: #5eead4; background: rgba(45, 212, 191, 0.15); }
+    #yh-next-app.yhn-dark .yhn-attach-ext.is-github { color: #e2e8f0; background: rgba(226, 232, 240, 0.15); }
     #yh-next-app.yhn-dark .yhn-attach-ext.is-apk { color: #5eead4; background: rgba(45, 212, 191, 0.15); }
     #yh-next-app.yhn-dark .yhn-attach-ext.is-zip { color: #a5b4fc; background: rgba(129, 140, 248, 0.16); }
     #yh-next-app.yhn-dark .yhn-attach-ext.is-media { color: #67e8f9; background: rgba(34, 211, 238, 0.15); }
