@@ -8323,16 +8323,28 @@ ${endNoticeStyle}</style>
         padding: 7px 0 0 0 !important;
       }
       .yhn-tg-album { max-width: 100%; }
-      .yhn-attach-group { border-radius: 12px; }
-      .yhn-attach-group-head { padding: 7px 12px; }
+      .yhn-attach-group { border-radius: 13px; }
+      .yhn-attach-group-head { padding: 8px 13px; }
       #yh-next-app .yhn-html-body .attachmentinfo.yhn-attach-card {
-        padding: 11px 12px !important;
-        gap: 10px;
+        display: grid;
+        grid-template-columns: 40px minmax(0, 1fr);
+        align-items: start;
+        column-gap: 11px;
+        row-gap: 10px;
+        padding: 13px !important;
       }
-      .yhn-attach-icon { width: 36px; height: 36px; border-radius: 9px; }
-      .yhn-attach-icon svg { width: 18px; height: 18px; }
-      .yhn-attach-title { font-size: 13.5px; }
-      #yh-next-app .yhn-html-body .yhn-attach-btn { height: 30px; padding: 0 10px; font-size: 12px !important; border-radius: 8px; }
+      .yhn-attach-icon { width: 40px; height: 40px; border-radius: 10px; margin-top: 1px; }
+      .yhn-attach-icon svg { width: 20px; height: 20px; }
+      .yhn-attach-title { font-size: 14px; line-height: 1.38; }
+      .yhn-attach-note { width: 100%; box-sizing: border-box; }
+      #yh-next-app .yhn-html-body .yhn-attach-btn {
+        grid-column: 1 / -1;
+        width: 100%;
+        height: 36px;
+        padding: 0 14px;
+        font-size: 13px !important;
+        border-radius: 10px;
+      }
       .yhn-post-content-body img.yhn-article-img {
         max-width: 100% !important;
         margin: 8px 0 18px !important;

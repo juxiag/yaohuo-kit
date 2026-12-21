@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.1
+// @version      1.11.10-beta.2
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.1';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.2';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -8323,16 +8323,28 @@ ${endNoticeStyle}</style>
         padding: 7px 0 0 0 !important;
       }
       .yhn-tg-album { max-width: 100%; }
-      .yhn-attach-group { border-radius: 12px; }
-      .yhn-attach-group-head { padding: 7px 12px; }
+      .yhn-attach-group { border-radius: 13px; }
+      .yhn-attach-group-head { padding: 8px 13px; }
       #yh-next-app .yhn-html-body .attachmentinfo.yhn-attach-card {
-        padding: 11px 12px !important;
-        gap: 10px;
+        display: grid;
+        grid-template-columns: 40px minmax(0, 1fr);
+        align-items: start;
+        column-gap: 11px;
+        row-gap: 10px;
+        padding: 13px !important;
       }
-      .yhn-attach-icon { width: 36px; height: 36px; border-radius: 9px; }
-      .yhn-attach-icon svg { width: 18px; height: 18px; }
-      .yhn-attach-title { font-size: 13.5px; }
-      #yh-next-app .yhn-html-body .yhn-attach-btn { height: 30px; padding: 0 10px; font-size: 12px !important; border-radius: 8px; }
+      .yhn-attach-icon { width: 40px; height: 40px; border-radius: 10px; margin-top: 1px; }
+      .yhn-attach-icon svg { width: 20px; height: 20px; }
+      .yhn-attach-title { font-size: 14px; line-height: 1.38; }
+      .yhn-attach-note { width: 100%; box-sizing: border-box; }
+      #yh-next-app .yhn-html-body .yhn-attach-btn {
+        grid-column: 1 / -1;
+        width: 100%;
+        height: 36px;
+        padding: 0 14px;
+        font-size: 13px !important;
+        border-radius: 10px;
+      }
       .yhn-post-content-body img.yhn-article-img {
         max-width: 100% !important;
         margin: 8px 0 18px !important;
