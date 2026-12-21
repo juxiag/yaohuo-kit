@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.9-beta.11
+// @version      1.11.9-beta.12
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.9-beta.11';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.9-beta.12';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1930,26 +1930,21 @@
   function renderVoteCardHtml(vote) {
     if (!vote || !vote.options || !vote.options.length) return '';
     const showResult = vote.hasVoted || vote.previewMode;
-    const pollSvg = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>';
-    const palette = [
-      { bar: '#0d9488', bg: 'rgba(13, 148, 136, 0.11)', darkBg: 'rgba(45, 212, 191, 0.14)', text: '#0f766e', darkText: '#5eead4' },
-      { bar: '#2563eb', bg: 'rgba(37, 99, 235, 0.10)', darkBg: 'rgba(96, 165, 250, 0.14)', text: '#1d4ed8', darkText: '#93c5fd' },
-      { bar: '#4f46e5', bg: 'rgba(79, 70, 229, 0.10)', darkBg: 'rgba(129, 140, 248, 0.15)', text: '#4338ca', darkText: '#a5b4fc' },
-      { bar: '#0284c7', bg: 'rgba(2, 132, 199, 0.10)', darkBg: 'rgba(56, 189, 248, 0.14)', text: '#0369a1', darkText: '#7dd3fc' },
-      { bar: '#7c3aed', bg: 'rgba(124, 58, 237, 0.10)', darkBg: 'rgba(167, 139, 250, 0.15)', text: '#6d28d9', darkText: '#c4b5fd' },
-      { bar: '#0891b2', bg: 'rgba(8, 145, 178, 0.10)', darkBg: 'rgba(34, 211, 238, 0.14)', text: '#0e7490', darkText: '#67e8f9' },
-    ];
-    const colorOf = (idx) => palette[(idx - 1) % palette.length];
+    const rawTitle = String(vote.title || '投票').trim();
+    const titleParts = rawTitle.split(/[:：]/);
+    const mainTitle = (titleParts[0] || '投票').trim();
+    const subMeta = titleParts.length > 1
+      ? titleParts.slice(1).join('：').trim()
+      : (vote.totalVotes > 0 ? `共 ${vote.totalVotes} 人参与` : '');
 
     const headActions = [];
     if (!vote.hasVoted && vote.totalVotes > 0) {
-      headActions.push(`<button type="button" class="yhn-vote-head-btn ${vote.previewMode ? 'is-active' : ''}" data-vote-preview="1">${vote.previewMode ? '返回投票' : '预览结果'}</button>`);
+      headActions.push(`<button type="button" class="yhn-vote-pill-btn ${vote.previewMode ? 'is-active' : ''}" data-vote-preview="1">${vote.previewMode ? '返回投票' : '查看结果'}</button>`);
     }
     if (showResult && vote.options.length > 1) {
-      headActions.push(`<button type="button" class="yhn-vote-head-btn ${vote.sortByVotes ? 'is-active' : ''}" data-vote-sort="1">${vote.sortByVotes ? '默认顺序' : '按票数'}</button>`);
+      headActions.push(`<button type="button" class="yhn-vote-pill-btn ${vote.sortByVotes ? 'is-active' : ''}" data-vote-sort="1">${vote.sortByVotes ? '默认顺序' : '按票数'}</button>`);
     }
 
-    let stackBarHtml = '';
     let listHtml = '';
     if (showResult) {
       const displayOpts = vote.sortByVotes
@@ -1957,64 +1952,49 @@
         : vote.options;
       const maxVotes = Math.max(0, ...displayOpts.map((o) => o.votes || 0));
 
-      // 顶部分段占比总览条（类 GitHub Languages / Apple 存储条）
-      const positiveOpts = displayOpts.filter((o) => (o.votes || 0) > 0);
-      if (positiveOpts.length) {
-        stackBarHtml = `
-          <div class="yhn-vote-stack-wrap">
-            <div class="yhn-vote-stack" title="各选项票数占比分布">
-              ${positiveOpts.map((opt) => {
-                const c = colorOf(opt.index);
-                const pct = Math.max(1.5, Number(opt.percent || 0));
-                const pctStr = Number(opt.percent || 0).toFixed(1).replace(/\.0$/, '');
-                return `<span class="yhn-vote-stack-seg" style="width:${pct}%;background:${c.bar}" title="#${opt.index} ${escHtml(opt.text)} · ${pctStr}% (${opt.votes}票)"></span>`;
-              }).join('')}
-            </div>
-          </div>
-        `;
-      }
-
       listHtml = displayOpts.map((opt) => {
-        const c = colorOf(opt.index);
         const pct = Math.max(0, Math.min(100, Number(opt.percent || 0)));
         const pctStr = pct.toFixed(pct % 1 === 0 ? 0 : 1);
         const isLeading = maxVotes > 0 && opt.votes === maxVotes;
         return `
-          <div class="yhn-vote-res-card ${isLeading ? 'is-leading' : ''}" style="--v-bar:${c.bar};--v-bg:${c.bg};--v-dark-bg:${c.darkBg};--v-text:${c.text};--v-dark-text:${c.darkText}">
-            <div class="yhn-vote-res-bg" style="width:${pct}%"></div>
-            <div class="yhn-vote-res-content">
-              <span class="yhn-vote-dot">${opt.index}</span>
-              <span class="yhn-vote-label">${escHtml(opt.text)}${isLeading ? '<span class="yhn-vote-lead-tag">领先</span>' : ''}</span>
-              <span class="yhn-vote-stat"><b>${pctStr}%</b><em>${opt.votes}票</em></span>
+          <div class="yhn-vote-res-row ${isLeading ? 'is-leading' : ''}">
+            <div class="yhn-vote-res-fill" style="width:${pct}%"></div>
+            <div class="yhn-vote-res-inner">
+              <div class="yhn-vote-res-left">
+                <span class="yhn-vote-idx">${opt.index}.</span>
+                <span class="yhn-vote-label">${escHtml(opt.text)}</span>
+              </div>
+              <div class="yhn-vote-res-right">
+                <span class="yhn-vote-pct">${pctStr}%</span>
+                <span class="yhn-vote-cnt">${opt.votes} 票</span>
+              </div>
             </div>
-            <div class="yhn-vote-res-bar" style="width:${pct}%"></div>
           </div>
         `;
       }).join('');
     } else {
-      listHtml = vote.options.map((opt) => {
-        const c = colorOf(opt.index);
-        return `
-          <div class="yhn-vote-opt-card" style="--v-bar:${c.bar};--v-bg:${c.bg};--v-dark-bg:${c.darkBg};--v-text:${c.text};--v-dark-text:${c.darkText}">
-            <span class="yhn-vote-dot">${opt.index}</span>
-            <span class="yhn-vote-label">${escHtml(opt.text)}</span>
-            ${opt.params ? `<button type="button" class="yhn-vote-submit-btn" data-vote-submit="${opt.index}" ${vote.submitting ? 'disabled' : ''}>${vote.submitting ? '提交中...' : '投票'}</button>` : ''}
-          </div>
-        `;
-      }).join('');
+      listHtml = vote.options.map((opt) => `
+        <div class="yhn-vote-opt-row">
+          <span class="yhn-vote-radio" aria-hidden="true"></span>
+          <span class="yhn-vote-label">${escHtml(opt.text)}</span>
+          ${opt.params ? `<button type="button" class="yhn-vote-submit-btn" data-vote-submit="${opt.index}" ${vote.submitting ? 'disabled' : ''}>${vote.submitting ? '提交中' : '投票'}</button>` : ''}
+        </div>
+      `).join('');
     }
 
     const footText = vote.previewMode && !vote.hasVoted
-      ? '当前为预览结果，您尚未参与投票'
+      ? '预览结果 · 尚未参与投票'
       : vote.message;
 
     return `
       <div class="yhn-vote-card">
         <div class="yhn-vote-head">
-          <div class="yhn-vote-title">${pollSvg}<span>${escHtml(vote.title)}</span></div>
+          <div class="yhn-vote-head-text">
+            <div class="yhn-vote-title">${escHtml(mainTitle)}</div>
+            ${subMeta ? `<div class="yhn-vote-sub">${escHtml(subMeta)}</div>` : ''}
+          </div>
           ${headActions.length ? `<div class="yhn-vote-head-actions">${headActions.join('')}</div>` : ''}
         </div>
-        ${stackBarHtml}
         <div class="yhn-vote-list">${listHtml}</div>
         ${footText ? `<div class="yhn-vote-foot">${escHtml(footText)}</div>` : ''}
       </div>
@@ -6689,265 +6669,252 @@ ${endNoticeStyle}</style>
     }
     #yh-next-app .yhn-html-body .yhn-attach-btn:active { transform: scale(0.96); }
 
-    /* 投票卡片（分段占比总览条 + 全行柔和渐变进度条，兼容浅/深色） */
+    /* 投票卡片（Apple HIG 极简克制美学：单一系统蓝聚焦领先项 + 无框柔和轨道 + 充裕留白） */
     .yhn-vote-card {
-      margin: 16px 0 6px;
+      margin: 18px 0 8px;
       border-radius: 16px;
-      border: 1px solid var(--yhn-border);
+      border: 1px solid rgba(15, 23, 42, 0.08);
       background: var(--yhn-card);
-      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.04);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 6px 20px rgba(15, 23, 42, 0.04);
       overflow: hidden;
     }
     #yh-next-app.yhn-dark .yhn-vote-card {
-      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.26);
+      border-color: rgba(255, 255, 255, 0.09);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.28);
     }
     .yhn-vote-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      padding: 11px 16px;
-      background: var(--yhn-card-alt);
-      border-bottom: 1px solid var(--yhn-border);
+      gap: 12px;
+      padding: 16px 18px 10px;
+    }
+    .yhn-vote-head-text {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
     }
     .yhn-vote-title {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      font-size: 13.5px;
-      font-weight: 700;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
       color: var(--yhn-text);
-      min-width: 0;
+      line-height: 1.3;
     }
-    .yhn-vote-title svg { color: #2563eb; flex-shrink: 0; }
-    #yh-next-app.yhn-dark .yhn-vote-title svg { color: #60a5fa; }
+    .yhn-vote-sub {
+      font-size: 12px;
+      color: var(--yhn-text-muted);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.3;
+    }
     .yhn-vote-head-actions {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       flex-shrink: 0;
     }
-    .yhn-vote-head-btn {
-      border: 1px solid var(--yhn-border);
-      background: var(--yhn-card);
+    .yhn-vote-pill-btn {
+      border: none;
+      background: rgba(118, 118, 128, 0.10);
       color: var(--yhn-text-sub);
-      border-radius: 8px;
-      padding: 4px 10px;
-      font-size: 11.5px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.15s;
-    }
-    .yhn-vote-head-btn:hover,
-    .yhn-vote-head-btn.is-active {
-      border-color: rgba(37, 99, 235, 0.35);
-      color: #2563eb;
-      background: rgba(37, 99, 235, 0.08);
-    }
-    #yh-next-app.yhn-dark .yhn-vote-head-btn:hover,
-    #yh-next-app.yhn-dark .yhn-vote-head-btn.is-active {
-      border-color: rgba(96, 165, 250, 0.42);
-      color: #93c5fd;
-      background: rgba(96, 165, 250, 0.14);
-    }
-    .yhn-vote-stack-wrap {
-      padding: 12px 14px 2px;
-    }
-    .yhn-vote-stack {
-      display: flex;
-      gap: 2.5px;
-      height: 10px;
       border-radius: 999px;
-      overflow: hidden;
-      background: var(--yhn-card-alt);
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
     }
-    .yhn-vote-stack-seg {
-      height: 100%;
-      min-width: 4px;
-      border-radius: 2px;
-      transition: opacity 0.18s, transform 0.18s;
+    .yhn-vote-pill-btn:hover {
+      background: rgba(118, 118, 128, 0.16);
+      color: var(--yhn-text);
     }
-    .yhn-vote-stack-seg:first-child { border-radius: 999px 2px 2px 999px; }
-    .yhn-vote-stack-seg:last-child { border-radius: 2px 999px 999px 2px; }
-    .yhn-vote-stack-seg:only-child { border-radius: 999px; }
-    .yhn-vote-stack-seg:hover { opacity: 0.82; }
+    .yhn-vote-pill-btn.is-active {
+      background: rgba(0, 122, 255, 0.12);
+      color: #007aff;
+      font-weight: 600;
+    }
+    .yhn-vote-pill-btn:active { transform: scale(0.96); }
+    #yh-next-app.yhn-dark .yhn-vote-pill-btn {
+      background: rgba(255, 255, 255, 0.08);
+      color: #cbd5e1;
+    }
+    #yh-next-app.yhn-dark .yhn-vote-pill-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+    }
+    #yh-next-app.yhn-dark .yhn-vote-pill-btn.is-active {
+      background: rgba(10, 132, 255, 0.22);
+      color: #60a5fa;
+    }
     .yhn-vote-list {
-      padding: 12px 14px 14px;
+      padding: 4px 18px 16px;
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
-    .yhn-vote-opt-card {
+    /* 未投票选项行：无硬边框、44px 舒适触控区 */
+    .yhn-vote-opt-row {
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 10px 12px;
-      border-radius: 11px;
-      border: 1px solid var(--yhn-border);
-      background: var(--yhn-card-alt);
-      transition: border-color 0.16s, background 0.16s, transform 0.12s;
+      gap: 11px;
+      min-height: 44px;
+      padding: 9px 10px 9px 14px;
+      border-radius: 12px;
+      background: rgba(118, 118, 128, 0.06);
+      transition: background 0.16s ease;
     }
-    .yhn-vote-opt-card:hover {
-      border-color: rgba(37, 99, 235, 0.34);
-      background: var(--v-bg, rgba(37, 99, 235, 0.06));
+    .yhn-vote-opt-row:hover {
+      background: rgba(0, 122, 255, 0.08);
     }
-    #yh-next-app.yhn-dark .yhn-vote-opt-card:hover {
-      background: var(--v-dark-bg, rgba(96, 165, 250, 0.10));
+    #yh-next-app.yhn-dark .yhn-vote-opt-row {
+      background: rgba(255, 255, 255, 0.05);
     }
-    .yhn-vote-res-card {
+    #yh-next-app.yhn-dark .yhn-vote-opt-row:hover {
+      background: rgba(10, 132, 255, 0.14);
+    }
+    .yhn-vote-radio {
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(118, 118, 128, 0.42);
+      flex-shrink: 0;
+      transition: border-color 0.16s ease;
+    }
+    .yhn-vote-opt-row:hover .yhn-vote-radio {
+      border-color: #007aff;
+    }
+    #yh-next-app.yhn-dark .yhn-vote-opt-row:hover .yhn-vote-radio {
+      border-color: #0a84ff;
+    }
+    /* 结果/预览选项行：单层丝滑全行填充条 */
+    .yhn-vote-res-row {
       position: relative;
-      border-radius: 11px;
-      border: 1px solid var(--yhn-border);
-      background: var(--yhn-card-alt);
+      border-radius: 12px;
+      background: rgba(118, 118, 128, 0.06);
       overflow: hidden;
-      transition: border-color 0.16s, box-shadow 0.16s;
     }
-    .yhn-vote-res-card.is-leading {
-      border-color: rgba(13, 148, 136, 0.34);
-      box-shadow: 0 2px 10px rgba(13, 148, 136, 0.08);
+    #yh-next-app.yhn-dark .yhn-vote-res-row {
+      background: rgba(255, 255, 255, 0.05);
     }
-    #yh-next-app.yhn-dark .yhn-vote-res-card.is-leading {
-      border-color: rgba(45, 212, 191, 0.35);
-      box-shadow: 0 2px 12px rgba(45, 212, 191, 0.10);
-    }
-    .yhn-vote-res-card:hover {
-      border-color: var(--v-bar, #3b82f6);
-    }
-    .yhn-vote-res-bg {
+    .yhn-vote-res-fill {
       position: absolute;
       inset: 0 auto 0 0;
-      background: var(--v-bg, rgba(37, 99, 235, 0.10));
+      border-radius: 12px;
+      background: rgba(118, 118, 128, 0.13);
       pointer-events: none;
-      transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: width 0.55s cubic-bezier(0.25, 1, 0.5, 1);
     }
-    #yh-next-app.yhn-dark .yhn-vote-res-bg {
-      background: var(--v-dark-bg, rgba(96, 165, 250, 0.14));
+    #yh-next-app.yhn-dark .yhn-vote-res-fill {
+      background: rgba(255, 255, 255, 0.10);
     }
-    .yhn-vote-res-content {
+    .yhn-vote-res-row.is-leading .yhn-vote-res-fill {
+      background: rgba(0, 122, 255, 0.15);
+    }
+    #yh-next-app.yhn-dark .yhn-vote-res-row.is-leading .yhn-vote-res-fill {
+      background: rgba(10, 132, 255, 0.25);
+    }
+    .yhn-vote-res-inner {
       position: relative;
       z-index: 1;
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 11px 13px 13px;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 44px;
+      padding: 10px 14px;
     }
-    .yhn-vote-res-bar {
-      position: absolute;
-      left: 0;
-      bottom: 0;
-      height: 3.5px;
-      background: var(--v-bar, #2563eb);
-      border-radius: 0 999px 999px 0;
-      pointer-events: none;
-      transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    .yhn-vote-res-left {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
     }
-    .yhn-vote-dot {
-      width: 24px;
-      height: 24px;
-      border-radius: 8px;
-      background: var(--v-bg, rgba(37, 99, 235, 0.10));
-      color: var(--v-text, #1d4ed8);
-      font-size: 11.5px;
-      font-weight: 800;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
+    .yhn-vote-idx {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--yhn-text-muted);
       font-variant-numeric: tabular-nums;
-      box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.05);
+      flex-shrink: 0;
     }
-    #yh-next-app.yhn-dark .yhn-vote-dot {
-      background: var(--v-dark-bg, rgba(96, 165, 250, 0.16));
-      color: var(--v-dark-text, #93c5fd);
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    .yhn-vote-res-row.is-leading .yhn-vote-idx {
+      color: #007aff;
+      font-weight: 600;
+    }
+    #yh-next-app.yhn-dark .yhn-vote-res-row.is-leading .yhn-vote-idx {
+      color: #60a5fa;
     }
     .yhn-vote-label {
       flex: 1;
       min-width: 0;
-      font-size: 13.5px;
+      font-size: 14px;
+      font-weight: 450;
       color: var(--yhn-text);
-      line-height: 1.45;
+      line-height: 1.42;
       word-break: break-word;
     }
-    .yhn-vote-res-card.is-leading .yhn-vote-label {
+    .yhn-vote-res-row.is-leading .yhn-vote-label {
       font-weight: 600;
     }
-    .yhn-vote-lead-tag {
+    .yhn-vote-res-right {
       display: inline-flex;
-      align-items: center;
-      margin-left: 6px;
-      padding: 1px 6px;
-      border-radius: 999px;
-      font-size: 10.5px;
-      font-weight: 700;
-      color: var(--v-text, #0f766e);
-      background: var(--yhn-card);
-      border: 1px solid rgba(13, 148, 136, 0.28);
-      vertical-align: 1px;
-    }
-    #yh-next-app.yhn-dark .yhn-vote-lead-tag {
-      color: var(--v-dark-text, #5eead4);
-      border-color: rgba(45, 212, 191, 0.35);
-    }
-    .yhn-vote-stat {
-      display: inline-flex;
-      flex-direction: column;
-      align-items: flex-end;
-      line-height: 1.2;
+      align-items: baseline;
+      gap: 6px;
       flex-shrink: 0;
       font-variant-numeric: tabular-nums;
     }
-    .yhn-vote-stat b {
+    .yhn-vote-pct {
       font-size: 14px;
-      font-weight: 800;
-      color: var(--v-text, #1d4ed8);
+      font-weight: 600;
+      color: var(--yhn-text);
     }
-    #yh-next-app.yhn-dark .yhn-vote-stat b {
-      color: var(--v-dark-text, #93c5fd);
+    .yhn-vote-res-row.is-leading .yhn-vote-pct {
+      color: #007aff;
+      font-weight: 700;
     }
-    .yhn-vote-stat em {
-      font-style: normal;
-      font-size: 11px;
-      font-weight: 500;
+    #yh-next-app.yhn-dark .yhn-vote-res-row.is-leading .yhn-vote-pct {
+      color: #60a5fa;
+    }
+    .yhn-vote-cnt {
+      font-size: 12px;
       color: var(--yhn-text-muted);
-      margin-top: 1px;
+      min-width: 34px;
+      text-align: right;
     }
     .yhn-vote-submit-btn {
       height: 30px;
       padding: 0 14px;
-      border-radius: 9px;
-      border: 1px solid rgba(37, 99, 235, 0.22);
-      background: var(--yhn-card);
-      color: #1d4ed8;
-      font-size: 12px;
+      border-radius: 999px;
+      border: none;
+      background: #007aff;
+      color: #fff;
+      font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
       flex-shrink: 0;
-      transition: all 0.15s;
+      transition: background 0.15s ease, transform 0.12s ease, opacity 0.15s ease;
     }
     .yhn-vote-submit-btn:hover:not(:disabled) {
-      background: #2563eb;
-      border-color: #2563eb;
-      color: #fff;
-      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22);
+      background: #0066d6;
     }
-    .yhn-vote-submit-btn:disabled { opacity: 0.6; cursor: wait; }
+    .yhn-vote-submit-btn:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+    .yhn-vote-submit-btn:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
     #yh-next-app.yhn-dark .yhn-vote-submit-btn {
-      background: rgba(96, 165, 250, 0.14);
-      border-color: rgba(96, 165, 250, 0.28);
-      color: #93c5fd;
+      background: #0a84ff;
     }
     #yh-next-app.yhn-dark .yhn-vote-submit-btn:hover:not(:disabled) {
-      background: #3b82f6;
-      border-color: #3b82f6;
-      color: #fff;
+      background: #409cff;
     }
     .yhn-vote-foot {
-      padding: 8px 16px;
-      background: var(--yhn-card-alt);
-      border-top: 1px solid var(--yhn-border);
-      font-size: 11.5px;
+      padding: 0 18px 14px;
+      font-size: 12px;
       color: var(--yhn-text-muted);
     }
 
