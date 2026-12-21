@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.2
+// @version      1.11.10-beta.3
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.2';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.3';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1030,6 +1030,90 @@
     el.textContent = text;
     toastBox.appendChild(el);
     setTimeout(() => el.remove(), 3000);
+  }
+
+  function parseReplyRewards(rawText = '', payload = null) {
+    const pieces = [];
+    if (rawText) pieces.push(String(rawText));
+    if (payload && typeof payload === 'object') {
+      ['toast', 'message', 'msg', 'tip', 'notice', 'reward'].forEach((k) => {
+        if (typeof payload[k] === 'string' && payload[k].trim()) pieces.push(payload[k]);
+      });
+    }
+    const cleanText = pieces
+      .join(' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const chips = [];
+    const seen = new Set();
+    const pushChip = (kind, label, amount) => {
+      const key = `${kind}:${amount}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      chips.push({ kind, label, amount });
+    };
+
+    // 结构化数字字段优先（兼容新版 JSON 字段）
+    if (payload && typeof payload === 'object') {
+      const expVal = Number(payload.exp ?? payload.addExp ?? payload.experience ?? 0);
+      if (expVal > 0) pushChip('exp', '经验', `+${expVal}`);
+      const moneyVal = Number(payload.money ?? payload.yaojing ?? payload.addMoney ?? payload.rewardMoney ?? 0);
+      if (moneyVal > 0) pushChip('coin', '妖晶', `+${moneyVal}`);
+    }
+
+    // 文本正则提取（兼容原版回帖提示：经验+30 / 获得经验30 / 妖晶+50 / 抢到50妖晶 / 礼金+20 等）
+    const expRe = /(?:经验(?:值)?\s*[+＋加]\s*(\d+)|获得\s*(\d+)\s*点?经验|经验\s*[:：]?\s*\+?(\d+))/g;
+    let m;
+    while ((m = expRe.exec(cleanText))) {
+      const n = m[1] || m[2] || m[3];
+      if (n && Number(n) > 0) pushChip('exp', '经验', `+${n}`);
+    }
+    const coinRe = /(?:(?:妖晶|礼金|肉|金币)\s*[+＋加]\s*(\d+)|(?:获得|抢到|收到)\s*(\d+)\s*(?:个|枚)?(?:妖晶|礼金|肉|金币))/g;
+    while ((m = coinRe.exec(cleanText))) {
+      const n = m[1] || m[2];
+      const unit = /礼金/.test(m[0]) ? '礼金' : '妖晶';
+      if (n && Number(n) > 0) pushChip('coin', unit, `+${n}`);
+    }
+
+    // 若文本中未匹配到数值奖励，但带有简洁有意义的提示语，保留为附加说明
+    let extraNote = '';
+    if (!chips.length && cleanText) {
+      const stripped = cleanText
+        .replace(/回复成功[!！。，,\s]*/g, '')
+        .replace(/返回主题|查看回复|正在跳转.*/g, '')
+        .trim();
+      if (stripped && stripped.length <= 36) extraNote = stripped;
+    }
+    return { chips, extraNote };
+  }
+
+  function showReplyRewardToast(floor, rawText = '', payload = null) {
+    if (!toastBox) return;
+    const { chips, extraNote } = parseReplyRewards(rawText, payload);
+    const el = document.createElement('div');
+    el.className = 'yhn-reward-toast';
+    const checkSvg = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+    const chipsHtml = chips.map((c) => `
+      <span class="yhn-reward-chip is-${c.kind}">
+        <span class="yhn-reward-chip-label">${escHtml(c.label)}</span>
+        <span class="yhn-reward-chip-val">${escHtml(c.amount)}</span>
+      </span>
+    `).join('');
+
+    el.innerHTML = `
+      <span class="yhn-reward-check">${checkSvg}</span>
+      <span class="yhn-reward-title">回复成功</span>
+      ${floor ? `<span class="yhn-reward-floor">#${escHtml(floor)}楼</span>` : ''}
+      ${chipsHtml ? `<span class="yhn-reward-chips">${chipsHtml}</span>` : ''}
+      ${extraNote ? `<span class="yhn-reward-note">${escHtml(extraNote)}</span>` : ''}
+    `;
+    toastBox.appendChild(el);
+    setTimeout(() => {
+      el.classList.add('is-leaving');
+      setTimeout(() => el.remove(), 260);
+    }, 3400);
   }
 
   function applyThemeAndStyle() {
@@ -3079,7 +3163,7 @@
         keepNativeReplyBoxAlive(state.replyIframeUrl === prevIframeUrl);
         const newestFloor = parsed[0].floor;
         const rewardMsg = (payload.toast || payload.message || '').replace(/<[^>]+>/g, '').trim();
-        showToast(rewardMsg ? `回复成功（#${newestFloor}楼）：${rewardMsg}` : `回复成功！已刷新 #${newestFloor} 楼`, 'success');
+        showReplyRewardToast(newestFloor, rewardMsg, payload);
         setTimeout(() => isCurrent(p) && jumpToFloor(newestFloor), 120);
         return;
       }
@@ -3182,7 +3266,7 @@
     });
   }
 
-  async function refreshLatestReplies(highlightNewest = false, expectedBaseFloor = null) {
+  async function refreshLatestReplies(highlightNewest = false, expectedBaseFloor = null, rewardText = '') {
     const p = state.post;
     if (!p || !p.id) return false;
     const prevMaxFloor = expectedBaseFloor !== null
@@ -3210,7 +3294,7 @@
         updateReplyBox();
         keepNativeReplyBoxAlive(state.replyIframeUrl === prevIframeUrl);
         if (highlightNewest) {
-          showToast(`回复成功！已刷新 #${newMaxFloor} 楼`, 'success');
+          showReplyRewardToast(newMaxFloor, rewardText);
           setTimeout(() => isCurrent(p) && jumpToFloor(newMaxFloor), 140);
         }
         return true;
@@ -3232,9 +3316,10 @@
       // 只要刚才用户手动提交过回复（无论妖火跳转到提示页还是直接重定向回 book_re.aspx），都立刻刷新最新回复！
       if (state.iframeSubmitted || isSuccessPage) {
         const needReload = isSuccessPage || (state.iframeSubmitted && !hasForm);
+        const rewardHint = isSuccessPage ? bodyText.slice(0, 260) : '';
         state.iframeSubmitted = false;
         state.replyTarget = null;
-        refreshLatestReplies(true);
+        refreshLatestReplies(true, null, rewardHint);
         if (needReload) {
           mountNativeReplyIframe(true);
           return;
@@ -7863,6 +7948,102 @@ ${endNoticeStyle}</style>
     .yhn-msg.success { background: #16a34a; }
     .yhn-msg.warning { background: #d97706; }
     .yhn-msg.error { background: #dc2626; }
+    /* 回帖成功奖励毛玻璃胶囊（经验+30 / 妖晶+xx 美化展示） */
+    @keyframes yhnRewardIn {
+      0% { opacity: 0; transform: translateY(14px) scale(0.94); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .yhn-reward-toast {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 7px;
+      padding: 8px 14px 8px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.90);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.06);
+      color: #0f172a;
+      font-size: 13px;
+      line-height: 1.3;
+      animation: yhnRewardIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition: opacity 0.24s ease, transform 0.24s ease;
+    }
+    .yhn-reward-toast.is-leaving {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.96);
+    }
+    #yh-next-app.yhn-dark .yhn-reward-toast {
+      background: rgba(28, 32, 42, 0.88);
+      border-color: rgba(255, 255, 255, 0.12);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+      color: #f8fafc;
+    }
+    .yhn-reward-check {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: rgba(16, 185, 129, 0.14);
+      color: #059669;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    #yh-next-app.yhn-dark .yhn-reward-check {
+      background: rgba(52, 211, 153, 0.18);
+      color: #34d399;
+    }
+    .yhn-reward-title {
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .yhn-reward-floor {
+      font-size: 12px;
+      font-weight: 500;
+      color: #64748b;
+      font-variant-numeric: tabular-nums;
+    }
+    #yh-next-app.yhn-dark .yhn-reward-floor { color: #94a3b8; }
+    .yhn-reward-chips {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .yhn-reward-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .yhn-reward-chip.is-exp {
+      background: rgba(0, 122, 255, 0.12);
+      color: #007aff;
+    }
+    .yhn-reward-chip.is-coin {
+      background: rgba(245, 158, 11, 0.14);
+      color: #b45309;
+    }
+    #yh-next-app.yhn-dark .yhn-reward-chip.is-exp {
+      background: rgba(10, 132, 255, 0.22);
+      color: #60a5fa;
+    }
+    #yh-next-app.yhn-dark .yhn-reward-chip.is-coin {
+      background: rgba(251, 191, 36, 0.18);
+      color: #fbbf24;
+    }
+    .yhn-reward-note {
+      font-size: 12px;
+      color: #475569;
+    }
+    #yh-next-app.yhn-dark .yhn-reward-note { color: #cbd5e1; }
 
     .yhn-about ul { padding-left: 18px; margin: 8px 0; }
     .yhn-about li { margin: 6px 0; }
