@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.9-beta.13
+// @version      1.11.10-beta.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.9-beta.13';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.1';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -141,6 +141,7 @@
       collapseEatMeatReplies: true,
       voteAutoPreview: false,
       voteAutoSort: true,
+      autoRefreshReplies: true,
       openMode: 'modal', // modal | newTab | default
       commentDisplayType: CommentDisplayType.FloorInFloorNoCallUser,
       newTabOpenActive: false,
@@ -963,7 +964,7 @@
         const ref = r.replyFloor > 0 && byFloor.get(r.replyFloor);
         if (ref && !r.replyUsers.length) r.replyUsers = [ref.username];
         const parent = r.replyFloor < r.floor && ref;
-        const item = { ...r, children: [], level: parent ? parent.level + 1 : 0, replyCount: 0 };
+        const item = { ...r, children: [], level: parent ? parent.level + 1 : 0, replyCount: 0, latestFloor: r.floor };
         byFloor.set(r.floor, item);
         maxLevel = Math.max(maxLevel, item.level);
         if (parent) {
@@ -972,10 +973,14 @@
           roots.push(item);
         }
       }
-      // 父楼号严格小于子楼号，逆序时子树计数已完整。
+      // 父楼号严格小于子楼号，逆序时子树计数与最新活跃楼层均已完整。
       for (let i = sorted.length - 1; i >= 0; i--) {
         const item = byFloor.get(sorted[i].floor);
-        if (item.level) byFloor.get(item.replyFloor).replyCount += item.replyCount + 1;
+        if (item.level) {
+          const pNode = byFloor.get(item.replyFloor);
+          pNode.replyCount += item.replyCount + 1;
+          if (item.latestFloor > pNode.latestFloor) pNode.latestFloor = item.latestFloor;
+        }
       }
       return Object.assign(post, { replyList: sorted, replyCount: sorted.length, nestedReplies: roots, byFloor, maxLevel });
     }
@@ -1203,7 +1208,8 @@
         return node.level ? { ...r, isDup: true } : node;
       });
     } else if (dt === CommentDisplayType.New) {
-      out = replyList.slice().reverse();
+      // 最新视图兼容楼中楼：按整棵楼中楼树中最新活跃楼层倒序排列（最新独立回复或刚被追评的对话置顶）
+      out = nestedReplies.slice().sort((a, b) => ((b.latestFloor || b.floor) - (a.latestFloor || a.floor)) || (b.floor - a.floor));
     } else if (dt === CommentDisplayType.OnlyOp) {
       state.dupCollapsedCount = 0;
       return replyList.filter((r) => visible(r) && (r.isOp || (member.username && r.username === member.username)));
@@ -1396,7 +1402,8 @@
 
   function renderComment(c, view, colorMap) {
     const collapsed = state.collapsedFloors.has(c.floor);
-    const useClean = state.config.commentDisplayType === CommentDisplayType.FloorInFloorNoCallUser;
+    const useClean = state.config.commentDisplayType === CommentDisplayType.FloorInFloorNoCallUser ||
+      state.config.commentDisplayType === CommentDisplayType.New;
     const html = useClean ? c.hideCallUserReplyContent : c.reply_content;
     const tagKey = c.uid || c.username;
     const children = visibleChildren(c);
@@ -1831,6 +1838,13 @@
         body.classList.remove('yhn-collapse-mask');
         body.innerHTML = state.post.contentHtml || '<i>（暂无正文）</i>';
         enhanceContent(wrap);
+      }
+    }
+    if (key === 'autoRefreshReplies') {
+      if (state.config.autoRefreshReplies && (state.showDetail || state.isStandalone) && state.post.id) {
+        scheduleAutoReplyPolling(state.post);
+      } else {
+        stopAutoReplyPolling();
       }
     }
     if (key === 'voteAutoPreview' || key === 'voteAutoSort') {
@@ -2750,7 +2764,66 @@
   let slowLoadingTimer = null;
   let ignorePopstateTimer = null;
 
+  let autoReplyPollTimer = null;
+  let autoReplyPolling = false;
+
+  function stopAutoReplyPolling() {
+    clearTimeout(autoReplyPollTimer);
+    autoReplyPollTimer = null;
+    autoReplyPolling = false;
+  }
+
+  function scheduleAutoReplyPolling(post) {
+    clearTimeout(autoReplyPollTimer);
+    autoReplyPollTimer = null;
+    if (!state.config.autoRefreshReplies || !post || !post.id || !post.classid) return;
+    if (!isCurrent(post) || (!state.showDetail && !state.isStandalone)) return;
+    autoReplyPollTimer = setTimeout(() => pollNewReplies(post), 20000);
+  }
+
+  async function pollNewReplies(post) {
+    if (!state.config.autoRefreshReplies || !isCurrent(post) || (!state.showDetail && !state.isStandalone)) {
+      stopAutoReplyPolling();
+      return;
+    }
+    if (document.hidden || state.detailLoading || state.bgFetchingPages || state.loadingMore || autoReplyPolling) {
+      scheduleAutoReplyPolling(post);
+      return;
+    }
+    autoReplyPolling = true;
+    try {
+      const { replies, totalPages } = await YaohuoParser.fetchReplyPage(post, 1, state.fetchController?.signal);
+      if (!isCurrent(post)) return;
+      flushPages(post);
+      const newReplies = replies.filter((r) => !post.byFloor.has(r.floor));
+      if (newReplies.length) {
+        YaohuoParser.buildReplyTrees(post, post.replyList.concat(newReplies));
+        post.totalPages = Math.max(post.totalPages, totalPages || 1);
+        post.totalReplies = Math.max(post.totalReplies, post.replyCount);
+        renderCommentsOnly();
+        if (modalOverlay) {
+          newReplies.forEach((nr) => {
+            const el = modalOverlay.querySelector(`.yhn-comment[data-floor="${nr.floor}"]`);
+            if (el) {
+              el.classList.add('yhn-new-reply-flash');
+              setTimeout(() => el.classList.remove('yhn-new-reply-flash'), 2400);
+            }
+          });
+        }
+        showToast(`已自动加载 ${newReplies.length} 条新回复`, 'success');
+      }
+    } catch (_) {
+      // 静默忽略后台轮询偶发超时，等待下轮
+    } finally {
+      autoReplyPolling = false;
+      if (isCurrent(post) && state.config.autoRefreshReplies && (state.showDetail || state.isStandalone)) {
+        scheduleAutoReplyPolling(post);
+      }
+    }
+  }
+
   function resetDetailJobs() {
+    stopAutoReplyPolling();
     replyRefreshTimers.forEach(clearTimeout);
     replyRefreshTimers = [];
     clearTimeout(slowLoadingTimer);
@@ -2853,6 +2926,7 @@
       state.bgFetchingPages = !!post.classid && post.hasMorePages && (missingFirst || autoLimit() > 1);
       renderPostDetail();
       resetPostScrollTop(post);
+      scheduleAutoReplyPolling(post);
       if (state.bgFetchingPages) return loadPages('auto');
     } catch (err) {
       if (!isCurrent(post)) return;
@@ -3888,6 +3962,7 @@
         <div class="yhn-row"><span>派币帖自动折叠「吃肉」灌水回复</span>${sw('collapseEatMeatReplies', c.collapseEatMeatReplies)}</div>
         <div class="yhn-row"><span>投票帖未投票时默认预览结果</span>${sw('voteAutoPreview', c.voteAutoPreview)}</div>
         <div class="yhn-row"><span>投票结果默认按票数从多到少排序</span>${sw('voteAutoSort', c.voteAutoSort)}</div>
+        <div class="yhn-row"><span>打开帖子时自动刷新新回复</span>${sw('autoRefreshReplies', c.autoRefreshReplies)}</div>
         <div class="yhn-row">
           <span>单次自动拉取最大页数（防频控）</span>
           <input type="number" min="1" max="15" class="yhn-input small" data-cfg-input="maxAutoFetchPages" value="${c.maxAutoFetchPages}" />
@@ -6931,6 +7006,14 @@ ${endNoticeStyle}</style>
       padding: 0 18px 14px;
       font-size: 12px;
       color: var(--yhn-text-muted);
+    }
+    @keyframes yhnNewReplyPulse {
+      0% { background: rgba(0, 122, 255, 0.14); }
+      100% { background: transparent; }
+    }
+    .yhn-comment.yhn-new-reply-flash {
+      border-radius: 10px;
+      animation: yhnNewReplyPulse 2.2s ease-out;
     }
 
     /* 类 Telegram 多图宫格自动折叠（含竖长图横排并列优化） */
