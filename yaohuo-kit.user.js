@@ -139,6 +139,8 @@
       autoCollapseImages: true,
       groupDuplicateReplies: true,
       collapseEatMeatReplies: true,
+      voteAutoPreview: false,
+      voteAutoSort: true,
       openMode: 'modal', // modal | newTab | default
       commentDisplayType: CommentDisplayType.FloorInFloorNoCallUser,
       newTabOpenActive: false,
@@ -1831,6 +1833,17 @@
         enhanceContent(wrap);
       }
     }
+    if (key === 'voteAutoPreview' || key === 'voteAutoSort') {
+      if (state.post.vote) {
+        if (key === 'voteAutoPreview' && !state.post.vote.hasVoted) {
+          state.post.vote.previewMode = state.post.vote.totalVotes > 0 && !!state.config.voteAutoPreview;
+        }
+        if (key === 'voteAutoSort') {
+          state.post.vote.sortByVotes = !!state.config.voteAutoSort;
+        }
+        updateVoteSlot();
+      }
+    }
     if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','groupDuplicateReplies','collapseEatMeatReplies','showToolbar','commentDisplayType','replyTimeFormat','redditLineMode'].includes(key)) {
       renderCommentsOnly();
       if (key === 'replyTimeFormat' && state.showRelation && state.relationTarget) {
@@ -1921,8 +1934,8 @@
       message,
       totalVotes,
       options,
-      previewMode: false,
-      sortByVotes: false,
+      previewMode: !hasVoted && totalVotes > 0 && !!state.config.voteAutoPreview,
+      sortByVotes: !!state.config.voteAutoSort,
       submitting: false,
     };
   }
@@ -1939,7 +1952,7 @@
 
     const headActions = [];
     if (!vote.hasVoted && vote.totalVotes > 0) {
-      headActions.push(`<button type="button" class="yhn-vote-pill-btn ${vote.previewMode ? 'is-active' : ''}" data-vote-preview="1">${vote.previewMode ? '返回投票' : '查看结果'}</button>`);
+      headActions.push(`<button type="button" class="yhn-vote-pill-btn ${vote.previewMode ? 'is-active' : ''}" data-vote-preview="1">${vote.previewMode ? '去投票' : '查看结果'}</button>`);
     }
     if (showResult && vote.options.length > 1) {
       headActions.push(`<button type="button" class="yhn-vote-pill-btn ${vote.sortByVotes ? 'is-active' : ''}" data-vote-sort="1">${vote.sortByVotes ? '默认顺序' : '按票数'}</button>`);
@@ -3873,6 +3886,8 @@
         <div class="yhn-row"><span>多图自动折叠为类 TG 宫格（支持灯箱切图）</span>${sw('autoCollapseImages', c.autoCollapseImages)}</div>
         <div class="yhn-row"><span>相同/复读回复自动聚合折叠（≥3条生效）</span>${sw('groupDuplicateReplies', c.groupDuplicateReplies)}</div>
         <div class="yhn-row"><span>派币帖自动折叠「吃肉」灌水回复</span>${sw('collapseEatMeatReplies', c.collapseEatMeatReplies)}</div>
+        <div class="yhn-row"><span>投票帖未投票时默认预览结果</span>${sw('voteAutoPreview', c.voteAutoPreview)}</div>
+        <div class="yhn-row"><span>投票结果默认按票数从多到少排序</span>${sw('voteAutoSort', c.voteAutoSort)}</div>
         <div class="yhn-row">
           <span>单次自动拉取最大页数（防频控）</span>
           <input type="number" min="1" max="15" class="yhn-input small" data-cfg-input="maxAutoFetchPages" value="${c.maxAutoFetchPages}" />
