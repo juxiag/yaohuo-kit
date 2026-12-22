@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.8
+// @version      1.11.10-beta.9
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.8';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.9';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3608,14 +3608,19 @@
     const list = state.post.replyList;
     const firstFloor = list[0] && list[0].floor ? list[0].floor : 1;
     return `
-      <div class="yhn-progress-rail" title="悬停预览楼层，拖动或点击精准定位">
+      <div class="yhn-progress-rail" title="悬停展开时间轴，拖动或点击精准定位">
         <div class="yhn-pr-popover" aria-hidden="true"></div>
-        <div class="yhn-pr-count">1 / ${list.length}</div>
-        <div class="yhn-pr-track" data-progress-track="1">
-          <div class="yhn-pr-fill"></div>
-          <div class="yhn-pr-thumb"></div>
+        <div class="yhn-pr-pill">
+          <div class="yhn-pr-pct">0%</div>
+          <div class="yhn-pr-floor">#${firstFloor}</div>
         </div>
-        <div class="yhn-pr-floor">#${firstFloor}</div>
+        <div class="yhn-pr-drawer">
+          <div class="yhn-pr-count">1 / ${list.length}</div>
+          <div class="yhn-pr-track" data-progress-track="1">
+            <div class="yhn-pr-fill"></div>
+            <div class="yhn-pr-thumb"></div>
+          </div>
+        </div>
       </div>
     `;
   }
@@ -3686,28 +3691,33 @@
     const data = state.post.byFloor && state.post.byFloor.get(floor);
     const author = (data && data.username) || '';
     const timeStr = (data && data.date) ? formatReplyDate(data.date) : '';
-    const total = state.post.replyList.length;
+    const visibleTotal = nodes.length;
 
     if (pop) {
       pop.innerHTML = `
         <div class="yhn-pr-pop-top"><b>#${floor}楼</b>${author ? `<span>${escHtml(author)}</span>` : ''}</div>
-        <div class="yhn-pr-pop-sub">第 ${targetIdx + 1} / ${total} 条${timeStr ? ` · ${escHtml(timeStr)}` : ''}</div>
+        <div class="yhn-pr-pop-sub">第 ${targetIdx + 1} / ${visibleTotal} 条${timeStr ? ` · ${escHtml(timeStr)}` : ''}</div>
       `;
-      const trackTop = rail.querySelector('.yhn-pr-track').offsetTop;
-      const trackH = rail.querySelector('.yhn-pr-track').offsetHeight || 132;
-      pop.style.top = `${Math.round(trackTop + ratio * trackH)}px`;
+      const trackEl = rail.querySelector('.yhn-pr-track');
+      const railRect = rail.getBoundingClientRect();
+      const trackRect = trackEl.getBoundingClientRect();
+      const relTop = (trackRect.top - railRect.top) + ratio * (trackRect.height || 132);
+      pop.style.top = `${Math.round(relTop)}px`;
       pop.classList.add('is-visible');
     }
     if (updateThumb) {
+      const pctNum = Math.round(ratio * 100);
       const pct = `${(ratio * 100).toFixed(1)}%`;
       const fillEl = rail.querySelector('.yhn-pr-fill');
       const thumbEl = rail.querySelector('.yhn-pr-thumb');
       const countEl = rail.querySelector('.yhn-pr-count');
       const floorEl = rail.querySelector('.yhn-pr-floor');
+      const pctEl = rail.querySelector('.yhn-pr-pct');
       if (fillEl) fillEl.style.height = pct;
       if (thumbEl) thumbEl.style.top = pct;
-      if (countEl) countEl.textContent = `${targetIdx + 1} / ${total}`;
+      if (countEl) countEl.textContent = `${targetIdx + 1} / ${visibleTotal}`;
       if (floorEl) floorEl.textContent = `#${floor}`;
+      if (pctEl) pctEl.textContent = `${pctNum}%`;
     }
   }
 
@@ -3726,24 +3736,26 @@
     }
     const rail = modalOverlay.querySelector('.yhn-progress-rail');
     const nodes = getProgressCommentNodes();
-    const total = state.post.replyList.length;
+    const visibleTotal = nodes.length;
     const countEl = rail && rail.querySelector('.yhn-pr-count');
     const floorEl = rail && rail.querySelector('.yhn-pr-floor');
+    const pctEl = rail && rail.querySelector('.yhn-pr-pct');
     const fillEl = rail && rail.querySelector('.yhn-pr-fill');
     const thumbEl = rail && rail.querySelector('.yhn-pr-thumb');
     const mbFillEl = modalOverlay.querySelector('.yhn-mb-progress-fill');
     const mbPillEl = modalOverlay.querySelector('.yhn-mb-progress-pill');
     const mbRangeEl = modalOverlay.querySelector('.yhn-mb-scrubber-range');
     const mbInfoEl = modalOverlay.querySelector('.yhn-mb-scrubber-info');
-    if (!nodes.length) {
-      if (countEl) countEl.textContent = `0 / ${total}`;
+    if (!visibleTotal) {
+      if (countEl) countEl.textContent = '0 / 0';
+      if (pctEl) pctEl.textContent = '0%';
       if (fillEl) fillEl.style.height = '0%';
       if (thumbEl) thumbEl.style.top = '0%';
       if (mbFillEl) mbFillEl.style.width = '0%';
-      if (mbPillEl) mbPillEl.textContent = `0 / ${total}`;
+      if (mbPillEl) mbPillEl.textContent = '0 / 0';
       if (!mbScrubDragging) {
         if (mbRangeEl) mbRangeEl.value = '0';
-        if (mbInfoEl) mbInfoEl.textContent = `第 0 / ${total} 条`;
+        if (mbInfoEl) mbInfoEl.textContent = '第 0 / 0 条';
       }
       return;
     }
@@ -3770,21 +3782,24 @@
     }
     if (scrollTop <= 2) idx = 0;
     else if (scrollTop >= scrollMax - 2) idx = nodes.length - 1;
-    const frac = nodes.length > 1 ? Math.max(0, Math.min(1, idx / (nodes.length - 1))) : 0;
+    // 采用真实连续滚动进度，避免补页或高低楼层交替时滑块生硬跳格
+    const frac = Math.max(0, Math.min(1, scrollTop / scrollMax));
+    const pctNum = Math.round(frac * 100);
     const floor = nodes[idx].dataset.floor || String(idx + 1);
-    const curIdx = Math.max(0, Math.min(idx, Math.max(0, total - 1)));
-    if (countEl) countEl.textContent = `${curIdx + 1} / ${total}`;
+    const curIdx = Math.max(0, Math.min(idx, visibleTotal - 1));
+    if (countEl) countEl.textContent = `${curIdx + 1} / ${visibleTotal}`;
     if (floorEl) floorEl.textContent = `#${floor}`;
+    if (pctEl) pctEl.textContent = `${pctNum}%`;
     if (fillEl) fillEl.style.height = `${(frac * 100).toFixed(1)}%`;
     if (thumbEl) thumbEl.style.top = `${(frac * 100).toFixed(1)}%`;
     if (mbFillEl) mbFillEl.style.width = `${(frac * 100).toFixed(1)}%`;
-    if (mbPillEl) mbPillEl.textContent = `${curIdx + 1} / ${total}`;
+    if (mbPillEl) mbPillEl.textContent = `${curIdx + 1} / ${visibleTotal}`;
     if (!mbScrubDragging) {
       if (mbRangeEl) {
-        mbRangeEl.max = String(Math.max(0, total - 1));
-        mbRangeEl.value = String(Math.max(0, Math.min(total - 1, curIdx)));
+        mbRangeEl.max = String(Math.max(0, visibleTotal - 1));
+        mbRangeEl.value = String(curIdx);
       }
-      if (mbInfoEl) mbInfoEl.textContent = `第 ${curIdx + 1} / ${total} 条 · #${floor}楼`;
+      if (mbInfoEl) mbInfoEl.textContent = `第 ${curIdx + 1} / ${visibleTotal} 条 · #${floor}楼`;
     }
   }
 
@@ -7848,17 +7863,62 @@ ${endNoticeStyle}</style>
     }
     .yhn-progress-rail {
       position: relative;
-      width: 48px;
-      padding: 8px 6px;
-      border-radius: 12px;
+      width: 40px;
+      padding: 6px 4px;
+      border-radius: 10px;
       background: var(--yhn-card);
       border: 1px solid var(--yhn-border);
       box-shadow: var(--yhn-shadow);
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 6px;
       user-select: none;
+      transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1), padding 0.2s ease, border-color 0.16s ease;
+    }
+    .yhn-progress-rail:hover,
+    .yhn-progress-rail.is-dragging {
+      width: 48px;
+      padding: 8px 6px;
+      border-color: rgba(0, 122, 255, 0.32);
+    }
+    .yhn-pr-pill {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      cursor: pointer;
+    }
+    .yhn-pr-pct {
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.15;
+      color: var(--yhn-text);
+      font-variant-numeric: tabular-nums;
+    }
+    .yhn-pr-drawer {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      max-height: 0;
+      opacity: 0;
+      overflow: hidden;
+      margin-top: 0;
+      transition: max-height 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease, margin-top 0.2s ease;
+    }
+    .yhn-progress-rail:hover .yhn-pr-drawer,
+    .yhn-progress-rail.is-dragging .yhn-pr-drawer {
+      max-height: 164px;
+      opacity: 1;
+      margin-top: 7px;
+    }
+    .yhn-progress-rail:hover .yhn-pr-fill,
+    .yhn-progress-rail:hover .yhn-pr-thumb {
+      transition: height 0.2s ease-out, top 0.2s ease-out;
+    }
+    .yhn-progress-rail.is-dragging .yhn-pr-fill,
+    .yhn-progress-rail.is-dragging .yhn-pr-thumb {
+      transition: none;
     }
     .yhn-progress-rail.is-dragging .yhn-pr-thumb {
       width: 13px;
@@ -7867,20 +7927,20 @@ ${endNoticeStyle}</style>
     }
     .yhn-pr-popover {
       position: absolute;
-      right: calc(100% + 10px);
+      right: calc(100% + 8px);
       top: 0;
-      transform: translateY(-50%) translateX(6px);
+      transform: translateY(-50%) translateX(5px);
       opacity: 0;
       pointer-events: none;
-      min-width: 136px;
-      max-width: 210px;
-      padding: 7px 11px;
-      border-radius: 11px;
-      background: rgba(255, 255, 255, 0.92);
+      min-width: 112px;
+      max-width: 174px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.94);
       backdrop-filter: blur(16px) saturate(160%);
       -webkit-backdrop-filter: blur(16px) saturate(160%);
       border: 1px solid rgba(15, 23, 42, 0.09);
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
       transition: opacity 0.14s ease, transform 0.14s ease;
       z-index: 30;
     }
