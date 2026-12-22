@@ -3415,6 +3415,7 @@
         state.replyTarget = null;
         refreshLatestReplies(true, null, rewardHint);
         if (needReload) {
+          iframe.classList.remove('is-ready');
           mountNativeReplyIframe(true);
           return;
         }
@@ -3547,6 +3548,7 @@
       };
       iframe.__yhnSyncHeight = syncHeight;
       syncHeight();
+      iframe.classList.add('is-ready');
       setTimeout(syncHeight, 250);
 
       if (!doc.__yhnObs) {
@@ -3573,6 +3575,7 @@
       iframe.className = 'yhn-reply-iframe';
       iframe.src = forceReload ? `${url}${url.includes('?') ? '&' : '?'}_yhn_r=${Date.now()}` : url;
       iframe.onload = () => styleReplyIframeDoc(iframe);
+      iframe.onerror = () => iframe.classList.add('is-ready');
       state.replyIframeEl = iframe;
       state.replyIframeUrl = url;
     } else {
@@ -7814,6 +7817,13 @@ ${endNoticeStyle}</style>
       display: block;
       background: transparent;
       overflow: hidden;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.14s ease;
+    }
+    .yhn-reply-iframe.is-ready {
+      opacity: 1;
+      visibility: visible;
     }
     .yhn-native-mounted {
       position: static !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important;
