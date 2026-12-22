@@ -3438,7 +3438,7 @@
           margin: 0 !important;
           padding: 2px !important;
           background: transparent !important;
-          color: ${dark ? '#e6edf3' : '#1e293b'} !important;
+          color: ${dark ? '#f1f5f9' : '#0f172a'} !important;
           overflow: hidden !important;
           font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif !important;
           -webkit-font-smoothing: antialiased;
@@ -3449,14 +3449,7 @@
         .sticky .replyother {
           display: none !important;
         }
-        .viewContent {
-          margin: 0 !important;
-          padding: 0 !important;
-          background: transparent !important;
-          border: none !important;
-          box-shadow: none !important;
-          overflow: visible !important;
-        }
+        .viewContent,
         .sticky {
           position: static !important;
           margin: 0 !important;
@@ -3465,53 +3458,133 @@
           box-shadow: none !important;
           border: none !important;
           overflow: visible !important;
+          color: ${dark ? '#f1f5f9' : '#0f172a'} !important;
+        }
+        .sticky form,
+        .sticky form > div,
+        .sticky label,
+        .sticky span {
+          color: ${dark ? '#e2e8f0' : '#1e293b'} !important;
+          opacity: 1 !important;
         }
         .sticky select,
         .sticky select[name="face"] {
-          background: ${dark ? '#21262d' : '#ffffff'} !important;
-          color: ${dark ? '#e6edf3' : '#1e293b'} !important;
-          border: 1px solid ${dark ? '#30363d' : '#cbd5e1'} !important;
-          border-radius: 6px !important;
-          padding: 3px 8px !important;
-          font-size: 13px !important;
-          outline: none !important;
-        }
-        .sticky label,
-        .sticky .reply-notify-label {
-          color: ${dark ? '#cbd5e1' : '#334155'} !important;
-          font-size: 13px !important;
-          opacity: 1 !important;
-        }
-        .ubb-box.reply {
+          height: 30px !important;
+          background: ${dark ? '#1e2530' : '#ffffff'} !important;
+          color: ${dark ? '#f1f5f9' : '#0f172a'} !important;
+          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
           border-radius: 8px !important;
-          border: 1px solid ${dark ? '#2a3441' : '#e2e8f0'} !important;
-          background: ${dark ? '#18202a' : '#ffffff'} !important;
-          overflow: visible !important;
-        }
-        .ubb-bar {
-          background: ${dark ? '#1f2a37' : '#f8fafc'} !important;
-          border-bottom: 1px solid ${dark ? '#2a3441' : '#e2e8f0'} !important;
-          border-radius: 8px 8px 0 0 !important;
-        }
-        .ubb-wys {
-          min-height: 96px !important;
-          color: ${dark ? '#e6edf3' : '#1e293b'} !important;
-          background: transparent !important;
-          font-size: 14px !important;
-        }
-        #replyActions { margin-top: 8px !important; }
-        .reply-submit-btn {
-          background: ${dark ? '#4c8dff' : '#2563eb'} !important;
-          color: #fff !important;
-          border: none !important;
-          border-radius: 6px !important;
-          padding: 6px 16px !important;
+          padding: 0 10px !important;
           font-size: 13px !important;
+          font-weight: 500 !important;
+          opacity: 1 !important;
+          vertical-align: middle !important;
+          outline: none !important;
+          transition: border-color 0.15s ease;
+        }
+        .sticky select:focus {
+          border-color: ${dark ? '#60a5fa' : '#007aff'} !important;
+        }
+        .sticky input[type="checkbox"] {
+          accent-color: ${dark ? '#0a84ff' : '#007aff'} !important;
+          width: 15px !important;
+          height: 15px !important;
+          vertical-align: middle !important;
+          margin: 0 5px 0 8px !important;
           cursor: pointer !important;
         }
-        .reply-file-link {
-          color: ${dark ? '#79c0ff' : '#2563eb'} !important;
+        .sticky label {
           font-size: 13px !important;
+          font-weight: 500 !important;
+          vertical-align: middle !important;
+          cursor: pointer !important;
+        }
+        .ubb-box.reply {
+          margin-top: 8px !important;
+          border-radius: 12px !important;
+          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
+          background: ${dark ? '#18202a' : '#ffffff'} !important;
+          overflow: visible !important;
+          transition: border-color 0.16s ease, box-shadow 0.16s ease;
+        }
+        .ubb-box.reply:focus-within {
+          border-color: ${dark ? '#60a5fa' : '#007aff'} !important;
+          box-shadow: 0 0 0 3px ${dark ? 'rgba(96, 165, 250, 0.16)' : 'rgba(0, 122, 255, 0.12)'} !important;
+        }
+        .ubb-bar,
+        .ubb-toolbar {
+          background: ${dark ? '#1e2733' : '#f8fafc'} !important;
+          border-bottom: 1px solid ${dark ? '#2b3646' : '#e2e8f0'} !important;
+          border-radius: 12px 12px 0 0 !important;
+          padding: 4px 8px !important;
+        }
+        .ubb-bar button,
+        .ubb-toolbar button,
+        .ubb-btn {
+          color: ${dark ? '#cbd5e1' : '#334155'} !important;
+          opacity: 1 !important;
+        }
+        .ubb-bar button:hover,
+        .ubb-toolbar button:hover,
+        .ubb-btn:hover {
+          color: ${dark ? '#60a5fa' : '#007aff'} !important;
+        }
+        .ubb-wys,
+        .sticky textarea {
+          min-height: 102px !important;
+          padding: 10px 12px !important;
+          color: ${dark ? '#f1f5f9' : '#0f172a'} !important;
+          background: transparent !important;
+          font-size: 14.5px !important;
+          line-height: 1.65 !important;
+        }
+        .ubb-wys:empty::before,
+        .sticky textarea::placeholder {
+          color: ${dark ? '#64748b' : '#94a3b8'} !important;
+          opacity: 1 !important;
+        }
+        #replyActions {
+          margin-top: 10px !important;
+          display: flex !important;
+          align-items: center !important;
+          gap: 12px !important;
+        }
+        .reply-submit-btn,
+        .sticky input[type="submit"],
+        .sticky button[type="submit"] {
+          height: 34px !important;
+          padding: 0 18px !important;
+          border-radius: 9px !important;
+          border: none !important;
+          background: ${dark ? '#0a84ff' : '#007aff'} !important;
+          color: #ffffff !important;
+          font-size: 13.5px !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.01em !important;
+          cursor: pointer !important;
+          box-shadow: 0 2px 6px ${dark ? 'rgba(10, 132, 255, 0.30)' : 'rgba(0, 122, 255, 0.24)'} !important;
+          transition: background 0.15s ease, transform 0.12s ease !important;
+        }
+        .reply-submit-btn:hover,
+        .sticky input[type="submit"]:hover,
+        .sticky button[type="submit"]:hover {
+          background: ${dark ? '#409cff' : '#0066d6'} !important;
+        }
+        .reply-submit-btn:active,
+        .sticky input[type="submit"]:active,
+        .sticky button[type="submit"]:active {
+          transform: scale(0.97) !important;
+        }
+        .reply-file-link,
+        .sticky a[href*="book_re_addfile"] {
+          color: ${dark ? '#60a5fa' : '#007aff'} !important;
+          font-size: 13px !important;
+          font-weight: 500 !important;
+          text-decoration: none !important;
+        }
+        .reply-file-link:hover,
+        .sticky a[href*="book_re_addfile"]:hover {
+          text-decoration: underline !important;
         }
         .ubb-pop, #emoticon-container, .emoticon-popup {
           position: relative !important;
@@ -3523,10 +3596,11 @@
           width: 100% !important;
           max-width: 100% !important;
           max-height: none !important;
-          margin: 6px 0 !important;
+          margin: 8px 0 !important;
           box-sizing: border-box !important;
+          border-radius: 10px !important;
           background: ${dark ? '#18202a' : '#ffffff'} !important;
-          border-color: ${dark ? '#2a3441' : '#e2e8f0'} !important;
+          border: 1px solid ${dark ? '#2b3646' : '#e2e8f0'} !important;
           z-index: 99999 !important;
         }
         .ubb-pop .ubb-emoji-grid, .ubb-pop .ubb-emoji-list {
@@ -7980,8 +8054,56 @@ ${endNoticeStyle}</style>
       background: transparent !important; overflow: visible !important; border: none !important;
     }
     .yhn-native-mounted .reply-order-slot { display: none !important; }
-    .yhn-native-mounted .ubb-box.reply { overflow: visible !important; }
-    .yhn-native-mounted .ubb-wys { pointer-events: auto !important; user-select: text !important; }
+    .yhn-native-mounted form,
+    .yhn-native-mounted label,
+    .yhn-native-mounted span { color: var(--yhn-text) !important; opacity: 1 !important; }
+    .yhn-native-mounted select {
+      height: 30px !important;
+      padding: 0 10px !important;
+      border-radius: 8px !important;
+      border: 1px solid var(--yhn-border) !important;
+      background: var(--yhn-card) !important;
+      color: var(--yhn-text) !important;
+      font-size: 13px !important;
+      font-weight: 500 !important;
+    }
+    .yhn-native-mounted input[type="checkbox"] {
+      accent-color: #007aff !important;
+      width: 15px !important;
+      height: 15px !important;
+      vertical-align: middle !important;
+    }
+    .yhn-native-mounted .ubb-box.reply {
+      margin-top: 8px !important;
+      border-radius: 12px !important;
+      border: 1px solid var(--yhn-border) !important;
+      background: var(--yhn-card) !important;
+      overflow: visible !important;
+    }
+    .yhn-native-mounted .ubb-box.reply:focus-within {
+      border-color: #007aff !important;
+      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.12) !important;
+    }
+    .yhn-native-mounted .ubb-wys { pointer-events: auto !important; user-select: text !important; color: var(--yhn-text) !important; font-size: 14.5px !important; }
+    .yhn-native-mounted input[type="submit"],
+    .yhn-native-mounted button[type="submit"],
+    .yhn-native-mounted .reply-submit-btn {
+      height: 34px !important;
+      padding: 0 18px !important;
+      border-radius: 9px !important;
+      border: none !important;
+      background: #007aff !important;
+      color: #ffffff !important;
+      font-size: 13.5px !important;
+      font-weight: 600 !important;
+      cursor: pointer !important;
+      box-shadow: 0 2px 6px rgba(0, 122, 255, 0.24) !important;
+    }
+    .yhn-native-mounted a[href*="book_re_addfile"],
+    .yhn-native-mounted .reply-file-link {
+      color: #007aff !important;
+      font-weight: 500 !important;
+    }
     .yhn-native-mounted .ubb-pop,
     .yhn-native-mounted .emoticon-popup {
       position: relative !important;
