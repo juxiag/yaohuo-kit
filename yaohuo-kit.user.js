@@ -3440,10 +3440,10 @@
           margin: 0 !important;
           padding: 4px 2px !important;
           background: transparent !important;
-          color: ${dark ? '#f1f5f9' : '#0f172a'} !important;
+          color: ${dark ? '#f8fafc' : '#111827'} !important;
           text-shadow: none !important;
           overflow: hidden !important;
-          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif !important;
+          font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif !important;
           -webkit-font-smoothing: auto;
         }
         button, input, select, textarea, .ubb-wys, .select_label {
@@ -3457,25 +3457,27 @@
         }
         .viewContent,
         .sticky {
-          position: static !important;
+          position: relative !important;
           margin: 0 !important;
           padding: 0 !important;
           background: transparent !important;
           box-shadow: none !important;
           border: none !important;
           overflow: visible !important;
-          color: ${dark ? '#f1f5f9' : '#0f172a'} !important;
+          color: ${dark ? '#f8fafc' : '#111827'} !important;
         }
         .sticky form,
         .sticky form > div,
         .sticky label,
         .sticky span {
-          color: ${dark ? '#e2e8f0' : '#334155'} !important;
+          color: ${dark ? '#f1f5f9' : '#111827'} !important;
           opacity: 1 !important;
         }
-        /* 顶部「表情 + 通知楼主」左对齐精致行 */
+        /* 顶部「表情 + 通知楼主」左对齐行（禁止折行，表情面板悬浮覆盖不顶动回复框） */
         .newselect {
+          position: relative !important;
           display: inline-flex !important;
+          flex-wrap: nowrap !important;
           align-items: center !important;
           gap: 14px !important;
           margin: 0 0 10px 0 !important;
@@ -3486,6 +3488,7 @@
           margin: 0 !important;
           width: 84px !important;
           height: 28px !important;
+          flex-shrink: 0 !important;
           background-color: ${dark ? '#1e2530' : '#f8fafc'} !important;
           border-radius: 8px !important;
           transition: background-color 0.15s ease !important;
@@ -3495,15 +3498,15 @@
         }
         .select_items {
           background-color: transparent !important;
-          border: 1px solid ${dark ? '#334155' : '#dbe2ea'} !important;
+          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
           border-radius: 8px !important;
           padding-top: 28px !important;
           box-sizing: border-box !important;
         }
         .select_label {
           background-color: ${dark ? '#1e2530' : '#ffffff'} !important;
-          color: ${dark ? '#e2e8f0' : '#1e293b'} !important;
-          font-size: 13px !important;
+          color: ${dark ? '#f1f5f9' : '#111827'} !important;
+          font-size: 13.5px !important;
           opacity: 1 !important;
         }
         .select_label.select_label-placeholder {
@@ -3511,40 +3514,43 @@
           line-height: 28px !important;
           padding: 0 24px 0 10px !important;
           background-color: transparent !important;
-          color: ${dark ? '#e2e8f0' : '#334155'} !important;
-          font-size: 13px !important;
+          color: ${dark ? '#f1f5f9' : '#111827'} !important;
+          font-size: 13.5px !important;
           font-weight: 500 !important;
           opacity: 1 !important;
         }
         .select_expand::after {
           top: 50% !important;
           right: 9px !important;
-          color: ${dark ? '#94a3b8' : '#64748b'} !important;
+          color: ${dark ? '#cbd5e1' : '#334155'} !important;
           opacity: 1 !important;
         }
         .tongzhi {
           display: inline-flex !important;
           align-items: center !important;
+          flex-shrink: 0 !important;
+          white-space: nowrap !important;
           margin: 0 !important;
         }
         .tongzhi .cbx {
           display: inline-flex !important;
           align-items: center !important;
           gap: 6px !important;
-          font-size: 13px !important;
+          white-space: nowrap !important;
+          font-size: 13.5px !important;
           font-weight: 500 !important;
-          color: ${dark ? '#cbd5e1' : '#475569'} !important;
+          color: ${dark ? '#f1f5f9' : '#111827'} !important;
           cursor: pointer !important;
         }
         .sticky select,
         .sticky select[name="face"] {
           height: 28px !important;
           background: ${dark ? '#1e2530' : '#f8fafc'} !important;
-          color: ${dark ? '#f1f5f9' : '#1e293b'} !important;
-          border: 1px solid ${dark ? '#334155' : '#dbe2ea'} !important;
+          color: ${dark ? '#f8fafc' : '#111827'} !important;
+          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
           border-radius: 8px !important;
           padding: 0 10px !important;
-          font-size: 13px !important;
+          font-size: 13.5px !important;
           font-weight: 500 !important;
           opacity: 1 !important;
           vertical-align: middle !important;
@@ -3559,9 +3565,10 @@
         }
         /* 编辑区主卡片 */
         .ubb-box.reply {
+          position: relative !important;
           margin: 0 !important;
           border-radius: 12px !important;
-          border: 1px solid ${dark ? '#334155' : '#dce3ec'} !important;
+          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
           background: ${dark ? '#18202a' : '#ffffff'} !important;
           box-shadow: 0 1px 2px ${dark ? 'rgba(0, 0, 0, 0.22)' : 'rgba(15, 23, 42, 0.03)'} !important;
           overflow: visible !important;
@@ -3574,7 +3581,7 @@
         .ubb-bar,
         .ubb-toolbar {
           background: ${dark ? '#1e2733' : '#f8fafc'} !important;
-          border-bottom: 1px solid ${dark ? '#2b3646' : '#e6ecf2'} !important;
+          border-bottom: 1px solid ${dark ? '#2b3646' : '#e2e8f0'} !important;
           border-radius: 12px 12px 0 0 !important;
           padding: 5px 10px !important;
           gap: 2px !important;
@@ -3582,7 +3589,7 @@
         .ubb-bar button,
         .ubb-toolbar button,
         .ubb-btn {
-          color: ${dark ? '#cbd5e1' : '#475569'} !important;
+          color: ${dark ? '#e2e8f0' : '#1e293b'} !important;
           border-radius: 7px !important;
           opacity: 1 !important;
           transition: background 0.14s ease, color 0.14s ease !important;
@@ -3597,14 +3604,14 @@
         .sticky textarea {
           min-height: 112px !important;
           padding: 12px 14px !important;
-          color: ${dark ? '#f1f5f9' : '#0f172a'} !important;
+          color: ${dark ? '#f8fafc' : '#111827'} !important;
           background: transparent !important;
           font-size: 14.5px !important;
           line-height: 1.65 !important;
         }
         .ubb-wys:empty::before,
         .sticky textarea::placeholder {
-          color: ${dark ? '#64748b' : '#94a3b8'} !important;
+          color: ${dark ? '#94a3b8' : '#64748b'} !important;
           opacity: 1 !important;
         }
         /* 底部提交操作行：左对齐 + 主次胶囊按钮 */
@@ -3626,9 +3633,9 @@
           border: none !important;
           background: ${dark ? '#0a84ff' : '#007aff'} !important;
           color: #ffffff !important;
-          font-size: 13.5px !important;
-          font-weight: 500 !important;
-          letter-spacing: 0.03em !important;
+          font-size: 14px !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.02em !important;
           text-shadow: none !important;
           background-image: none !important;
           transform: none !important;
@@ -3656,7 +3663,7 @@
           border-radius: 999px !important;
           background: ${dark ? 'rgba(96, 165, 250, 0.12)' : 'rgba(0, 122, 255, 0.08)'} !important;
           color: ${dark ? '#93c5fd' : '#007aff'} !important;
-          font-size: 13px !important;
+          font-size: 13.5px !important;
           font-weight: 500 !important;
           text-decoration: none !important;
           transition: background 0.15s ease, color 0.15s ease !important;
@@ -3666,25 +3673,48 @@
           background: ${dark ? 'rgba(96, 165, 250, 0.20)' : 'rgba(0, 122, 255, 0.14)'} !important;
           text-decoration: none !important;
         }
-        .ubb-pop, #emoticon-container, .emoticon-popup {
-          position: relative !important;
-          top: auto !important;
-          left: auto !important;
-          right: auto !important;
+        /* 表情弹窗悬浮浮层：不撑高布局、不把回复框顶出视口，内部流畅滚动 */
+        #emoticon-container, .emoticon-popup {
+          position: absolute !important;
+          top: 34px !important;
+          left: 0 !important;
+          right: 0 !important;
           bottom: auto !important;
           transform: none !important;
           width: 100% !important;
           max-width: 100% !important;
-          max-height: none !important;
-          margin: 8px 0 !important;
+          max-height: 196px !important;
+          overflow-y: auto !important;
+          margin: 0 !important;
+          padding: 8px !important;
           box-sizing: border-box !important;
           border-radius: 12px !important;
           background: ${dark ? '#18202a' : '#ffffff'} !important;
-          border: 1px solid ${dark ? '#2b3646' : '#e2e8f0'} !important;
+          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
+          box-shadow: 0 12px 30px ${dark ? 'rgba(0, 0, 0, 0.50)' : 'rgba(15, 23, 42, 0.16)'} !important;
+          z-index: 99999 !important;
+        }
+        .ubb-pop {
+          position: absolute !important;
+          top: 42px !important;
+          left: 0 !important;
+          right: 0 !important;
+          bottom: auto !important;
+          transform: none !important;
+          width: 100% !important;
+          max-width: 100% !important;
+          max-height: 196px !important;
+          overflow-y: auto !important;
+          margin: 0 !important;
+          box-sizing: border-box !important;
+          border-radius: 12px !important;
+          background: ${dark ? '#18202a' : '#ffffff'} !important;
+          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
+          box-shadow: 0 12px 30px ${dark ? 'rgba(0, 0, 0, 0.50)' : 'rgba(15, 23, 42, 0.16)'} !important;
           z-index: 99999 !important;
         }
         .ubb-pop .ubb-emoji-grid, .ubb-pop .ubb-emoji-list {
-          max-height: 280px !important;
+          max-height: 148px !important;
           overflow-y: auto !important;
         }
         .ubb-pop img, #emoticon-container img, .emoticon-popup img, .ubb-emoji-grid img, .ubb-emoji-list img {
