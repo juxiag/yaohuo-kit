@@ -3190,6 +3190,7 @@
 
   function scrollToAndFocusReplyBox() {
     const post = state.post;
+    if (post) post._userScrolled = true;
     if (!state.isStandalone && state.user.isLogin && state.post.actions.replyForm) {
       mountNativeReplyIframe();
     }
@@ -3434,8 +3435,8 @@
         const sticky = doc.querySelector('.sticky');
         const stickyH = sticky ? Math.ceil(sticky.getBoundingClientRect().height + 16) : 240;
         iframe.style.height = Math.max(bodyH, stickyH, 230) + 'px';
-        // 防止回复框 iframe 加载/撑高时触发浏览器把视口自动拉到底部评论区
-        if (!state.isStandalone && modalOverlay && state.post && !state.post._userScrolled) {
+        // 仅当用户尚未主动滚动且原本就停在顶部附近时，防止 iframe 撑高把视口意外拉到底部
+        if (!state.isStandalone && modalOverlay && state.post && !state.post._userScrolled && prevTop <= 40) {
           modalOverlay.scrollTop = 0;
         } else if (!state.isStandalone && modalOverlay && Math.abs(modalOverlay.scrollTop - prevTop) > 120) {
           modalOverlay.scrollTop = prevTop;
@@ -3479,6 +3480,7 @@
   }
 
   function jumpToFloor(floorVal, relationPanel = null) {
+    if (state.post) state.post._userScrolled = true;
     const list = state.post.replyList;
     if (!list.length) return showToast('暂无回复可跳转', 'warning');
     let target = Number(floorVal);
@@ -3668,6 +3670,7 @@
   }
 
   function seekProgressIndex(targetIdx, smooth = true) {
+    if (state.post) state.post._userScrolled = true;
     const nodes = getProgressCommentNodes();
     if (!nodes.length) return;
     const clamped = Math.max(0, Math.min(nodes.length - 1, Number(targetIdx) || 0));
@@ -3753,6 +3756,7 @@
   }
 
   function scrollMobileScrubberEdge(edge) {
+    if (state.post) state.post._userScrolled = true;
     const behavior = 'smooth';
     if (state.isStandalone) {
       const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
@@ -5853,8 +5857,21 @@ ${endNoticeStyle}</style>
     };
     modalOverlay.addEventListener('wheel', markUserScrolled, { passive: true });
     modalOverlay.addEventListener('touchmove', markUserScrolled, { passive: true });
+    // 拖拽弹窗右侧原生滚动条时也立刻标记为主动滚动，避免回复框加载后弹回顶部
+    modalOverlay.addEventListener('pointerdown', (e) => {
+      if (e.target === modalOverlay && e.offsetX > modalOverlay.clientWidth) markUserScrolled();
+    }, { passive: true });
     window.addEventListener('wheel', markUserScrolled, { passive: true });
     window.addEventListener('touchmove', markUserScrolled, { passive: true });
+    window.addEventListener('keydown', (e) => {
+      if (!state.showDetail) return;
+      if (['PageDown', 'PageUp', 'End', 'Home', 'ArrowDown', 'ArrowUp', ' '].includes(e.key)) {
+        const tag = (e.target && e.target.tagName) || '';
+        if (!/^(INPUT|TEXTAREA|SELECT)$/.test(tag) && !(e.target && e.target.isContentEditable)) {
+          markUserScrolled();
+        }
+      }
+    }, { passive: true });
     window.addEventListener('load', () => {
       if (state.isStandalone && state.showDetail && state.post && !state.post._userScrolled) {
         resetPostScrollTop(state.post);
