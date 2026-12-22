@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.15
+// @version      1.11.10-beta.16
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.15';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.16';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -697,7 +697,9 @@
         const stickyWrap = replyForm.closest('.sticky') || replyForm.parentElement;
         let srcdocParts = null;
         if (stickyWrap) {
+          // 过滤掉 Style-Dark.css（原站靠 media="(prefers-color-scheme: dark)" 挂载，不带 media 会强制在浅色下把 .ulselect 染成 #000 并给文字加黑阴影）
           const linksHtml = Array.from(doc.querySelectorAll('link[rel="stylesheet"][href]'))
+            .filter((l) => !/Style-Dark\.css/i.test(l.getAttribute('href') || ''))
             .map((l) => `<link rel="stylesheet" href="${escHtml(l.getAttribute('href'))}">`)
             .join('\n');
           const scriptsHtml = Array.from(doc.querySelectorAll('script'))
@@ -3439,9 +3441,30 @@
           padding: 2px !important;
           background: transparent !important;
           color: ${dark ? '#f1f5f9' : '#0f172a'} !important;
+          text-shadow: none !important;
           overflow: hidden !important;
           font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif !important;
           -webkit-font-smoothing: antialiased;
+        }
+        .ulselect,
+        .select_items {
+          background-color: ${dark ? '#1e2530' : '#ffffff'} !important;
+          border-color: ${dark ? '#334155' : '#cbd5e1'} !important;
+          border-radius: 8px !important;
+        }
+        .select_label {
+          background-color: ${dark ? '#1e2530' : '#ffffff'} !important;
+          color: ${dark ? '#e2e8f0' : '#1e293b'} !important;
+          opacity: 1 !important;
+        }
+        .select_label.select_label-placeholder {
+          background-color: transparent !important;
+          color: ${dark ? '#cbd5e1' : '#334155'} !important;
+          opacity: 1 !important;
+        }
+        .select_expand::after {
+          color: ${dark ? '#94a3b8' : '#475569'} !important;
+          opacity: 1 !important;
         }
         body > *:not(.viewContent):not(#emoticon-container),
         .viewContent > *:not(.sticky),
@@ -3561,6 +3584,8 @@
           font-size: 13.5px !important;
           font-weight: 600 !important;
           letter-spacing: 0.01em !important;
+          text-shadow: none !important;
+          background-image: none !important;
           cursor: pointer !important;
           box-shadow: 0 2px 6px ${dark ? 'rgba(10, 132, 255, 0.30)' : 'rgba(0, 122, 255, 0.24)'} !important;
           transition: background 0.15s ease, transform 0.12s ease !important;

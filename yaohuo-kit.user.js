@@ -697,7 +697,9 @@
         const stickyWrap = replyForm.closest('.sticky') || replyForm.parentElement;
         let srcdocParts = null;
         if (stickyWrap) {
+          // 过滤掉 Style-Dark.css（原站靠 media="(prefers-color-scheme: dark)" 挂载，不带 media 会强制在浅色下把 .ulselect 染成 #000 并给文字加黑阴影）
           const linksHtml = Array.from(doc.querySelectorAll('link[rel="stylesheet"][href]'))
+            .filter((l) => !/Style-Dark\.css/i.test(l.getAttribute('href') || ''))
             .map((l) => `<link rel="stylesheet" href="${escHtml(l.getAttribute('href'))}">`)
             .join('\n');
           const scriptsHtml = Array.from(doc.querySelectorAll('script'))
@@ -3439,9 +3441,30 @@
           padding: 2px !important;
           background: transparent !important;
           color: ${dark ? '#f1f5f9' : '#0f172a'} !important;
+          text-shadow: none !important;
           overflow: hidden !important;
           font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif !important;
           -webkit-font-smoothing: antialiased;
+        }
+        .ulselect,
+        .select_items {
+          background-color: ${dark ? '#1e2530' : '#ffffff'} !important;
+          border-color: ${dark ? '#334155' : '#cbd5e1'} !important;
+          border-radius: 8px !important;
+        }
+        .select_label {
+          background-color: ${dark ? '#1e2530' : '#ffffff'} !important;
+          color: ${dark ? '#e2e8f0' : '#1e293b'} !important;
+          opacity: 1 !important;
+        }
+        .select_label.select_label-placeholder {
+          background-color: transparent !important;
+          color: ${dark ? '#cbd5e1' : '#334155'} !important;
+          opacity: 1 !important;
+        }
+        .select_expand::after {
+          color: ${dark ? '#94a3b8' : '#475569'} !important;
+          opacity: 1 !important;
         }
         body > *:not(.viewContent):not(#emoticon-container),
         .viewContent > *:not(.sticky),
@@ -3561,6 +3584,8 @@
           font-size: 13.5px !important;
           font-weight: 600 !important;
           letter-spacing: 0.01em !important;
+          text-shadow: none !important;
+          background-image: none !important;
           cursor: pointer !important;
           box-shadow: 0 2px 6px ${dark ? 'rgba(10, 132, 255, 0.30)' : 'rgba(0, 122, 255, 0.24)'} !important;
           transition: background 0.15s ease, transform 0.12s ease !important;
