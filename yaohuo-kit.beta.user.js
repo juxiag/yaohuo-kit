@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.11-beta.1
+// @version      1.11.11-beta.2
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.1';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.2';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -5297,48 +5297,397 @@ ${parts.scriptsHtml || ''}
     `;
   }
 
-  // ==================== 信箱弹框 ====================
-  async function openInboxModal() {
-    inboxOverlay.style.display = 'flex';
-    inboxOverlay.innerHTML = `
-      <div class="yhn-inbox-box">
-        <div class="yhn-setting-head"><span>妖火信箱</span><span class="yhn-close-x" data-close-inbox="1">✕</span></div>
-        <div class="yhn-center-pad"><div class="yhn-loading"></div></div>
-      </div>
-    `;
+  // ==================== 飞鸽传书（信箱弹框：双模式解析 + 分类翻页 + 对话气泡/通知卡 + 底部 Dock 未读联动） ====================
+  const inboxState = {
+    view: 'list',      // 'list' | 'detail'
+    types: '0',        // '0' 收件箱 | '2' 发件箱
+    issystem: '',      // '' 全部 | '1' 系统 | '0' 聊天
+    page: 1,
+    totalPages: 1,
+    unreadCount: 0,
+    items: [],
+    detail: null,
+    loading: false
+  };
+
+  const INBOX_UNREAD_SESSION_KEY = STORAGE_PREFIX + 'inbox-unread';
+
+  function detectPageInboxUnread() {
     try {
-      const res = await fetch(`${location.origin}/bbs/messagelist.aspx`, { credentials: 'same-origin' });
-      const doc = parseHtmlToDoc(await res.text());
-      const rows = [];
-      doc.querySelectorAll('a.msglist-row').forEach((a) => {
-        const text = (a.querySelector('.msglist-text') || a).textContent.trim();
-        const from = a.querySelector('.msglist-from') ? a.querySelector('.msglist-from').textContent.trim() : '';
-        const time = a.querySelector('.msglist-time') ? a.querySelector('.msglist-time').textContent.trim() : '';
-        rows.push({ href: a.getAttribute('href'), text, from, time });
+      const countEl = document.querySelector('.msglist-tabs .msglist-count');
+      if (countEl) {
+        const n = parseInt(countEl.textContent, 10);
+        if (!isNaN(n)) return Math.max(0, n);
+      }
+      const links = document.querySelectorAll('a[href*="/bbs/messagelist.aspx"]');
+      for (const a of links) {
+        if (a.closest('#yh-next-app')) continue;
+        const txt = (a.textContent || '').trim();
+        const m = txt.match(/[(（](\d+)[)）]/) || txt.match(/(?:新消息|未读|信箱|飞鸽)[^\d]{0,3}(\d+)/);
+        if (m) {
+          const n = parseInt(m[1], 10);
+          if (!isNaN(n)) return Math.max(0, n);
+        }
+      }
+      const cached = JSON.parse(sessionStorage.getItem(INBOX_UNREAD_SESSION_KEY) || 'null');
+      if (cached && typeof cached.n === 'number' && (Date.now() - cached.ts) < 180000) {
+        return Math.max(0, cached.n);
+      }
+    } catch (_) {}
+    return typeof state.inboxUnread === 'number' ? state.inboxUnread : 0;
+  }
+
+  function updateDockInboxBadge(count) {
+    const n = Math.max(0, Number(count) || 0);
+    state.inboxUnread = n;
+    try { sessionStorage.setItem(INBOX_UNREAD_SESSION_KEY, JSON.stringify({ n, ts: Date.now() })); } catch (_) {}
+    if (!bottomNavBar) return;
+    bottomNavBar.querySelectorAll('[data-dock-inbox]').forEach((el) => {
+      let badge = el.querySelector('.yhn-dock-badge');
+      if (n > 0) {
+        if (!badge) {
+          badge = document.createElement('span');
+          badge.className = 'yhn-dock-badge';
+          el.appendChild(badge);
+        }
+        badge.textContent = n > 99 ? '99+' : String(n);
+      } else if (badge) {
+        badge.remove();
+      }
+    });
+  }
+
+  function parseInboxListDoc(doc, types) {
+    const items = [];
+    let unreadCount = 0;
+    const countEl = doc.querySelector('.msglist-tabs .msglist-count');
+    if (countEl) {
+      const n = parseInt(countEl.textContent, 10);
+      if (!isNaN(n)) unreadCount = Math.max(0, n);
+    }
+
+    // 1) 新版 Modern UI (a.msglist-row)
+    doc.querySelectorAll('a.msglist-row').forEach((a) => {
+      const href = a.getAttribute('href') || '';
+      const text = (a.querySelector('.msglist-text') || a).textContent.trim();
+      const from = a.querySelector('.msglist-from') ? a.querySelector('.msglist-from').textContent.trim() : '';
+      const uidRaw = a.querySelector('.msglist-uid') ? a.querySelector('.msglist-uid').textContent.trim() : '';
+      const timeEl = a.querySelector('.msglist-time');
+      const time = timeEl ? timeEl.textContent.trim() : '';
+      const fullTime = timeEl ? (timeEl.getAttribute('title') || time) : '';
+      const unread = a.classList.contains('is-unread');
+      const isSystem = from === '系统' || !uidRaw;
+      if (text) items.push({ href, text, from: from || (isSystem ? '系统' : '妖友'), uid: uidRaw, time, fullTime, unread, isSystem });
+    });
+
+    // 2) 经典版兜底解析（.line1/.line2 或任意 messagelist_view.aspx 链接，彻底避免读不到信息）
+    if (!items.length) {
+      const seen = new Set();
+      doc.querySelectorAll('a[href*="messagelist_view.aspx"]').forEach((a) => {
+        const href = a.getAttribute('href') || '';
+        if (!href || seen.has(href)) return;
+        seen.add(href);
+        const text = (a.textContent || '').trim();
+        if (!text) return;
+        const row = a.closest('.line1, .line2, .listdata, li, tr, div') || a.parentElement;
+        const rowTxt = row ? (row.textContent || '').replace(/\s+/g, ' ').trim() : '';
+        const unread = /未读|\bnew\b|新/i.test(rowTxt) || !!(row && row.querySelector('img[src*="new"], .unread, b, strong'));
+        const timeMatch = rowTxt.match(/\d{4}[/-]\d{1,2}[/-]\d{1,2}\s+\d{1,2}:\d{2}|\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}|\d+(?:分钟|小时|天)前/);
+        const time = timeMatch ? timeMatch[0] : '';
+        const fromMatch = rowTxt.match(/(?:来自|发信人|收信人)[:：]?\s*([^\s(（]+)/);
+        const from = fromMatch ? fromMatch[1] : (/系统/.test(rowTxt) ? '系统' : (types === '2' ? '发件' : '站内信'));
+        items.push({ href, text, from, uid: '', time, fullTime: time, unread, isSystem: from === '系统' });
       });
+    }
+
+    if (!countEl && types === '0') {
+      unreadCount = items.filter((it) => it.unread).length;
+    }
+
+    let page = 1;
+    let totalPages = 1;
+    const curEl = doc.querySelector('.modern-pagination-page-display');
+    const totEl = doc.querySelector('.modern-pagination-total');
+    if (curEl) {
+      const p = parseInt(curEl.textContent, 10);
+      if (!isNaN(p) && p > 0) page = p;
+    }
+    if (totEl) {
+      const m = (totEl.textContent || '').match(/(\d+)/);
+      if (m) totalPages = Math.max(1, parseInt(m[1], 10));
+    } else {
+      const bodyTxt = (doc.body && doc.body.textContent) || '';
+      const pm = bodyTxt.match(/(\d+)\s*\/\s*(\d+)\s*页/);
+      if (pm) {
+        page = Math.max(1, parseInt(pm[1], 10));
+        totalPages = Math.max(1, parseInt(pm[2], 10));
+      }
+    }
+    return { items, unreadCount, page, totalPages };
+  }
+
+  function sanitizeInboxHtml(container) {
+    if (!container) return '';
+    const clone = container.cloneNode(true);
+    clone.querySelectorAll('script, style, iframe, form').forEach((n) => n.remove());
+    clone.querySelectorAll('a').forEach((a) => {
+      const href = a.getAttribute('href') || '';
+      if (/^javascript:/i.test(href)) {
+        a.removeAttribute('href');
+      } else if (href) {
+        a.setAttribute('href', href.startsWith('http') ? href : (href.startsWith('/') ? href : `/${href}`));
+        a.setAttribute('data-inbox-link', '1');
+      }
+    });
+    return clone.innerHTML;
+  }
+
+  function parseInboxDetailDoc(doc, fallbackTitle, url) {
+    const partnerName = doc.querySelector('.msgview-name')?.textContent.trim() || fallbackTitle || '消息详情';
+    const partnerUid = doc.querySelector('.msgview-uid')?.textContent.trim() || '';
+    const partnerHref = doc.querySelector('.msgview-partner')?.getAttribute('href') || '';
+    const entries = [];
+
+    const chatList = doc.querySelector('#chatList');
+    if (chatList) {
+      Array.from(chatList.children).forEach((el) => {
+        if (el.classList.contains('chat-date')) {
+          const dt = (el.textContent || '').trim();
+          if (dt) entries.push({ kind: 'date', text: dt });
+          return;
+        }
+        if (!el.classList.contains('chat-msg')) return;
+        const time = el.querySelector('.chat-time')?.textContent.trim() || '';
+        const isOut = el.classList.contains('chat-msg--out');
+        const isAnchor = el.classList.contains('is-anchor') || el.classList.contains('is-highlighted');
+        const noticeCard = el.querySelector('.notice-card');
+        if (noticeCard) {
+          const head = noticeCard.querySelector('.notice-card-head')?.textContent.trim() || '';
+          const rows = [];
+          noticeCard.querySelectorAll('.notice-card-rows dt').forEach((dt) => {
+            const dd = dt.nextElementSibling;
+            rows.push({ k: dt.textContent.trim(), vHtml: dd ? sanitizeInboxHtml(dd) : '' });
+          });
+          const actions = [];
+          noticeCard.querySelectorAll('.notice-card-actions a').forEach((a) => {
+            actions.push({ text: a.textContent.trim(), href: a.getAttribute('href') || '' });
+          });
+          const bodyFallback = (!rows.length && !head) ? sanitizeInboxHtml(noticeCard) : '';
+          entries.push({ kind: 'notice', head, rows, actions, bodyFallback, time, isAnchor });
+        } else {
+          const bubble = el.querySelector('.chat-bubble') || el;
+          entries.push({ kind: 'bubble', isOut, html: sanitizeInboxHtml(bubble), time, isAnchor });
+        }
+      });
+    }
+
+    // 经典版详情兜底
+    if (!entries.length) {
+      const contentEl = doc.querySelector('.content, .msgview-page, .listdata, .bbscontent') || doc.body;
+      if (contentEl) {
+        entries.push({ kind: 'bubble', isOut: false, html: sanitizeInboxHtml(contentEl), time: '', isAnchor: true });
+      }
+    }
+
+    return { partnerName, partnerUid, partnerHref, url, entries };
+  }
+
+  function getInboxAvatarColor(name) {
+    const palette = ['#007aff', '#34c759', '#ff9500', '#af52de', '#ff2d55', '#5856d6', '#00c7be'];
+    let hash = 0;
+    const s = String(name || '妖');
+    for (let i = 0; i < s.length; i++) hash = ((hash << 5) - hash + s.charCodeAt(i)) | 0;
+    return palette[Math.abs(hash) % palette.length];
+  }
+
+  function renderInboxModal() {
+    if (!inboxOverlay) return;
+    inboxOverlay.style.display = 'flex';
+    const fullUrl = `/bbs/messagelist.aspx?types=${inboxState.types}${inboxState.issystem !== '' ? `&issystem=${inboxState.issystem}` : ''}`;
+
+    if (inboxState.view === 'detail') {
+      const d = inboxState.detail;
+      const bodyHtml = inboxState.loading || !d
+        ? `<div class="yhn-center-pad"><div class="yhn-loading"></div></div>`
+        : `<div class="yhn-inbox-chat">${d.entries.map((e) => {
+            if (e.kind === 'date') return `<div class="yhn-ic-date"><span>${escHtml(e.text)}</span></div>`;
+            if (e.kind === 'notice') {
+              return `
+                <div class="yhn-ic-notice ${e.isAnchor ? 'is-anchor' : ''}">
+                  ${e.head ? `<div class="yhn-ic-notice-head">${escHtml(e.head)}</div>` : ''}
+                  ${e.rows.length ? `<dl class="yhn-ic-notice-rows">${e.rows.map((r) => `<div class="yhn-ic-notice-row"><dt>${escHtml(r.k)}</dt><dd>${r.vHtml}</dd></div>`).join('')}</dl>` : ''}
+                  ${e.bodyFallback ? `<div class="yhn-ic-notice-body">${e.bodyFallback}</div>` : ''}
+                  <div class="yhn-ic-notice-foot">
+                    <span class="yhn-ic-time">${escHtml(e.time)}</span>
+                    ${e.actions.length ? `<div class="yhn-ic-notice-acts">${e.actions.map((act) => `<a class="yhn-ic-act-btn" href="${escHtml(act.href)}" data-inbox-link="1">${escHtml(act.text)}</a>`).join('')}</div>` : ''}
+                  </div>
+                </div>
+              `;
+            }
+            return `
+              <div class="yhn-ic-msg ${e.isOut ? 'is-out' : 'is-in'} ${e.isAnchor ? 'is-anchor' : ''}">
+                <div class="yhn-ic-bubble">${e.html}</div>
+                ${e.time ? `<div class="yhn-ic-time">${escHtml(e.time)}</div>` : ''}
+              </div>
+            `;
+          }).join('')}</div>`;
+
       inboxOverlay.innerHTML = `
-        <div class="yhn-inbox-box">
-          <div class="yhn-setting-head">
-            <span>妖火信箱 (${rows.length})</span>
-            <div>
-              <a href="/bbs/messagelist.aspx" target="_blank" style="font-size:13px;margin-right:12px;color:var(--yhn-primary)">完整信箱 ↗</a>
-              <span class="yhn-close-x" data-close-inbox="1">✕</span>
+        <div class="yhn-inbox-box yhn-inbox-sheet">
+          <div class="yhn-inbox-handle" aria-hidden="true"></div>
+          <div class="yhn-inbox-head">
+            <button type="button" class="yhn-inbox-back" data-inbox-back="1">‹ 返回</button>
+            <div class="yhn-inbox-title-wrap">
+              ${d && d.partnerHref
+                ? `<a class="yhn-inbox-title-link" href="${escHtml(d.partnerHref)}" target="_blank">${escHtml(d.partnerName)}${d.partnerUid ? `<span class="yhn-inbox-uid">${escHtml(d.partnerUid)}</span>` : ''}</a>`
+                : `<span class="yhn-inbox-title">${escHtml(d ? d.partnerName : '消息详情')}</span>`}
             </div>
+            <button type="button" class="yhn-inbox-icon-btn" data-close-inbox="1" title="关闭">✕</button>
           </div>
-          <div class="yhn-inbox-list">
-            ${rows.length ? rows.map((m) => `
-              <a class="yhn-inbox-item" href="${escHtml(m.href)}" target="_blank">
-                <div class="yhn-inbox-text">${escHtml(m.text)}</div>
-                <div class="yhn-inbox-meta"><span>${escHtml(m.from)}</span><span>${escHtml(m.time)}</span></div>
-              </a>
-            `).join('') : `<div class="yhn-empty">暂无消息</div>`}
+          <div class="yhn-inbox-body">${bodyHtml}</div>
+          <div class="yhn-inbox-foot">
+            <button type="button" class="yhn-inbox-foot-btn" data-inbox-back="1">‹ 消息列表</button>
+            ${d && d.url ? `<a class="yhn-inbox-foot-primary" href="${escHtml(d.url)}" target="_blank">前往原页回复 ↗</a>` : ''}
           </div>
         </div>
       `;
+      const bodyEl = inboxOverlay.querySelector('.yhn-inbox-body');
+      const anchor = bodyEl && bodyEl.querySelector('.is-anchor');
+      if (anchor) {
+        requestAnimationFrame(() => anchor.scrollIntoView({ block: 'center', behavior: 'auto' }));
+      } else if (bodyEl) {
+        requestAnimationFrame(() => { bodyEl.scrollTop = bodyEl.scrollHeight; });
+      }
+      return;
+    }
+
+    const listHtml = inboxState.loading
+      ? `<div class="yhn-center-pad"><div class="yhn-loading"></div></div>`
+      : (inboxState.items.length
+        ? inboxState.items.map((m, idx) => {
+            const avatarBg = m.isSystem ? '' : getInboxAvatarColor(m.from);
+            const avatarChar = m.isSystem ? '🔔' : escHtml((m.from || '妖').slice(0, 1));
+            return `
+              <button type="button" class="yhn-inbox-row ${m.unread ? 'is-unread' : ''}" data-inbox-open="${idx}">
+                <span class="yhn-inbox-avatar ${m.isSystem ? 'is-sys' : ''}" ${avatarBg ? `style="background:${avatarBg}"` : ''}>${avatarChar}</span>
+                <span class="yhn-inbox-row-main">
+                  <span class="yhn-inbox-row-top">
+                    <span class="yhn-inbox-from">${escHtml(m.from)}${m.uid ? `<span class="yhn-inbox-uid">${escHtml(m.uid)}</span>` : ''}</span>
+                    <span class="yhn-inbox-time" title="${escHtml(m.fullTime)}">${escHtml(m.time)}</span>
+                  </span>
+                  <span class="yhn-inbox-preview">${m.unread ? '<span class="yhn-inbox-dot" aria-label="未读"></span>' : ''}<span class="yhn-inbox-text">${escHtml(m.text)}</span></span>
+                </span>
+              </button>
+            `;
+          }).join('')
+        : `<div class="yhn-empty">暂无消息</div>`);
+
+    inboxOverlay.innerHTML = `
+      <div class="yhn-inbox-box yhn-inbox-sheet">
+        <div class="yhn-inbox-handle" aria-hidden="true"></div>
+        <div class="yhn-inbox-head">
+          <div class="yhn-inbox-seg" role="tablist">
+            <button type="button" class="yhn-inbox-seg-btn ${inboxState.types === '0' ? 'is-active' : ''}" data-inbox-types="0">
+              收件箱${inboxState.unreadCount > 0 ? `<span class="yhn-inbox-cnt">${inboxState.unreadCount > 99 ? '99+' : inboxState.unreadCount}</span>` : ''}
+            </button>
+            <button type="button" class="yhn-inbox-seg-btn ${inboxState.types === '2' ? 'is-active' : ''}" data-inbox-types="2">发件箱</button>
+          </div>
+          <div class="yhn-inbox-head-acts">
+            <button type="button" class="yhn-inbox-icon-btn" data-inbox-refresh="1" title="刷新">↻</button>
+            <a class="yhn-inbox-icon-btn" href="/bbs/messagelist_add.aspx" target="_blank" title="写信">✎</a>
+            <a class="yhn-inbox-icon-btn" href="${escHtml(fullUrl)}" target="_blank" title="完整信箱">↗</a>
+            <button type="button" class="yhn-inbox-icon-btn" data-close-inbox="1" title="关闭">✕</button>
+          </div>
+        </div>
+        ${inboxState.types === '0' ? `
+          <div class="yhn-inbox-filters">
+            <button type="button" class="yhn-inbox-pill ${inboxState.issystem === '' ? 'is-active' : ''}" data-inbox-filter="">全部</button>
+            <button type="button" class="yhn-inbox-pill ${inboxState.issystem === '1' ? 'is-active' : ''}" data-inbox-filter="1">系统通知</button>
+            <button type="button" class="yhn-inbox-pill ${inboxState.issystem === '0' ? 'is-active' : ''}" data-inbox-filter="0">私信聊天</button>
+          </div>
+        ` : ''}
+        <div class="yhn-inbox-body">${listHtml}</div>
+        ${inboxState.totalPages > 1 ? `
+          <div class="yhn-inbox-foot yhn-inbox-pager">
+            <button type="button" class="yhn-inbox-foot-btn" data-inbox-page="${inboxState.page - 1}" ${inboxState.page <= 1 ? 'disabled' : ''}>‹ 上一页</button>
+            <span class="yhn-inbox-page-info">第 ${inboxState.page} / ${inboxState.totalPages} 页</span>
+            <button type="button" class="yhn-inbox-foot-btn" data-inbox-page="${inboxState.page + 1}" ${inboxState.page >= inboxState.totalPages ? 'disabled' : ''}>下一页 ›</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  async function fetchInboxList(types = inboxState.types, issystem = inboxState.issystem, page = 1) {
+    inboxState.view = 'list';
+    inboxState.types = String(types || '0');
+    inboxState.issystem = inboxState.types === '0' ? String(issystem ?? '') : '';
+    inboxState.page = Math.max(1, Number(page) || 1);
+    inboxState.loading = true;
+    renderInboxModal();
+    try {
+      const qs = new URLSearchParams();
+      qs.set('types', inboxState.types);
+      if (inboxState.issystem !== '') qs.set('issystem', inboxState.issystem);
+      if (inboxState.page > 1) qs.set('page', String(inboxState.page));
+      const res = await fetch(`${location.origin}/bbs/messagelist.aspx?${qs.toString()}`, { credentials: 'same-origin' });
+      const doc = parseHtmlToDoc(await res.text());
+      const parsed = parseInboxListDoc(doc, inboxState.types);
+      inboxState.items = parsed.items;
+      inboxState.page = parsed.page;
+      inboxState.totalPages = parsed.totalPages;
+      if (inboxState.types === '0' && inboxState.issystem === '') {
+        inboxState.unreadCount = parsed.unreadCount;
+        updateDockInboxBadge(parsed.unreadCount);
+      }
+      inboxState.loading = false;
+      renderInboxModal();
     } catch (e) {
+      inboxState.loading = false;
       showToast('加载信箱失败', 'error');
       inboxOverlay.style.display = 'none';
     }
+  }
+
+  async function openInboxConversation(item) {
+    if (!item || !item.href) return;
+    inboxState.view = 'detail';
+    inboxState.detail = null;
+    inboxState.loading = true;
+    renderInboxModal();
+    try {
+      const absUrl = item.href.startsWith('http') ? item.href : `${location.origin}${item.href.startsWith('/') ? '' : '/'}${item.href}`;
+      const res = await fetch(absUrl, { credentials: 'same-origin' });
+      const doc = parseHtmlToDoc(await res.text());
+      inboxState.detail = parseInboxDetailDoc(doc, item.from, item.href);
+      if (item.unread) {
+        item.unread = false;
+        if (inboxState.unreadCount > 0) {
+          inboxState.unreadCount -= 1;
+          updateDockInboxBadge(inboxState.unreadCount);
+        }
+      }
+      inboxState.loading = false;
+      renderInboxModal();
+    } catch (e) {
+      inboxState.loading = false;
+      showToast('加载消息详情失败', 'error');
+      inboxState.view = 'list';
+      renderInboxModal();
+    }
+  }
+
+  async function openInboxModal(initialHref = '') {
+    let types = '0';
+    let issystem = '';
+    if (initialHref) {
+      try {
+        const u = new URL(initialHref, location.origin);
+        if (u.searchParams.get('types')) types = u.searchParams.get('types');
+        if (u.searchParams.has('issystem')) issystem = u.searchParams.get('issystem') || '';
+      } catch (_) {}
+    }
+    return fetchInboxList(types, issystem, 1);
   }
 
   // ==================== 保存帖子（Markdown / PDF / HTML / 长图 PNG） ====================
@@ -6701,6 +7050,7 @@ ${endNoticeStyle}</style>
         saveConfig(state.config);
         applyThemeAndStyle();
         updateDetailOptions(k);
+        if (k === 'takeOverInbox') renderBottomNav();
         return renderSettingModal(true);
       }
       if (e.target.closest('[data-clear-cache]')) {
@@ -6736,6 +7086,48 @@ ${endNoticeStyle}</style>
     inboxOverlay.addEventListener('click', (e) => {
       if (e.target === inboxOverlay || e.target.closest('[data-close-inbox]')) {
         inboxOverlay.style.display = 'none';
+        return;
+      }
+      const typesBtn = e.target.closest('[data-inbox-types]');
+      if (typesBtn) {
+        fetchInboxList(typesBtn.dataset.inboxTypes, '', 1);
+        return;
+      }
+      const filterBtn = e.target.closest('[data-inbox-filter]');
+      if (filterBtn) {
+        fetchInboxList(inboxState.types, filterBtn.dataset.inboxFilter, 1);
+        return;
+      }
+      if (e.target.closest('[data-inbox-refresh]')) {
+        fetchInboxList(inboxState.types, inboxState.issystem, inboxState.page);
+        return;
+      }
+      const pageBtn = e.target.closest('[data-inbox-page]');
+      if (pageBtn && !pageBtn.disabled) {
+        fetchInboxList(inboxState.types, inboxState.issystem, Number(pageBtn.dataset.inboxPage) || 1);
+        return;
+      }
+      if (e.target.closest('[data-inbox-back]')) {
+        inboxState.view = 'list';
+        renderInboxModal();
+        return;
+      }
+      const openBtn = e.target.closest('[data-inbox-open]');
+      if (openBtn) {
+        const item = inboxState.items[Number(openBtn.dataset.inboxOpen)];
+        if (item) openInboxConversation(item);
+        return;
+      }
+      const innerLink = e.target.closest('a[data-inbox-link]');
+      if (innerLink) {
+        const topic = parseTopicLink(innerLink);
+        if (topic && state.config.openMode === 'modal') {
+          stopEvent(e);
+          inboxOverlay.style.display = 'none';
+          openPostDetail(topic.id, topic.href, topic.title, false);
+        } else {
+          innerLink.setAttribute('target', '_blank');
+        }
       }
     });
 
@@ -7142,7 +7534,7 @@ ${endNoticeStyle}</style>
       const href = a.getAttribute('href') || '';
       if (state.config.takeOverInbox && href.includes('/bbs/messagelist.aspx') && state.pageInfo.pageType !== PageType.Inbox) {
         stopEvent(e);
-        openInboxModal();
+        openInboxModal(href);
         return;
       }
 
@@ -9684,10 +10076,301 @@ ${endNoticeStyle}</style>
     .yhn-confirm-card h3 { margin: 0 0 10px; font-size: 16px; }
     .yhn-confirm-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
 
-    .yhn-inbox-list { overflow-y: auto; flex: 1; }
-    .yhn-inbox-item { display: block; padding: 12px 16px; border-bottom: 1px solid var(--yhn-border); text-decoration: none; color: var(--yhn-text); }
-    .yhn-inbox-item:hover { background: var(--yhn-card-alt); }
-    .yhn-inbox-meta { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; color: var(--yhn-text-sub); }
+    .yhn-inbox-box.yhn-inbox-sheet {
+      width: min(540px, 94vw);
+      max-height: min(760px, 86dvh);
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #yh-next-app.yhn-dark .yhn-inbox-box.yhn-inbox-sheet {
+      background: rgba(24, 28, 36, 0.94);
+      border-color: rgba(255, 255, 255, 0.12);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+    }
+    .yhn-inbox-handle { display: none; }
+    .yhn-inbox-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--yhn-border);
+      flex-shrink: 0;
+    }
+    .yhn-inbox-seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px;
+      border-radius: 11px;
+      background: rgba(15, 23, 42, 0.06);
+    }
+    #yh-next-app.yhn-dark .yhn-inbox-seg { background: rgba(255, 255, 255, 0.08); }
+    .yhn-inbox-seg-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: none;
+      background: transparent;
+      color: var(--yhn-text-sub);
+      font-size: 13.5px;
+      font-weight: 500;
+      padding: 5px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .yhn-inbox-seg-btn.is-active {
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+      font-weight: 600;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.10);
+    }
+    .yhn-inbox-cnt {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 17px;
+      height: 17px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: #ff3b30;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+    }
+    .yhn-inbox-head-acts { display: inline-flex; align-items: center; gap: 6px; }
+    .yhn-inbox-icon-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(15, 23, 42, 0.05);
+      color: var(--yhn-text-sub);
+      font-size: 14px;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .yhn-inbox-icon-btn:hover { background: rgba(0, 122, 255, 0.12); color: #007aff; }
+    #yh-next-app.yhn-dark .yhn-inbox-icon-btn { background: rgba(255, 255, 255, 0.08); }
+    .yhn-inbox-filters {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--yhn-border);
+      flex-shrink: 0;
+    }
+    .yhn-inbox-pill {
+      border: none;
+      background: rgba(15, 23, 42, 0.05);
+      color: var(--yhn-text-sub);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 5px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    #yh-next-app.yhn-dark .yhn-inbox-pill { background: rgba(255, 255, 255, 0.07); }
+    .yhn-inbox-pill.is-active { background: #007aff; color: #fff; font-weight: 600; }
+    #yh-next-app.yhn-dark .yhn-inbox-pill.is-active { background: #0a84ff; }
+    .yhn-inbox-body { overflow-y: auto; flex: 1; -webkit-overflow-scrolling: touch; }
+    .yhn-inbox-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border: none;
+      border-bottom: 1px solid var(--yhn-border);
+      background: transparent;
+      text-align: left;
+      color: var(--yhn-text);
+      cursor: pointer;
+      transition: background 0.14s ease;
+    }
+    .yhn-inbox-row:hover { background: var(--yhn-card-alt); }
+    .yhn-inbox-row.is-unread { background: rgba(0, 122, 255, 0.04); }
+    #yh-next-app.yhn-dark .yhn-inbox-row.is-unread { background: rgba(10, 132, 255, 0.09); }
+    .yhn-inbox-avatar {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .yhn-inbox-avatar.is-sys {
+      background: rgba(0, 122, 255, 0.12);
+      color: #007aff;
+      font-size: 17px;
+    }
+    .yhn-inbox-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .yhn-inbox-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .yhn-inbox-from { font-size: 13.5px; font-weight: 600; color: var(--yhn-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .yhn-inbox-uid { font-size: 11.5px; font-weight: 400; color: var(--yhn-text-muted); margin-left: 4px; }
+    .yhn-inbox-time { font-size: 11.5px; color: var(--yhn-text-muted); flex-shrink: 0; }
+    .yhn-inbox-preview { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--yhn-text-sub); min-width: 0; }
+    .yhn-inbox-row.is-unread .yhn-inbox-preview { color: var(--yhn-text); font-weight: 500; }
+    .yhn-inbox-dot { width: 7px; height: 7px; border-radius: 50%; background: #007aff; flex-shrink: 0; }
+    .yhn-inbox-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .yhn-inbox-back {
+      border: none;
+      background: transparent;
+      color: #007aff;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 4px 6px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .yhn-inbox-title-wrap { flex: 1; min-width: 0; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .yhn-inbox-title, .yhn-inbox-title-link { font-size: 14.5px; font-weight: 600; color: var(--yhn-text); text-decoration: none; }
+    .yhn-inbox-title-link:hover { color: #007aff; }
+    .yhn-inbox-chat { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .yhn-ic-date { text-align: center; margin: 4px 0; }
+    .yhn-ic-date span { font-size: 11.5px; color: var(--yhn-text-muted); background: rgba(15, 23, 42, 0.05); padding: 3px 10px; border-radius: 999px; }
+    #yh-next-app.yhn-dark .yhn-ic-date span { background: rgba(255, 255, 255, 0.08); }
+    .yhn-ic-msg { display: flex; flex-direction: column; max-width: 84%; gap: 3px; }
+    .yhn-ic-msg.is-in { align-self: flex-start; align-items: flex-start; }
+    .yhn-ic-msg.is-out { align-self: flex-end; align-items: flex-end; }
+    .yhn-ic-bubble {
+      padding: 9px 13px;
+      border-radius: 16px;
+      font-size: 13.5px;
+      line-height: 1.55;
+      word-break: break-word;
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text);
+    }
+    .yhn-ic-msg.is-in .yhn-ic-bubble { border-bottom-left-radius: 5px; }
+    .yhn-ic-msg.is-out .yhn-ic-bubble { background: #007aff; color: #fff; border-bottom-right-radius: 5px; }
+    .yhn-ic-msg.is-out .yhn-ic-bubble a { color: #fff; text-decoration: underline; }
+    .yhn-ic-msg.is-anchor .yhn-ic-bubble { box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.28); }
+    .yhn-ic-bubble a { color: #007aff; }
+    .yhn-ic-bubble img { max-width: 100%; border-radius: 8px; margin: 4px 0; }
+    .yhn-ic-time { font-size: 11px; color: var(--yhn-text-muted); padding: 0 4px; }
+    .yhn-ic-notice {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--yhn-card-alt);
+      border: 1px solid var(--yhn-border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .yhn-ic-notice.is-anchor { border-color: rgba(0, 122, 255, 0.4); box-shadow: 0 2px 10px rgba(0, 122, 255, 0.08); }
+    .yhn-ic-notice-head { font-size: 14px; font-weight: 600; color: var(--yhn-text); }
+    .yhn-ic-notice-rows { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+    .yhn-ic-notice-row { display: flex; gap: 8px; font-size: 13px; }
+    .yhn-ic-notice-row dt { color: var(--yhn-text-muted); flex-shrink: 0; min-width: 48px; }
+    .yhn-ic-notice-row dd { margin: 0; color: var(--yhn-text); word-break: break-word; }
+    .yhn-ic-notice-body { font-size: 13px; line-height: 1.55; color: var(--yhn-text); word-break: break-word; }
+    .yhn-ic-notice-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+    .yhn-ic-notice-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+    .yhn-ic-act-btn {
+      display: inline-flex;
+      align-items: center;
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: #007aff;
+      color: #fff !important;
+      font-size: 12.5px;
+      font-weight: 500;
+      text-decoration: none;
+    }
+    .yhn-ic-act-btn:hover { background: #0066d6; }
+    .yhn-inbox-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-top: 1px solid var(--yhn-border);
+      flex-shrink: 0;
+    }
+    .yhn-inbox-foot-btn {
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .yhn-inbox-foot-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .yhn-inbox-foot-primary {
+      display: inline-flex;
+      align-items: center;
+      height: 32px;
+      padding: 0 16px;
+      border-radius: 999px;
+      background: #007aff;
+      color: #fff !important;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .yhn-inbox-page-info { font-size: 12.5px; color: var(--yhn-text-muted); }
+    /* 底部导航栏飞鸽未读小红点 */
+    .yhn-dock-inbox-item { position: relative; }
+    .yhn-dock-badge {
+      position: absolute;
+      top: 1px;
+      right: -2px;
+      min-width: 15px;
+      height: 15px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: #ff3b30;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 15px;
+      text-align: center;
+      box-shadow: 0 1px 3px rgba(255, 59, 48, 0.4);
+      pointer-events: none;
+    }
+    @media (max-width: 640px) {
+      .yhn-modal-mask:has(.yhn-inbox-sheet) { align-items: flex-end; }
+      .yhn-inbox-box.yhn-inbox-sheet {
+        width: 100vw;
+        max-height: 84dvh;
+        border-radius: 20px 20px 0 0;
+        border-bottom: none;
+      }
+      .yhn-inbox-handle {
+        display: block;
+        width: 38px;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.45);
+        margin: 8px auto 0;
+        flex-shrink: 0;
+      }
+      .yhn-inbox-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+      #yh-next-app .yhn-dock .yhn-dock-item { padding: 0 7px; font-size: 12.5px; }
+    }
 
     .yhn-b64-tip {
       position: fixed; z-index: 100090; max-width: 280px; padding: 8px 12px; border-radius: 8px;
@@ -10417,7 +11100,7 @@ ${endNoticeStyle}</style>
       </span>
       <span class="yhn-dock-sep yhn-dock-pc-only"></span>
       <a class="yhn-dock-item${isFav ? ' active' : ''}" href="/bbs/favlist.aspx">收藏</a>
-      <a class="yhn-dock-item yhn-dock-pc-only${isInbox ? ' active' : ''}" href="/bbs/messagelist.aspx?types=0" data-dock-inbox="1">信箱</a>
+      <a class="yhn-dock-item yhn-dock-inbox-item${isInbox ? ' active' : ''}" href="/bbs/messagelist.aspx?types=0" data-dock-inbox="1">信箱</a>
       <span class="yhn-dock-drop yhn-dock-pc-only">
         <button type="button" class="yhn-dock-item${isMy ? ' active' : ''}" data-dock-toggle="mine" aria-expanded="false">我的 ▴</button>
         <div class="yhn-dock-pop" data-dock-menu="mine">
@@ -10469,6 +11152,7 @@ ${endNoticeStyle}</style>
 
     bottomNavBar.style.display = 'flex';
     document.body.classList.add('yhn-has-bottomnav');
+    updateDockInboxBadge(detectPageInboxUnread());
   }
 
   // ==================== 启动挂载 ====================
