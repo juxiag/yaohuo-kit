@@ -3674,18 +3674,20 @@
           background: ${dark ? 'rgba(96, 165, 250, 0.20)' : 'rgba(0, 122, 255, 0.14)'} !important;
           text-decoration: none !important;
         }
-        /* 表情弹窗悬浮浮层：舒展宽度 + 清晰图标尺寸，不撑高回复框、内部流畅滚动 */
+        /* 表情弹窗悬浮浮层：撑满官方全宽 + 隐藏丑陋原生滚动条（滚轮/触屏仍可流畅滚动） */
         #emoticon-container, .emoticon-popup {
           position: absolute !important;
           top: 34px !important;
           left: 0 !important;
-          right: auto !important;
+          right: 0 !important;
           bottom: auto !important;
           transform: none !important;
-          width: min(540px, 100%) !important;
+          width: 100% !important;
           max-width: 100% !important;
-          max-height: 210px !important;
+          max-height: 220px !important;
           overflow-y: auto !important;
+          scrollbar-width: none !important;
+          -ms-overflow-style: none !important;
           margin: 0 !important;
           padding: 10px !important;
           box-sizing: border-box !important;
@@ -3695,22 +3697,34 @@
           box-shadow: 0 12px 30px ${dark ? 'rgba(0, 0, 0, 0.50)' : 'rgba(15, 23, 42, 0.16)'} !important;
           z-index: 99999 !important;
         }
+        #emoticon-container::-webkit-scrollbar,
+        .emoticon-popup::-webkit-scrollbar,
+        .ubb-pop::-webkit-scrollbar,
+        .ubb-emoji-body::-webkit-scrollbar,
+        .ubb-emoji-grid::-webkit-scrollbar,
+        .ubb-emoji-list::-webkit-scrollbar {
+          display: none !important;
+          width: 0 !important;
+          height: 0 !important;
+        }
         #emoticon-container img, .emoticon-popup img {
           width: 36px !important;
           height: 36px !important;
           object-fit: contain !important;
         }
-        /* 全部工具栏浮层（表情/上传菜单/链接与@对话框/更多菜单）统一悬浮定位，不顶动回复框、不撑爆宽度 */
+        /* 全部工具栏浮层（表情/上传菜单/链接与@对话框/更多菜单）统一悬浮定位，参考官方全宽、隐藏滚动条 */
         .ubb-pop {
           position: absolute !important;
           top: 42px !important;
-          left: 6px !important;
+          left: 0 !important;
           right: auto !important;
           bottom: auto !important;
           transform: none !important;
-          max-width: calc(100% - 12px) !important;
-          max-height: 205px !important;
-          overflow-y: auto !important;
+          max-width: 100% !important;
+          max-height: none !important;
+          overflow: visible !important;
+          scrollbar-width: none !important;
+          -ms-overflow-style: none !important;
           margin: 0 !important;
           box-sizing: border-box !important;
           border-radius: 12px !important;
@@ -3720,10 +3734,10 @@
           z-index: 99999 !important;
         }
         .ubb-pop.emoji {
-          left: 6px !important;
-          right: 6px !important;
-          width: auto !important;
-          padding: 8px !important;
+          left: 0 !important;
+          right: 0 !important;
+          width: 100% !important;
+          padding: 10px !important;
         }
         .ubb-pop.pick {
           width: max-content !important;
@@ -3783,8 +3797,10 @@
           color: #ffffff !important;
         }
         .ubb-pop .ubb-emoji-body, .ubb-pop .ubb-emoji-grid, .ubb-pop .ubb-emoji-list {
-          max-height: 148px !important;
+          max-height: 168px !important;
           overflow-y: auto !important;
+          scrollbar-width: none !important;
+          -ms-overflow-style: none !important;
         }
         .ubb-pop img, #emoticon-container img, .emoticon-popup img, .ubb-emoji-grid img, .ubb-emoji-list img {
           filter: none !important;
@@ -8300,13 +8316,15 @@ ${endNoticeStyle}</style>
       position: absolute !important;
       top: 34px !important;
       left: 0 !important;
-      right: auto !important;
+      right: 0 !important;
       bottom: auto !important;
       transform: none !important;
-      width: min(540px, 100%) !important;
+      width: 100% !important;
       max-width: 100% !important;
-      max-height: 220px !important;
+      max-height: 260px !important;
       overflow-y: auto !important;
+      scrollbar-width: none !important;
+      -ms-overflow-style: none !important;
       margin: 0 !important;
       padding: 10px !important;
       border-radius: 12px !important;
@@ -8314,6 +8332,16 @@ ${endNoticeStyle}</style>
       border: 1px solid var(--yhn-border) !important;
       box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16) !important;
       z-index: 100150 !important;
+    }
+    .yhn-native-mounted #emoticon-container::-webkit-scrollbar,
+    .yhn-native-mounted .emoticon-popup::-webkit-scrollbar,
+    .yhn-native-mounted .ubb-pop::-webkit-scrollbar,
+    .yhn-native-mounted .ubb-emoji-body::-webkit-scrollbar,
+    .yhn-native-mounted .ubb-emoji-grid::-webkit-scrollbar,
+    .yhn-native-mounted .ubb-emoji-list::-webkit-scrollbar {
+      display: none !important;
+      width: 0 !important;
+      height: 0 !important;
     }
     .yhn-native-mounted #emoticon-container img,
     .yhn-native-mounted .emoticon-popup img {
@@ -8326,13 +8354,14 @@ ${endNoticeStyle}</style>
     .yhn-native-mounted .ubb-pop {
       position: absolute !important;
       top: 42px !important;
-      left: 6px !important;
+      left: 0 !important;
       right: auto !important;
       bottom: auto !important;
       transform: none !important;
-      max-width: calc(100% - 12px) !important;
-      max-height: 240px !important;
-      overflow-y: auto !important;
+      max-width: 100% !important;
+      max-height: none !important;
+      overflow: visible !important;
+      scrollbar-width: none !important;
       margin: 0 !important;
       border-radius: 12px !important;
       background: var(--yhn-card) !important;
@@ -8340,15 +8369,17 @@ ${endNoticeStyle}</style>
       box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16) !important;
       z-index: 100150 !important;
     }
-    .yhn-native-mounted .ubb-pop.emoji { left: 6px !important; right: 6px !important; width: auto !important; }
+    .yhn-native-mounted .ubb-pop.emoji { left: 0 !important; right: 0 !important; width: 100% !important; padding: 10px !important; }
     .yhn-native-mounted .ubb-pop.pick { width: max-content !important; min-width: 148px !important; padding: 6px !important; }
-    .yhn-native-mounted .ubb-pop.dlg { width: min(320px, calc(100% - 12px)) !important; padding: 12px !important; }
-    .yhn-native-mounted .ubb-pop.ubb-more { left: auto !important; right: 6px !important; width: min(260px, calc(100% - 12px)) !important; }
+    .yhn-native-mounted .ubb-pop.dlg { width: min(320px, 100%) !important; padding: 12px !important; }
+    .yhn-native-mounted .ubb-pop.ubb-more { left: auto !important; right: 0 !important; width: min(260px, 100%) !important; }
     .yhn-native-mounted .ubb-pop .ubb-emoji-body,
     .yhn-native-mounted .ubb-pop .ubb-emoji-grid,
     .yhn-native-mounted .ubb-pop .ubb-emoji-list {
-      max-height: 180px !important;
+      max-height: 260px !important;
       overflow-y: auto !important;
+      scrollbar-width: none !important;
+      -ms-overflow-style: none !important;
     }
     #emoticon-container, .emoticon-popup { z-index: 100200 !important; }
 
