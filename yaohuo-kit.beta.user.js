@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.26
+// @version      1.11.10-beta.27
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.26';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.27';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3888,6 +3888,8 @@
   // ==================== 主页面顶层 Apple HIG 悬浮表情工作室（跳出 iframe 边界，100% 复用原版引擎） ====================
   let emojiStudioEl = null;
   let emojiStudioCtx = null; // { doc, iframeEl, mode: 'ubb' | 'classic', nativeTabs, nativeItems, renderKey }
+  let emojiStudioKeepOpen = false;
+  let emojiStudioHintTimer = 0;
 
   function ensureEmojiStudioEl() {
     if (emojiStudioEl && emojiStudioEl.isConnected) return emojiStudioEl;
@@ -3909,10 +3911,10 @@
         </div>
         <div class="yhn-es-foot">
           <span class="yhn-es-hint">点击表情直接插入</span>
-          <label class="yhn-es-keep">
-            <input type="checkbox" data-es-keep="1">
+          <button type="button" role="switch" aria-checked="${emojiStudioKeepOpen ? 'true' : 'false'}" class="yhn-es-keep ${emojiStudioKeepOpen ? 'is-on' : ''}" data-es-keep="1">
+            <span class="yhn-es-switch" aria-hidden="true"></span>
             <span>连续插入</span>
-          </label>
+          </button>
         </div>
       </div>
     `;
@@ -3923,13 +3925,24 @@
     el.addEventListener('mousedown', (e) => {
       if (e.target.closest('.yhn-es-card')) {
         e.stopPropagation();
-        if (!e.target.closest('.yhn-es-keep')) e.preventDefault();
+        e.preventDefault();
       }
     });
     el.addEventListener('click', (e) => {
       if (e.target.closest('.yhn-es-card')) e.stopPropagation();
       if (e.target.closest('[data-es-close]')) {
         closeEmojiStudio(true);
+        return;
+      }
+      const keepBtn = e.target.closest('[data-es-keep]');
+      if (keepBtn) {
+        emojiStudioKeepOpen = !emojiStudioKeepOpen;
+        keepBtn.classList.toggle('is-on', emojiStudioKeepOpen);
+        keepBtn.setAttribute('aria-checked', emojiStudioKeepOpen ? 'true' : 'false');
+        const hintEl = el.querySelector('.yhn-es-hint');
+        if (hintEl && emojiStudioCtx && emojiStudioCtx.mode === 'ubb') {
+          hintEl.textContent = emojiStudioKeepOpen ? '连续插入已开启，点击表情不会关闭' : '点击表情直接插入';
+        }
         return;
       }
       const tabBtn = e.target.closest('[data-es-tab]');
@@ -3951,7 +3964,7 @@
         const idx = Number(itemBtn.dataset.esItem);
         const { doc, iframeEl, mode, nativeItems } = emojiStudioCtx;
         const nativeItem = nativeItems[idx];
-        const keepOpen = mode === 'ubb' && !!el.querySelector('[data-es-keep]')?.checked;
+        const keepOpen = mode === 'ubb' && emojiStudioKeepOpen;
         if (nativeItem) {
           if (mode === 'classic') {
             // BookView/Emoji.js 把点击监听器绑在 td.emoji-grid-cell 内部全覆盖透明 div 上
@@ -3971,6 +3984,18 @@
           }
         }
         if (keepOpen) {
+          const hintEl = el.querySelector('.yhn-es-hint');
+          if (hintEl) {
+            hintEl.textContent = '已插入 ✓ 可继续点击';
+            hintEl.classList.add('is-flash');
+            clearTimeout(emojiStudioHintTimer);
+            emojiStudioHintTimer = setTimeout(() => {
+              if (hintEl.isConnected) {
+                hintEl.classList.remove('is-flash');
+                hintEl.textContent = emojiStudioKeepOpen ? '连续插入已开启，点击表情不会关闭' : '点击表情直接插入';
+              }
+            }, 900);
+          }
           setTimeout(() => {
             if (!doc || !doc.body || !emojiStudioCtx) return;
             syncEmojiStudioFromDoc(doc, iframeEl);
@@ -4070,8 +4095,14 @@
         const paneTxt = (activePane.textContent || '').trim();
         emptyText = paneTxt || (activeTabIdx === 0 ? '暂无最近使用的表情' : '表情加载中...');
       }
-      if (hintEl) hintEl.textContent = '点击表情直接插入';
-      if (keepWrap) keepWrap.classList.remove('is-hidden');
+      if (hintEl && !hintEl.classList.contains('is-flash')) {
+        hintEl.textContent = emojiStudioKeepOpen ? '连续插入已开启，点击表情不会关闭' : '点击表情直接插入';
+      }
+      if (keepWrap) {
+        keepWrap.classList.remove('is-hidden');
+        keepWrap.classList.toggle('is-on', emojiStudioKeepOpen);
+        keepWrap.setAttribute('aria-checked', emojiStudioKeepOpen ? 'true' : 'false');
+      }
     } else {
       const seen = new Set();
       Array.from(emoBox.querySelectorAll('td.emoji-grid-cell')).forEach((td) => {
@@ -8813,16 +8844,52 @@ ${endNoticeStyle}</style>
       color: var(--yhn-text-muted);
     }
     #yh-next-app.yhn-dark .yhn-es-foot { border-top-color: rgba(255, 255, 255, 0.08); }
+    .yhn-es-hint { transition: color 0.16s ease; }
+    .yhn-es-hint.is-flash { color: #007aff; font-weight: 500; }
+    #yh-next-app.yhn-dark .yhn-es-hint.is-flash { color: #0a84ff; }
     .yhn-es-keep {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
+      padding: 3px 6px 3px 4px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
       cursor: pointer;
       color: var(--yhn-text-sub);
+      font-size: 12px;
       font-weight: 500;
+      transition: color 0.16s ease;
     }
+    .yhn-es-keep:hover { color: var(--yhn-text); }
+    .yhn-es-keep.is-on { color: #007aff; }
+    #yh-next-app.yhn-dark .yhn-es-keep.is-on { color: #0a84ff; }
     .yhn-es-keep.is-hidden { display: none; }
-    .yhn-es-keep input { accent-color: #007aff; width: 14px; height: 14px; cursor: pointer; }
+    .yhn-es-switch {
+      position: relative;
+      width: 30px;
+      height: 18px;
+      border-radius: 999px;
+      background: rgba(120, 120, 128, 0.28);
+      transition: background 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+      flex-shrink: 0;
+    }
+    #yh-next-app.yhn-dark .yhn-es-switch { background: rgba(120, 120, 128, 0.42); }
+    .yhn-es-switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .yhn-es-keep.is-on .yhn-es-switch { background: #007aff; }
+    #yh-next-app.yhn-dark .yhn-es-keep.is-on .yhn-es-switch { background: #0a84ff; }
+    .yhn-es-keep.is-on .yhn-es-switch::after { transform: translateX(12px); }
     @media (max-width: 640px) {
       .yhn-es-backdrop { background: rgba(15, 23, 42, 0.32); backdrop-filter: blur(2px); }
       .yhn-es-card {
