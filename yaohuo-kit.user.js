@@ -3443,8 +3443,11 @@
           color: ${dark ? '#f1f5f9' : '#0f172a'} !important;
           text-shadow: none !important;
           overflow: hidden !important;
-          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif !important;
-          -webkit-font-smoothing: antialiased;
+          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif !important;
+          -webkit-font-smoothing: auto;
+        }
+        button, input, select, textarea, .ubb-wys, .select_label {
+          font-family: inherit !important;
         }
         .ulselect,
         .select_items {
@@ -3586,6 +3589,7 @@
           letter-spacing: 0.01em !important;
           text-shadow: none !important;
           background-image: none !important;
+          transform: none !important;
           cursor: pointer !important;
           box-shadow: 0 2px 6px ${dark ? 'rgba(10, 132, 255, 0.30)' : 'rgba(0, 122, 255, 0.24)'} !important;
           transition: background 0.15s ease, transform 0.12s ease !important;
