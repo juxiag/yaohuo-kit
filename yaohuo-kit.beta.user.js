@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.29
+// @version      1.11.10-beta.30
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.29';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.30';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1813,24 +1813,31 @@
 
     const p = state.post;
     const now = Date.now();
-    const pendingFresh = p && p._pendingScrollTs && (now - p._pendingScrollTs) < 4000;
+    const pendingFresh = !!(p && (state.bgFetchingPages || (p._pendingScrollTs && (now - p._pendingScrollTs) < 4000)));
     const pendingReply = pendingFresh && p._pendingScrollTarget === 'reply';
     const pendingFloor = pendingFresh && p._pendingScrollFloor ? Number(p._pendingScrollFloor) : 0;
 
-    // 若用户已主动滚动阅读，记录当前视口顶部可见楼层及偏移，重绘后做像素级锚点补偿
+    // 若用户当前正在看回复框（或已滚动到底部准备回复），以回复框自身作为视觉锚点，防止上方补页插楼把回复框顶出屏幕
+    const replyBox = modalOverlay.querySelector('.yhn-reply-box');
+    const viewTop = state.isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
+    const viewBottom = state.isStandalone ? window.innerHeight : modalOverlay.getBoundingClientRect().bottom;
+    const replyRectBefore = replyBox ? replyBox.getBoundingClientRect() : null;
+    const replyInViewBefore = !!(replyRectBefore && replyRectBefore.top < viewBottom - 40 && replyRectBefore.bottom > viewTop + 40);
+    const replyAnchorTop = replyRectBefore ? (replyRectBefore.top - viewTop) : 0;
+
+    // 若用户已主动滚动阅读评论区，记录当前视口顶部可见楼层及偏移，重绘后做像素级锚点补偿
     let anchorFloor = 0;
     let anchorOffset = 0;
     const curScrollTop = state.isStandalone
       ? (window.scrollY || document.documentElement.scrollTop || 0)
       : modalOverlay.scrollTop;
-    if (!pendingReply && !pendingFloor && p && p._userScrolled && curScrollTop > 80) {
-      const baseTop = state.isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
+    if (!pendingReply && !pendingFloor && !replyInViewBefore && p && p._userScrolled && curScrollTop > 80) {
       const nodes = commentBox.querySelectorAll('.yhn-comment[data-floor]');
       for (const node of nodes) {
         const rect = node.getBoundingClientRect();
-        if (rect.bottom > baseTop + 20) {
+        if (rect.bottom > viewTop + 20) {
           anchorFloor = Number(node.dataset.floor) || 0;
-          anchorOffset = rect.top - baseTop;
+          anchorOffset = rect.top - viewTop;
           break;
         }
       }
@@ -1862,11 +1869,19 @@
         p._pendingScrollTs = 0;
       }
       updateProgressRail();
+    } else if (replyInViewBefore && replyBox) {
+      const curViewTop = state.isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
+      const delta = (replyBox.getBoundingClientRect().top - curViewTop) - replyAnchorTop;
+      if (Math.abs(delta) > 2) {
+        if (state.isStandalone) window.scrollBy(0, delta);
+        else modalOverlay.scrollTop += delta;
+      }
+      updateProgressRail();
     } else if (anchorFloor) {
       const anchorEl = commentBox.querySelector(`.yhn-floor-${anchorFloor}`);
       if (anchorEl) {
-        const baseTop = state.isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
-        const delta = (anchorEl.getBoundingClientRect().top - baseTop) - anchorOffset;
+        const curViewTop = state.isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
+        const delta = (anchorEl.getBoundingClientRect().top - curViewTop) - anchorOffset;
         if (Math.abs(delta) > 2) {
           if (state.isStandalone) window.scrollBy(0, delta);
           else modalOverlay.scrollTop += delta;
@@ -3855,7 +3870,7 @@
         }
         // 仅当 iframe 实际撑高且处于点击回复的定位窗口内，才补齐一次滚动（避免 MutationObserver 反复抖动）
         const pendingReply = state.post && state.post._pendingScrollTarget === 'reply' &&
-          state.post._pendingScrollTs && (Date.now() - state.post._pendingScrollTs) < 4000;
+          (state.bgFetchingPages || (state.post._pendingScrollTs && (Date.now() - state.post._pendingScrollTs) < 4000));
         if (pendingReply && grew) {
           scrollReplyBoxIntoFullView(false);
         } else if (!pendingReply && !state.isStandalone && modalOverlay && state.post && !state.post._userScrolled && prevTop <= 40) {
