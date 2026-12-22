@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.28
+// @version      1.11.10-beta.29
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.28';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.29';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -4090,7 +4090,14 @@
       activeTabIdx = nativeTabs.findIndex((t) => t.classList.contains('on'));
       // 仅读取当前未隐藏的 .ubb-emoji-pane，避免把 hidden 面板里的「最近」混入其它分类
       const activePane = ubbPop.querySelector('.ubb-emoji-pane:not([hidden])') || ubbPop.querySelector('.ubb-emoji-body') || ubbPop;
-      nativeItems = Array.from(activePane.querySelectorAll('img'));
+      const paneImgs = Array.from(activePane.querySelectorAll('img'));
+      // UbbToolbar.js 用 IntersectionObserver 懒加载，首屏外的 img 只有在触发 _start() 后才会写入 src 和 dataset.u（且支持多源自动容错）
+      paneImgs.forEach((img) => {
+        if (typeof img._start === 'function' && !img.getAttribute('src') && !img.dataset.u) {
+          try { img._start(); } catch (_) {}
+        }
+      });
+      nativeItems = paneImgs.filter((img) => img.style.display !== 'none');
       if (!nativeItems.length) {
         const paneTxt = (activePane.textContent || '').trim();
         emptyText = paneTxt || (activeTabIdx === 0 ? '暂无最近使用的表情' : '表情加载中...');
@@ -4187,7 +4194,7 @@
       if (records.every((r) => r.target && r.target.closest && r.target.closest('#yhn-emoji-studio'))) return;
       triggerSync();
     });
-    obs.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+    obs.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'src'] });
     doc.addEventListener('click', (e) => {
       if (e.target && e.target.closest && e.target.closest('#yhn-emoji-studio')) return;
       setTimeout(triggerSync, 35);

@@ -4090,7 +4090,14 @@
       activeTabIdx = nativeTabs.findIndex((t) => t.classList.contains('on'));
       // 仅读取当前未隐藏的 .ubb-emoji-pane，避免把 hidden 面板里的「最近」混入其它分类
       const activePane = ubbPop.querySelector('.ubb-emoji-pane:not([hidden])') || ubbPop.querySelector('.ubb-emoji-body') || ubbPop;
-      nativeItems = Array.from(activePane.querySelectorAll('img'));
+      const paneImgs = Array.from(activePane.querySelectorAll('img'));
+      // UbbToolbar.js 用 IntersectionObserver 懒加载，首屏外的 img 只有在触发 _start() 后才会写入 src 和 dataset.u（且支持多源自动容错）
+      paneImgs.forEach((img) => {
+        if (typeof img._start === 'function' && !img.getAttribute('src') && !img.dataset.u) {
+          try { img._start(); } catch (_) {}
+        }
+      });
+      nativeItems = paneImgs.filter((img) => img.style.display !== 'none');
       if (!nativeItems.length) {
         const paneTxt = (activePane.textContent || '').trim();
         emptyText = paneTxt || (activeTabIdx === 0 ? '暂无最近使用的表情' : '表情加载中...');
@@ -4187,7 +4194,7 @@
       if (records.every((r) => r.target && r.target.closest && r.target.closest('#yhn-emoji-studio'))) return;
       triggerSync();
     });
-    obs.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+    obs.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'src'] });
     doc.addEventListener('click', (e) => {
       if (e.target && e.target.closest && e.target.closest('#yhn-emoji-studio')) return;
       setTimeout(triggerSync, 35);
