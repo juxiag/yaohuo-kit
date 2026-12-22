@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.4
+// @version      1.11.10-beta.5
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.4';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.5';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1777,15 +1777,80 @@
     `;
   }
 
-  // 仅局部刷新评论区，不重绘主帖卡片、图片与底部原版回复框（避免闪烁与二次加载）
+  // 仅局部刷新评论区，不重绘主帖卡片、图片与底部原版回复框（避免闪烁、二次加载与补页跳偏）
   function renderCommentsOnly() {
     if (!modalOverlay || !state.showDetail) return;
     const commentBox = modalOverlay.querySelector('.yhn-comment-box');
     if (!commentBox) return renderPostDetail();
+
+    const p = state.post;
+    const now = Date.now();
+    const pendingFresh = p && p._pendingScrollTs && (now - p._pendingScrollTs) < 4000;
+    const pendingReply = pendingFresh && p._pendingScrollTarget === 'reply';
+    const pendingFloor = pendingFresh && p._pendingScrollFloor ? Number(p._pendingScrollFloor) : 0;
+
+    // 若用户已主动滚动阅读，记录当前视口顶部可见楼层及偏移，重绘后做像素级锚点补偿
+    let anchorFloor = 0;
+    let anchorOffset = 0;
+    const curScrollTop = state.isStandalone
+      ? (window.scrollY || document.documentElement.scrollTop || 0)
+      : modalOverlay.scrollTop;
+    if (!pendingReply && !pendingFloor && p && p._userScrolled && curScrollTop > 80) {
+      const baseTop = state.isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
+      const nodes = commentBox.querySelectorAll('.yhn-comment[data-floor]');
+      for (const node of nodes) {
+        const rect = node.getBoundingClientRect();
+        if (rect.bottom > baseTop + 20) {
+          anchorFloor = Number(node.dataset.floor) || 0;
+          anchorOffset = rect.top - baseTop;
+          break;
+        }
+      }
+    }
+
     commentBox.innerHTML = renderCommentBoxInnerHtml();
     enhanceContent(commentBox);
     syncProgressRail();
     if (state.showRelation) updateRelationPanel(state.relationTarget);
+
+    // 恢复或锁定用户刚才的定位目标，避免后台分页插楼把回复框/目标楼层顶偏
+    if (pendingReply) {
+      const box = modalOverlay.querySelector('.yhn-reply-box');
+      if (box) box.scrollIntoView({ behavior: 'auto', block: 'center' });
+      if (!state.bgFetchingPages) {
+        p._pendingScrollTarget = '';
+        p._pendingScrollTs = 0;
+      }
+      updateProgressRail();
+    } else if (pendingFloor) {
+      const targetEl = modalOverlay.querySelector(`.yhn-floor-${pendingFloor}`);
+      if (targetEl) {
+        if (state.isStandalone) {
+          const top = (window.scrollY || document.documentElement.scrollTop || 0) + targetEl.getBoundingClientRect().top - 72;
+          window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+        } else {
+          const base = modalOverlay.getBoundingClientRect().top;
+          const top = modalOverlay.scrollTop + targetEl.getBoundingClientRect().top - base - 72;
+          modalOverlay.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+        }
+      }
+      if (!state.bgFetchingPages) {
+        p._pendingScrollFloor = 0;
+        p._pendingScrollTs = 0;
+      }
+      updateProgressRail();
+    } else if (anchorFloor) {
+      const anchorEl = commentBox.querySelector(`.yhn-floor-${anchorFloor}`);
+      if (anchorEl) {
+        const baseTop = state.isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
+        const delta = (anchorEl.getBoundingClientRect().top - baseTop) - anchorOffset;
+        if (Math.abs(delta) > 2) {
+          if (state.isStandalone) window.scrollBy(0, delta);
+          else modalOverlay.scrollTop += delta;
+        }
+      }
+      updateProgressRail();
+    }
   }
 
   function updateComment(button) {
@@ -3190,7 +3255,12 @@
 
   function scrollToAndFocusReplyBox() {
     const post = state.post;
-    if (post) post._userScrolled = true;
+    if (post) {
+      post._userScrolled = true;
+      post._pendingScrollTarget = 'reply';
+      post._pendingScrollFloor = 0;
+      post._pendingScrollTs = Date.now();
+    }
     if (!state.isStandalone && state.user.isLogin && state.post.actions.replyForm) {
       mountNativeReplyIframe();
     }
@@ -3200,14 +3270,16 @@
     }
     setTimeout(() => {
       if (!isCurrent(post)) return;
+      const safeFocus = (el) => {
+        if (!el) return;
+        try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+      };
       if (state.isStandalone) {
-        const input = modalOverlay.querySelector('#yhn-native-reply-mount .ubb-wys, #yhn-native-reply-mount textarea');
-        if (input) input.focus();
+        safeFocus(modalOverlay.querySelector('#yhn-native-reply-mount .ubb-wys, #yhn-native-reply-mount textarea'));
       } else if (state.replyIframeEl && state.replyIframeEl.contentDocument) {
-        const input = state.replyIframeEl.contentDocument.querySelector('.ubb-wys, textarea');
-        if (input) input.focus();
+        safeFocus(state.replyIframeEl.contentDocument.querySelector('.ubb-wys, textarea'));
       }
-    }, 220);
+    }, 260);
   }
 
   function syncNativeReplyTargetInputs(sticky) {
@@ -3480,11 +3552,16 @@
   }
 
   function jumpToFloor(floorVal, relationPanel = null) {
-    if (state.post) state.post._userScrolled = true;
     const list = state.post.replyList;
     if (!list.length) return showToast('暂无回复可跳转', 'warning');
     let target = Number(floorVal);
     if (!target || isNaN(target)) target = list[list.length - 1].floor;
+    if (state.post) {
+      state.post._userScrolled = true;
+      state.post._pendingScrollTarget = '';
+      state.post._pendingScrollFloor = target;
+      state.post._pendingScrollTs = Date.now();
+    }
     const el = modalOverlay.querySelector(`.yhn-floor-${target}`);
     if (!el) return showToast(`未在已加载回复中找到 #${target} 楼`, 'warning');
     let anchor = el;
@@ -3670,11 +3747,16 @@
   }
 
   function seekProgressIndex(targetIdx, smooth = true) {
-    if (state.post) state.post._userScrolled = true;
     const nodes = getProgressCommentNodes();
     if (!nodes.length) return;
     const clamped = Math.max(0, Math.min(nodes.length - 1, Number(targetIdx) || 0));
     const target = nodes[clamped];
+    if (state.post) {
+      state.post._userScrolled = true;
+      state.post._pendingScrollTarget = '';
+      state.post._pendingScrollFloor = Number(target.dataset.floor) || 0;
+      state.post._pendingScrollTs = Date.now();
+    }
     const behavior = smooth ? 'smooth' : 'auto';
     if (state.isStandalone) {
       const top = (window.scrollY || document.documentElement.scrollTop || 0) + target.getBoundingClientRect().top - 72;
@@ -5141,7 +5223,7 @@ ${endNoticeStyle}</style>
       const progressTrack = target.closest('[data-progress-track]');
       if (progressTrack) {
         stopEvent(e);
-        seekProgressRailByClientY(e.clientY, true);
+        // 进度条定位已由 pointerdown / pointermove 统一处理，此处仅拦截冒泡避免重复触发两次滚动
         return;
       }
       const themeToggle = target.closest('[data-toggle-theme]');
@@ -5394,7 +5476,8 @@ ${endNoticeStyle}</style>
       if (!track) return;
       stopEvent(e);
       progressDragActive = true;
-      seekProgressRailByClientY(e.clientY, true);
+      // 使用瞬时精准定位，避免连续快点进度条时多个 smooth 动画互相打断导致落点漂移
+      seekProgressRailByClientY(e.clientY, false);
       window.addEventListener('pointermove', onProgressDragMove, { passive: false });
       window.addEventListener('pointerup', endProgressDrag);
       window.addEventListener('pointercancel', endProgressDrag);
@@ -5853,7 +5936,12 @@ ${endNoticeStyle}</style>
 
     // 记录用户主动滚动意图：未主动滚动前禁止 iframe 挂载或浏览器滚动恢复把视口拉到评论区
     const markUserScrolled = () => {
-      if (state.showDetail && state.post) state.post._userScrolled = true;
+      if (state.showDetail && state.post) {
+        state.post._userScrolled = true;
+        state.post._pendingScrollTarget = '';
+        state.post._pendingScrollFloor = 0;
+        state.post._pendingScrollTs = 0;
+      }
     };
     modalOverlay.addEventListener('wheel', markUserScrolled, { passive: true });
     modalOverlay.addEventListener('touchmove', markUserScrolled, { passive: true });
