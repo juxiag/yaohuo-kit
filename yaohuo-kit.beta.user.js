@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.9-beta.13
+// @version      1.11.10-beta.31
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.9-beta.13';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.31';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -141,6 +141,7 @@
       collapseEatMeatReplies: true,
       voteAutoPreview: false,
       voteAutoSort: true,
+      autoRefreshReplies: true,
       openMode: 'modal', // modal | newTab | default
       commentDisplayType: CommentDisplayType.FloorInFloorNoCallUser,
       newTabOpenActive: false,
@@ -693,10 +694,38 @@
         if (fields.classid && !post.classid) post.classid = fields.classid;
         if (fields.siteid) post.siteid = fields.siteid;
         const fileReplyA = doc.querySelector('a.reply-file-link, a[href*="book_re_addfile.aspx"]');
+        const stickyWrap = replyForm.closest('.sticky') || replyForm.parentElement;
+        let srcdocParts = null;
+        if (stickyWrap) {
+          // 过滤掉 Style-Dark.css（原站靠 media="(prefers-color-scheme: dark)" 挂载，不带 media 会强制在浅色下把 .ulselect 染成 #000 并给文字加黑阴影）
+          const linksHtml = Array.from(doc.querySelectorAll('link[rel="stylesheet"][href]'))
+            .filter((l) => !/Style-Dark\.css/i.test(l.getAttribute('href') || ''))
+            .map((l) => `<link rel="stylesheet" href="${escHtml(l.getAttribute('href'))}">`)
+            .join('\n');
+          const scriptsHtml = Array.from(doc.querySelectorAll('script'))
+            .filter((s) => {
+              const src = s.getAttribute('src') || '';
+              if (src) {
+                if (/VoteOptimize|ImageStyle|hm\.baidu|gtag|analytics|adsbygoogle/i.test(src)) return false;
+                return /NetCSS|ubb|reply|emoticon|face|jquery|bookview|book_re/i.test(src);
+              }
+              const txt = s.textContent || '';
+              return /ubb|emoticon|face|reply|book_re|__CSRFToken|addText/i.test(txt) && txt.length < 12000;
+            })
+            .map((s) => s.outerHTML)
+            .join('\n');
+          srcdocParts = {
+            baseHref: post.href || `${location.origin}/bbs-${post.id}.html`,
+            linksHtml,
+            scriptsHtml,
+            stickyHtml: stickyWrap.outerHTML,
+          };
+        }
         post.actions.replyForm = {
           action: replyForm.getAttribute('action') || `/bbs/book_re.aspx?siteid=${post.siteid}&classid=${post.classid}&id=${post.id}`,
           fileReplyUrl: fileReplyA ? fileReplyA.getAttribute('href') : `/bbs/book_re_addfile.aspx?action=class&siteid=${post.siteid || '1000'}&classid=${post.classid || '0'}&id=${post.id}`,
-          fields
+          fields,
+          srcdocParts
         };
       }
 
@@ -963,7 +992,7 @@
         const ref = r.replyFloor > 0 && byFloor.get(r.replyFloor);
         if (ref && !r.replyUsers.length) r.replyUsers = [ref.username];
         const parent = r.replyFloor < r.floor && ref;
-        const item = { ...r, children: [], level: parent ? parent.level + 1 : 0, replyCount: 0 };
+        const item = { ...r, children: [], level: parent ? parent.level + 1 : 0, replyCount: 0, latestFloor: r.floor };
         byFloor.set(r.floor, item);
         maxLevel = Math.max(maxLevel, item.level);
         if (parent) {
@@ -972,10 +1001,14 @@
           roots.push(item);
         }
       }
-      // 父楼号严格小于子楼号，逆序时子树计数已完整。
+      // 父楼号严格小于子楼号，逆序时子树计数与最新活跃楼层均已完整。
       for (let i = sorted.length - 1; i >= 0; i--) {
         const item = byFloor.get(sorted[i].floor);
-        if (item.level) byFloor.get(item.replyFloor).replyCount += item.replyCount + 1;
+        if (item.level) {
+          const pNode = byFloor.get(item.replyFloor);
+          pNode.replyCount += item.replyCount + 1;
+          if (item.latestFloor > pNode.latestFloor) pNode.latestFloor = item.latestFloor;
+        }
       }
       return Object.assign(post, { replyList: sorted, replyCount: sorted.length, nestedReplies: roots, byFloor, maxLevel });
     }
@@ -1025,6 +1058,90 @@
     el.textContent = text;
     toastBox.appendChild(el);
     setTimeout(() => el.remove(), 3000);
+  }
+
+  function parseReplyRewards(rawText = '', payload = null) {
+    const pieces = [];
+    if (rawText) pieces.push(String(rawText));
+    if (payload && typeof payload === 'object') {
+      ['toast', 'message', 'msg', 'tip', 'notice', 'reward'].forEach((k) => {
+        if (typeof payload[k] === 'string' && payload[k].trim()) pieces.push(payload[k]);
+      });
+    }
+    const cleanText = pieces
+      .join(' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const chips = [];
+    const seen = new Set();
+    const pushChip = (kind, label, amount) => {
+      const key = `${kind}:${amount}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      chips.push({ kind, label, amount });
+    };
+
+    // 结构化数字字段优先（兼容新版 JSON 字段）
+    if (payload && typeof payload === 'object') {
+      const expVal = Number(payload.exp ?? payload.addExp ?? payload.experience ?? 0);
+      if (expVal > 0) pushChip('exp', '经验', `+${expVal}`);
+      const moneyVal = Number(payload.money ?? payload.yaojing ?? payload.addMoney ?? payload.rewardMoney ?? 0);
+      if (moneyVal > 0) pushChip('coin', '妖晶', `+${moneyVal}`);
+    }
+
+    // 文本正则提取（兼容原版回帖提示：经验+30 / 获得经验30 / 妖晶+50 / 抢到50妖晶 / 礼金+20 等）
+    const expRe = /(?:经验(?:值)?\s*[+＋加]\s*(\d+)|获得\s*(\d+)\s*点?经验|经验\s*[:：]?\s*\+?(\d+))/g;
+    let m;
+    while ((m = expRe.exec(cleanText))) {
+      const n = m[1] || m[2] || m[3];
+      if (n && Number(n) > 0) pushChip('exp', '经验', `+${n}`);
+    }
+    const coinRe = /(?:(?:妖晶|礼金|肉|金币)\s*[+＋加]\s*(\d+)|(?:获得|抢到|收到)\s*(\d+)\s*(?:个|枚)?(?:妖晶|礼金|肉|金币))/g;
+    while ((m = coinRe.exec(cleanText))) {
+      const n = m[1] || m[2];
+      const unit = /礼金/.test(m[0]) ? '礼金' : '妖晶';
+      if (n && Number(n) > 0) pushChip('coin', unit, `+${n}`);
+    }
+
+    // 若文本中未匹配到数值奖励，但带有简洁有意义的提示语，保留为附加说明
+    let extraNote = '';
+    if (!chips.length && cleanText) {
+      const stripped = cleanText
+        .replace(/回复成功[!！。，,\s]*/g, '')
+        .replace(/返回主题|查看回复|正在跳转.*/g, '')
+        .trim();
+      if (stripped && stripped.length <= 36) extraNote = stripped;
+    }
+    return { chips, extraNote };
+  }
+
+  function showReplyRewardToast(floor, rawText = '', payload = null) {
+    if (!toastBox) return;
+    const { chips, extraNote } = parseReplyRewards(rawText, payload);
+    const el = document.createElement('div');
+    el.className = 'yhn-reward-toast';
+    const checkSvg = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+    const chipsHtml = chips.map((c) => `
+      <span class="yhn-reward-chip is-${c.kind}">
+        <span class="yhn-reward-chip-label">${escHtml(c.label)}</span>
+        <span class="yhn-reward-chip-val">${escHtml(c.amount)}</span>
+      </span>
+    `).join('');
+
+    el.innerHTML = `
+      <span class="yhn-reward-check">${checkSvg}</span>
+      <span class="yhn-reward-title">回复成功</span>
+      ${floor ? `<span class="yhn-reward-floor">#${escHtml(floor)}楼</span>` : ''}
+      ${chipsHtml ? `<span class="yhn-reward-chips">${chipsHtml}</span>` : ''}
+      ${extraNote ? `<span class="yhn-reward-note">${escHtml(extraNote)}</span>` : ''}
+    `;
+    toastBox.appendChild(el);
+    setTimeout(() => {
+      el.classList.add('is-leaving');
+      setTimeout(() => el.remove(), 260);
+    }, 3400);
   }
 
   function applyThemeAndStyle() {
@@ -1203,7 +1320,8 @@
         return node.level ? { ...r, isDup: true } : node;
       });
     } else if (dt === CommentDisplayType.New) {
-      out = replyList.slice().reverse();
+      // 最新视图兼容楼中楼：按整棵楼中楼树中最新活跃楼层倒序排列（最新独立回复或刚被追评的对话置顶）
+      out = nestedReplies.slice().sort((a, b) => ((b.latestFloor || b.floor) - (a.latestFloor || a.floor)) || (b.floor - a.floor));
     } else if (dt === CommentDisplayType.OnlyOp) {
       state.dupCollapsedCount = 0;
       return replyList.filter((r) => visible(r) && (r.isOp || (member.username && r.username === member.username)));
@@ -1396,7 +1514,8 @@
 
   function renderComment(c, view, colorMap) {
     const collapsed = state.collapsedFloors.has(c.floor);
-    const useClean = state.config.commentDisplayType === CommentDisplayType.FloorInFloorNoCallUser;
+    const useClean = state.config.commentDisplayType === CommentDisplayType.FloorInFloorNoCallUser ||
+      state.config.commentDisplayType === CommentDisplayType.New;
     const html = useClean ? c.hideCallUserReplyContent : c.reply_content;
     const tagKey = c.uid || c.username;
     const children = visibleChildren(c);
@@ -1686,15 +1805,90 @@
     `;
   }
 
-  // 仅局部刷新评论区，不重绘主帖卡片、图片与底部原版回复框（避免闪烁与二次加载）
+  // 仅局部刷新评论区，不重绘主帖卡片、图片与底部原版回复框（避免闪烁、二次加载与补页跳偏）
   function renderCommentsOnly() {
     if (!modalOverlay || !state.showDetail) return;
     const commentBox = modalOverlay.querySelector('.yhn-comment-box');
     if (!commentBox) return renderPostDetail();
+
+    const p = state.post;
+    const now = Date.now();
+    const pendingFresh = !!(p && (state.bgFetchingPages || (p._pendingScrollTs && (now - p._pendingScrollTs) < 4000)));
+    const pendingReply = !!(p && p._pendingScrollTarget === 'reply');
+    const pendingFloor = pendingFresh && p._pendingScrollFloor ? Number(p._pendingScrollFloor) : 0;
+
+    // 若用户当前正在看回复框（或已滚动到底部准备回复），以回复框自身作为视觉锚点，防止上方补页插楼把回复框顶出屏幕
+    const replyBox = modalOverlay.querySelector('.yhn-reply-box');
+    const viewTop = state.isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
+    const viewBottom = state.isStandalone ? window.innerHeight : modalOverlay.getBoundingClientRect().bottom;
+    const replyRectBefore = replyBox ? replyBox.getBoundingClientRect() : null;
+    const replyInViewBefore = !!(replyRectBefore && replyRectBefore.top < viewBottom - 40 && replyRectBefore.bottom > viewTop + 40);
+    const replyAnchorTop = replyRectBefore ? (replyRectBefore.top - viewTop) : 0;
+
+    // 若用户已主动滚动阅读评论区，记录当前视口顶部可见楼层及偏移，重绘后做像素级锚点补偿
+    let anchorFloor = 0;
+    let anchorOffset = 0;
+    const curScrollTop = state.isStandalone
+      ? (window.scrollY || document.documentElement.scrollTop || 0)
+      : modalOverlay.scrollTop;
+    if (!pendingReply && !pendingFloor && !replyInViewBefore && p && p._userScrolled && curScrollTop > 80) {
+      const nodes = commentBox.querySelectorAll('.yhn-comment[data-floor]');
+      for (const node of nodes) {
+        const rect = node.getBoundingClientRect();
+        if (rect.bottom > viewTop + 20) {
+          anchorFloor = Number(node.dataset.floor) || 0;
+          anchorOffset = rect.top - viewTop;
+          break;
+        }
+      }
+    }
+
     commentBox.innerHTML = renderCommentBoxInnerHtml();
     enhanceContent(commentBox);
     syncProgressRail();
     if (state.showRelation) updateRelationPanel(state.relationTarget);
+
+    // 恢复或锁定用户刚才的定位目标，避免后台分页插楼把回复框/目标楼层顶偏
+    if (pendingReply) {
+      scrollReplyBoxIntoFullView(false);
+      updateProgressRail();
+    } else if (pendingFloor) {
+      const targetEl = modalOverlay.querySelector(`.yhn-floor-${pendingFloor}`);
+      if (targetEl) {
+        if (state.isStandalone) {
+          const top = (window.scrollY || document.documentElement.scrollTop || 0) + targetEl.getBoundingClientRect().top - 72;
+          window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+        } else {
+          const base = modalOverlay.getBoundingClientRect().top;
+          const top = modalOverlay.scrollTop + targetEl.getBoundingClientRect().top - base - 72;
+          modalOverlay.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+        }
+      }
+      if (!state.bgFetchingPages) {
+        p._pendingScrollFloor = 0;
+        p._pendingScrollTs = 0;
+      }
+      updateProgressRail();
+    } else if (replyInViewBefore && replyBox) {
+      const curViewTop = state.isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
+      const delta = (replyBox.getBoundingClientRect().top - curViewTop) - replyAnchorTop;
+      if (Math.abs(delta) > 2) {
+        if (state.isStandalone) window.scrollBy(0, delta);
+        else modalOverlay.scrollTop += delta;
+      }
+      updateProgressRail();
+    } else if (anchorFloor) {
+      const anchorEl = commentBox.querySelector(`.yhn-floor-${anchorFloor}`);
+      if (anchorEl) {
+        const curViewTop = state.isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
+        const delta = (anchorEl.getBoundingClientRect().top - curViewTop) - anchorOffset;
+        if (Math.abs(delta) > 2) {
+          if (state.isStandalone) window.scrollBy(0, delta);
+          else modalOverlay.scrollTop += delta;
+        }
+      }
+      updateProgressRail();
+    }
   }
 
   function updateComment(button) {
@@ -1721,15 +1915,13 @@
     const mount = document.getElementById('yhn-native-reply-mount');
     if (!mount) return;
     const url = getReplyIframeUrl();
-    if (state.replyIframeEl && state.replyIframeUrl === url) {
+    if (state.replyIframeEl && (state.replyIframeEl.dataset.yhnSrcdoc === '1' || state.replyIframeUrl === url)) {
       mountNativeReplyIframe();
       return;
     }
-    if (!state.bgFetchingPages) {
-      mount.innerHTML = '<div class="yhn-sub-hint" style="padding:18px 0;text-align:center;">正在准备原版回复框...</div>';
-      setTimeout(() => {
-        if (mount.isConnected && state.showDetail && !state.isStandalone && !state.replyIframeEl) mountNativeReplyIframe();
-      }, 120);
+    // 若已从帖子 HTML 中提取到原版表单，srcdoc 零网络请求不占会话锁，0ms 立即挂载与评论同帧秒出
+    if (state.post.actions.replyForm?.srcdocParts || !state.bgFetchingPages) {
+      mountNativeReplyIframe();
       return;
     }
     mount.innerHTML = '<div class="yhn-sub-hint" style="padding:18px 0;text-align:center;">回复框将在浏览到底部或分页加载完成后自动就绪...</div>';
@@ -1771,7 +1963,15 @@
       }
     } else {
       const mount = document.getElementById('yhn-native-reply-mount');
-      if (!state.replyIframeEl || !state.replyIframeEl.isConnected ||
+      if (state.replyIframeEl && state.replyIframeEl.isConnected &&
+        state.replyIframeEl.dataset.yhnSrcdoc === '1' &&
+        mount && mount.contains(state.replyIframeEl)) {
+        // srcdoc 模式下切换回复楼层直接同步隐藏字段，0ms 无需重载 iframe
+        try {
+          const sticky = state.replyIframeEl.contentDocument?.querySelector('.sticky');
+          if (sticky) syncNativeReplyTargetInputs(sticky);
+        } catch (_) {}
+      } else if (!state.replyIframeEl || !state.replyIframeEl.isConnected ||
         !mount || !mount.contains(state.replyIframeEl) ||
         state.replyIframeUrl !== getReplyIframeUrl()) {
         mountNativeReplyIframe();
@@ -1831,6 +2031,13 @@
         body.classList.remove('yhn-collapse-mask');
         body.innerHTML = state.post.contentHtml || '<i>（暂无正文）</i>';
         enhanceContent(wrap);
+      }
+    }
+    if (key === 'autoRefreshReplies') {
+      if (state.config.autoRefreshReplies && (state.showDetail || state.isStandalone) && state.post.id) {
+        scheduleAutoReplyPolling(state.post);
+      } else {
+        stopAutoReplyPolling();
       }
     }
     if (key === 'voteAutoPreview' || key === 'voteAutoSort') {
@@ -2750,7 +2957,68 @@
   let slowLoadingTimer = null;
   let ignorePopstateTimer = null;
 
+  let autoReplyPollTimer = null;
+  let autoReplyPolling = false;
+
+  function stopAutoReplyPolling() {
+    clearTimeout(autoReplyPollTimer);
+    autoReplyPollTimer = null;
+    autoReplyPolling = false;
+  }
+
+  function scheduleAutoReplyPolling(post) {
+    clearTimeout(autoReplyPollTimer);
+    autoReplyPollTimer = null;
+    if (!state.config.autoRefreshReplies || !post || !post.id || !post.classid) return;
+    if (!isCurrent(post) || (!state.showDetail && !state.isStandalone)) return;
+    autoReplyPollTimer = setTimeout(() => pollNewReplies(post), 20000);
+  }
+
+  async function pollNewReplies(post) {
+    if (!state.config.autoRefreshReplies || !isCurrent(post) || (!state.showDetail && !state.isStandalone)) {
+      stopAutoReplyPolling();
+      return;
+    }
+    if (document.hidden || state.detailLoading || state.bgFetchingPages || state.loadingMore || autoReplyPolling) {
+      scheduleAutoReplyPolling(post);
+      return;
+    }
+    autoReplyPolling = true;
+    try {
+      const { replies, totalPages } = await YaohuoParser.fetchReplyPage(post, 1, state.fetchController?.signal);
+      if (!isCurrent(post)) return;
+      flushPages(post);
+      const newReplies = replies.filter((r) => !post.byFloor.has(r.floor));
+      if (newReplies.length) {
+        YaohuoParser.buildReplyTrees(post, post.replyList.concat(newReplies));
+        post.totalPages = Math.max(post.totalPages, totalPages || 1);
+        post.totalReplies = Math.max(post.totalReplies, post.replyCount);
+        renderCommentsOnly();
+        if (modalOverlay) {
+          newReplies.forEach((nr) => {
+            const el = modalOverlay.querySelector(`.yhn-comment[data-floor="${nr.floor}"]`);
+            if (el) {
+              el.classList.add('yhn-new-reply-flash');
+              setTimeout(() => el.classList.remove('yhn-new-reply-flash'), 2400);
+            }
+          });
+        }
+        showToast(`已自动加载 ${newReplies.length} 条新回复`, 'success');
+      }
+    } catch (_) {
+      // 静默忽略后台轮询偶发超时，等待下轮
+    } finally {
+      autoReplyPolling = false;
+      if (isCurrent(post) && state.config.autoRefreshReplies && (state.showDetail || state.isStandalone)) {
+        scheduleAutoReplyPolling(post);
+      }
+    }
+  }
+
   function resetDetailJobs() {
+    stopReplyBoxLock();
+    closeEmojiStudio(false);
+    stopAutoReplyPolling();
     replyRefreshTimers.forEach(clearTimeout);
     replyRefreshTimers = [];
     clearTimeout(slowLoadingTimer);
@@ -2853,6 +3121,7 @@
       state.bgFetchingPages = !!post.classid && post.hasMorePages && (missingFirst || autoLimit() > 1);
       renderPostDetail();
       resetPostScrollTop(post);
+      scheduleAutoReplyPolling(post);
       if (state.bgFetchingPages) return loadPages('auto');
     } catch (err) {
       if (!isCurrent(post)) return;
@@ -2979,6 +3248,7 @@
 
     // 监听妖火官方 AJAX 回帖成功事件 yh:reply-posted（0ms 瞬间插入自己的新回复）
     bindNativeReplyPostedListener(document);
+    watchNativeEmojiPopups(document, null);
   }
 
   function handleNativeReplyPostedEvent(ev) {
@@ -3005,7 +3275,7 @@
         keepNativeReplyBoxAlive(state.replyIframeUrl === prevIframeUrl);
         const newestFloor = parsed[0].floor;
         const rewardMsg = (payload.toast || payload.message || '').replace(/<[^>]+>/g, '').trim();
-        showToast(rewardMsg ? `回复成功（#${newestFloor}楼）：${rewardMsg}` : `回复成功！已刷新 #${newestFloor} 楼`, 'success');
+        showReplyRewardToast(newestFloor, rewardMsg, payload);
         setTimeout(() => isCurrent(p) && jumpToFloor(newestFloor), 120);
         return;
       }
@@ -3030,25 +3300,112 @@
     }
   }
 
+  function scrollReplyBoxIntoFullView(smooth = true) {
+    if (!modalOverlay) return;
+    const box = modalOverlay.querySelector('.yhn-reply-box');
+    if (!box) return;
+    // 预留 84px 底部留白，完整露出「快速回复」按钮并避开底部悬浮导航 Dock
+    const bottomGap = 84;
+    if (state.isStandalone) {
+      const rect = box.getBoundingClientRect();
+      // 若回复框已经完整落在视口内，绝不重复触发滚动（消除连续抖动）
+      if (rect.top >= 16 && rect.bottom <= window.innerHeight - 20) return;
+      const curTop = window.scrollY || document.documentElement.scrollTop || 0;
+      const targetTop = Math.max(0, curTop + rect.bottom - window.innerHeight + bottomGap);
+      if (Math.abs(targetTop - curTop) <= 8) return;
+      const behavior = (smooth && Math.abs(targetTop - curTop) <= 1800) ? 'smooth' : 'auto';
+      window.scrollTo({ top: targetTop, behavior });
+    } else {
+      const overlayRect = modalOverlay.getBoundingClientRect();
+      const boxRect = box.getBoundingClientRect();
+      if (boxRect.top >= overlayRect.top + 16 && boxRect.bottom <= overlayRect.bottom - 20) return;
+      const curTop = modalOverlay.scrollTop;
+      const maxTop = Math.max(0, modalOverlay.scrollHeight - modalOverlay.clientHeight);
+      const targetTop = Math.max(0, Math.min(maxTop, curTop + (boxRect.bottom - overlayRect.bottom) + bottomGap));
+      if (Math.abs(targetTop - curTop) <= 8) return;
+      const behavior = (smooth && Math.abs(targetTop - curTop) <= 1800) ? 'smooth' : 'auto';
+      modalOverlay.scrollTo({ top: targetTop, behavior });
+    }
+  }
+
+  let replyBoxLockRO = null;
+  let replyBoxLockTimer = 0;
+
+  function stopReplyBoxLock() {
+    if (replyBoxLockRO) {
+      try { replyBoxLockRO.disconnect(); } catch (_) {}
+      replyBoxLockRO = null;
+    }
+    if (replyBoxLockTimer) {
+      clearTimeout(replyBoxLockTimer);
+      replyBoxLockTimer = 0;
+    }
+  }
+
+  function startReplyBoxLock(post) {
+    stopReplyBoxLock();
+    if (!modalOverlay || !post) return;
+    const scheduleRelease = () => {
+      clearTimeout(replyBoxLockTimer);
+      replyBoxLockTimer = setTimeout(() => {
+        if (!isCurrent(post) || post._pendingScrollTarget !== 'reply') {
+          stopReplyBoxLock();
+          return;
+        }
+        if (state.bgFetchingPages) {
+          scheduleRelease();
+          return;
+        }
+        post._pendingScrollTarget = '';
+        stopReplyBoxLock();
+      }, 1800);
+    };
+    if (typeof ResizeObserver === 'function') {
+      const commentBox = modalOverlay.querySelector('.yhn-comment-box');
+      const replyBox = modalOverlay.querySelector('.yhn-reply-box');
+      const mainWrap = modalOverlay.querySelector('.yhn-main-wrap');
+      replyBoxLockRO = new ResizeObserver(() => {
+        if (!isCurrent(post) || post._pendingScrollTarget !== 'reply') {
+          stopReplyBoxLock();
+          return;
+        }
+        scrollReplyBoxIntoFullView(false);
+        scheduleRelease();
+      });
+      if (commentBox) replyBoxLockRO.observe(commentBox);
+      if (replyBox) replyBoxLockRO.observe(replyBox);
+      if (mainWrap) replyBoxLockRO.observe(mainWrap);
+    }
+    scheduleRelease();
+  }
+
   function scrollToAndFocusReplyBox() {
     const post = state.post;
+    if (post) {
+      post._userScrolled = true;
+      post._pendingScrollTarget = 'reply';
+      post._pendingScrollFloor = 0;
+      post._pendingScrollTs = Date.now();
+    }
     if (!state.isStandalone && state.user.isLogin && state.post.actions.replyForm) {
       mountNativeReplyIframe();
     }
-    const box = modalOverlay.querySelector('.yhn-reply-box');
-    if (box) {
-      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    // 后台仍在补页时直接瞬时定位，避免平滑滚动动画被异步插入的楼层和冷加载图片/编辑器打断
+    scrollReplyBoxIntoFullView(!state.bgFetchingPages);
+    startReplyBoxLock(post);
     setTimeout(() => {
-      if (!isCurrent(post)) return;
+      if (!isCurrent(post) || post._pendingScrollTarget !== 'reply') return;
+      scrollReplyBoxIntoFullView(false);
+      const safeFocus = (el) => {
+        if (!el) return;
+        try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+      };
       if (state.isStandalone) {
-        const input = modalOverlay.querySelector('#yhn-native-reply-mount .ubb-wys, #yhn-native-reply-mount textarea');
-        if (input) input.focus();
+        safeFocus(modalOverlay.querySelector('#yhn-native-reply-mount .ubb-wys, #yhn-native-reply-mount textarea'));
       } else if (state.replyIframeEl && state.replyIframeEl.contentDocument) {
-        const input = state.replyIframeEl.contentDocument.querySelector('.ubb-wys, textarea');
-        if (input) input.focus();
+        safeFocus(state.replyIframeEl.contentDocument.querySelector('.ubb-wys, textarea'));
       }
-    }, 220);
+    }, 340);
   }
 
   function syncNativeReplyTargetInputs(sticky) {
@@ -3108,7 +3465,7 @@
     });
   }
 
-  async function refreshLatestReplies(highlightNewest = false, expectedBaseFloor = null) {
+  async function refreshLatestReplies(highlightNewest = false, expectedBaseFloor = null, rewardText = '') {
     const p = state.post;
     if (!p || !p.id) return false;
     const prevMaxFloor = expectedBaseFloor !== null
@@ -3136,13 +3493,365 @@
         updateReplyBox();
         keepNativeReplyBoxAlive(state.replyIframeUrl === prevIframeUrl);
         if (highlightNewest) {
-          showToast(`回复成功！已刷新 #${newMaxFloor} 楼`, 'success');
+          showReplyRewardToast(newMaxFloor, rewardText);
           setTimeout(() => isCurrent(p) && jumpToFloor(newMaxFloor), 140);
         }
         return true;
       }
     } catch (e) {}
     return false;
+  }
+
+  function getReplyIframeSkinCss(dark) {
+    return `
+        html {
+          color-scheme: ${dark ? 'dark' : 'light'} !important;
+        }
+        html, body {
+          margin: 0 !important;
+          padding: 4px 2px !important;
+          background: transparent !important;
+          color: ${dark ? '#f8fafc' : '#111827'} !important;
+          text-shadow: none !important;
+          overflow: hidden !important;
+          font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif !important;
+          -webkit-font-smoothing: auto;
+        }
+        button, input, select, textarea, .ubb-wys, .select_label {
+          font-family: inherit !important;
+        }
+        body > *:not(.viewContent):not(#emoticon-container),
+        .viewContent > *:not(.sticky),
+        .sticky .reply-order-slot,
+        .sticky .replyother {
+          display: none !important;
+        }
+        .viewContent,
+        .sticky {
+          position: relative !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          background: transparent !important;
+          box-shadow: none !important;
+          border: none !important;
+          overflow: visible !important;
+          color: ${dark ? '#f8fafc' : '#111827'} !important;
+        }
+        .sticky form,
+        .sticky form > div,
+        .sticky label,
+        .sticky span {
+          color: ${dark ? '#f1f5f9' : '#111827'} !important;
+          opacity: 1 !important;
+        }
+        /* 顶部「表情 + 通知楼主」撑满整行宽度，避免内部悬浮表情面板被 inline-flex 宽度挤成窄条 */
+        .newselect {
+          position: relative !important;
+          display: flex !important;
+          width: 100% !important;
+          flex-wrap: nowrap !important;
+          align-items: center !important;
+          gap: 14px !important;
+          margin: 0 0 10px 0 !important;
+          padding: 0 !important;
+        }
+        .ulselect {
+          position: relative !important;
+          margin: 0 !important;
+          width: 84px !important;
+          height: 28px !important;
+          flex-shrink: 0 !important;
+          background-color: ${dark ? '#1e2530' : '#f8fafc'} !important;
+          border-radius: 8px !important;
+          transition: background-color 0.15s ease !important;
+        }
+        .ulselect:hover {
+          background-color: ${dark ? '#263040' : '#f1f5f9'} !important;
+        }
+        .select_items {
+          background-color: transparent !important;
+          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
+          border-radius: 8px !important;
+          padding-top: 28px !important;
+          box-sizing: border-box !important;
+        }
+        .select_label {
+          background-color: ${dark ? '#1e2530' : '#ffffff'} !important;
+          color: ${dark ? '#f1f5f9' : '#111827'} !important;
+          font-size: 13.5px !important;
+          opacity: 1 !important;
+        }
+        .select_label.select_label-placeholder {
+          height: 28px !important;
+          line-height: 28px !important;
+          padding: 0 24px 0 10px !important;
+          background-color: transparent !important;
+          color: ${dark ? '#f1f5f9' : '#111827'} !important;
+          font-size: 13.5px !important;
+          font-weight: 500 !important;
+          opacity: 1 !important;
+        }
+        .select_expand,
+        .select_expandLabel {
+          height: 28px !important;
+        }
+        .select_expand::after {
+          top: 50% !important;
+          right: 8px !important;
+          line-height: 1 !important;
+          color: ${dark ? '#cbd5e1' : '#334155'} !important;
+          opacity: 1 !important;
+        }
+        .tongzhi {
+          display: inline-flex !important;
+          align-items: center !important;
+          flex-shrink: 0 !important;
+          white-space: nowrap !important;
+          margin: 0 !important;
+        }
+        .tongzhi .cbx {
+          display: inline-flex !important;
+          align-items: center !important;
+          gap: 6px !important;
+          white-space: nowrap !important;
+          font-size: 13.5px !important;
+          font-weight: 500 !important;
+          color: ${dark ? '#f1f5f9' : '#111827'} !important;
+          cursor: pointer !important;
+        }
+        .sticky select,
+        .sticky select[name="face"] {
+          height: 28px !important;
+          background: ${dark ? '#1e2530' : '#f8fafc'} !important;
+          color: ${dark ? '#f8fafc' : '#111827'} !important;
+          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
+          border-radius: 8px !important;
+          padding: 0 10px !important;
+          font-size: 13.5px !important;
+          font-weight: 500 !important;
+          opacity: 1 !important;
+          vertical-align: middle !important;
+          outline: none !important;
+        }
+        .sticky input[type="checkbox"] {
+          accent-color: ${dark ? '#0a84ff' : '#007aff'} !important;
+          width: 15px !important;
+          height: 15px !important;
+          vertical-align: middle !important;
+          cursor: pointer !important;
+        }
+        /* 编辑区主卡片 */
+        .ubb-box.reply {
+          position: relative !important;
+          margin: 0 !important;
+          border-radius: 12px !important;
+          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
+          background: ${dark ? '#18202a' : '#ffffff'} !important;
+          box-shadow: 0 1px 2px ${dark ? 'rgba(0, 0, 0, 0.22)' : 'rgba(15, 23, 42, 0.03)'} !important;
+          overflow: visible !important;
+          transition: border-color 0.16s ease, box-shadow 0.16s ease !important;
+        }
+        .ubb-box.reply:focus-within {
+          border-color: ${dark ? '#60a5fa' : '#007aff'} !important;
+          box-shadow: 0 0 0 3px ${dark ? 'rgba(96, 165, 250, 0.16)' : 'rgba(0, 122, 255, 0.11)'} !important;
+        }
+        .ubb-bar,
+        .ubb-toolbar {
+          background: ${dark ? '#1e2733' : '#f8fafc'} !important;
+          border-bottom: 1px solid ${dark ? '#2b3646' : '#e2e8f0'} !important;
+          border-radius: 12px 12px 0 0 !important;
+          padding: 5px 10px !important;
+          gap: 2px !important;
+        }
+        .ubb-bar button,
+        .ubb-toolbar button,
+        .ubb-btn {
+          color: ${dark ? '#e2e8f0' : '#1e293b'} !important;
+          border-radius: 7px !important;
+          opacity: 1 !important;
+          transition: background 0.14s ease, color 0.14s ease !important;
+        }
+        .ubb-bar button:hover,
+        .ubb-toolbar button:hover,
+        .ubb-btn:hover {
+          background: ${dark ? 'rgba(96, 165, 250, 0.14)' : 'rgba(0, 122, 255, 0.08)'} !important;
+          color: ${dark ? '#60a5fa' : '#007aff'} !important;
+        }
+        .ubb-wys,
+        .sticky textarea {
+          min-height: 112px !important;
+          padding: 12px 14px !important;
+          color: ${dark ? '#f8fafc' : '#111827'} !important;
+          background: transparent !important;
+          font-size: 14.5px !important;
+          line-height: 1.65 !important;
+        }
+        .ubb-wys.is-empty::before {
+          left: 14px !important;
+          top: 12px !important;
+          right: 14px !important;
+          color: ${dark ? '#94a3b8' : '#64748b'} !important;
+          opacity: 1 !important;
+        }
+        .ubb-wys:empty::before,
+        .sticky textarea::placeholder {
+          color: ${dark ? '#94a3b8' : '#64748b'} !important;
+          opacity: 1 !important;
+        }
+        /* 底部提交操作行：左对齐 + 主次胶囊按钮 */
+        #replyActions,
+        .kuaisuhuifu {
+          margin: 12px 0 2px 0 !important;
+          padding: 0 !important;
+          display: flex !important;
+          align-items: center !important;
+          gap: 10px !important;
+        }
+        .reply-submit-btn,
+        .sticky input[type="submit"],
+        .sticky button[type="submit"] {
+          margin: 0 !important;
+          height: 36px !important;
+          padding: 0 22px !important;
+          border-radius: 999px !important;
+          border: none !important;
+          background: ${dark ? '#0a84ff' : '#007aff'} !important;
+          color: #ffffff !important;
+          font-size: 14px !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.02em !important;
+          text-shadow: none !important;
+          background-image: none !important;
+          transform: none !important;
+          cursor: pointer !important;
+          box-shadow: 0 2px 8px ${dark ? 'rgba(10, 132, 255, 0.30)' : 'rgba(0, 122, 255, 0.24)'} !important;
+          transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease !important;
+        }
+        .reply-submit-btn:hover,
+        .sticky input[type="submit"]:hover,
+        .sticky button[type="submit"]:hover {
+          background: ${dark ? '#409cff' : '#0066d6'} !important;
+          box-shadow: 0 4px 12px ${dark ? 'rgba(10, 132, 255, 0.36)' : 'rgba(0, 122, 255, 0.30)'} !important;
+        }
+        .reply-submit-btn:active,
+        .sticky input[type="submit"]:active,
+        .sticky button[type="submit"]:active {
+          transform: scale(0.97) !important;
+        }
+        .reply-file-link,
+        .sticky a[href*="book_re_addfile"] {
+          display: inline-flex !important;
+          align-items: center !important;
+          height: 34px !important;
+          padding: 0 14px !important;
+          border-radius: 999px !important;
+          background: ${dark ? 'rgba(96, 165, 250, 0.12)' : 'rgba(0, 122, 255, 0.08)'} !important;
+          color: ${dark ? '#93c5fd' : '#007aff'} !important;
+          font-size: 13.5px !important;
+          font-weight: 500 !important;
+          text-decoration: none !important;
+          transition: background 0.15s ease, color 0.15s ease !important;
+        }
+        .reply-file-link:hover,
+        .sticky a[href*="book_re_addfile"]:hover {
+          background: ${dark ? 'rgba(96, 165, 250, 0.20)' : 'rgba(0, 122, 255, 0.14)'} !important;
+          text-decoration: none !important;
+        }
+        /* 原版表情浮层移至屏外，由主页面顶层 Apple HIG 悬浮大视野表情工作室接管（零 iframe 裁切、不挡回复框） */
+        #emoticon-container,
+        .emoticon-popup,
+        .ubb-pop.emoji {
+          position: fixed !important;
+          left: -99999px !important;
+          top: 0 !important;
+          width: 400px !important;
+          height: 200px !important;
+          opacity: 0 !important;
+          overflow: hidden !important;
+        }
+        @keyframes yhnPopIn {
+          0% { opacity: 0; transform: translateY(-6px) scale(0.985); }
+          100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        /* 工具栏其余轻量浮层（上传菜单 / 链接与@输入框 / 更多菜单） */
+        .ubb-pop:not(.emoji) {
+          position: absolute !important;
+          top: 44px !important;
+          left: 0 !important;
+          right: auto !important;
+          bottom: auto !important;
+          max-width: 100% !important;
+          max-height: none !important;
+          overflow: visible !important;
+          scrollbar-width: none !important;
+          -ms-overflow-style: none !important;
+          margin: 0 !important;
+          box-sizing: border-box !important;
+          border-radius: 14px !important;
+          background: ${dark ? 'rgba(24, 32, 42, 0.96)' : 'rgba(255, 255, 255, 0.97)'} !important;
+          backdrop-filter: blur(18px) saturate(165%) !important;
+          -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+          border: 1px solid ${dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)'} !important;
+          box-shadow: 0 12px 30px ${dark ? 'rgba(0, 0, 0, 0.50)' : 'rgba(15, 23, 42, 0.14)'} !important;
+          animation: yhnPopIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+          z-index: 99999 !important;
+        }
+        .ubb-pop.pick {
+          width: max-content !important;
+          min-width: 156px !important;
+          padding: 6px !important;
+          border-radius: 13px !important;
+        }
+        .ubb-pop.pick a {
+          color: ${dark ? '#e2e8f0' : '#1e293b'} !important;
+          border-radius: 8px !important;
+          font-weight: 500 !important;
+        }
+        .ubb-pop.pick a:hover {
+          background: ${dark ? 'rgba(96, 165, 250, 0.14)' : 'rgba(0, 122, 255, 0.08)'} !important;
+          color: ${dark ? '#60a5fa' : '#007aff'} !important;
+        }
+        .ubb-pop.dlg {
+          width: min(336px, 100%) !important;
+          padding: 14px !important;
+          border-radius: 14px !important;
+        }
+        .ubb-pop.dlg input[type="text"],
+        .ubb-pop.dlg input[type="url"],
+        .ubb-pop.dlg input:not([type="checkbox"]):not([type="radio"]) {
+          width: 100% !important;
+          box-sizing: border-box !important;
+          height: 34px !important;
+          padding: 0 11px !important;
+          border-radius: 9px !important;
+          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
+          background: ${dark ? '#11161d' : '#f8fafc'} !important;
+          color: ${dark ? '#f8fafc' : '#111827'} !important;
+          font-size: 13.5px !important;
+          outline: none !important;
+        }
+        .ubb-pop.dlg input:focus {
+          border-color: ${dark ? '#60a5fa' : '#007aff'} !important;
+          box-shadow: 0 0 0 3px ${dark ? 'rgba(96, 165, 250, 0.16)' : 'rgba(0, 122, 255, 0.11)'} !important;
+        }
+        .ubb-pop .row button {
+          border-radius: 999px !important;
+          padding: 6px 15px !important;
+          background: ${dark ? '#253041' : '#f1f5f9'} !important;
+          color: ${dark ? '#e2e8f0' : '#334155'} !important;
+          font-weight: 500 !important;
+        }
+        .ubb-pop .row button.ok {
+          background: ${dark ? '#0a84ff' : '#007aff'} !important;
+          color: #ffffff !important;
+        }
+        .ubb-pop.ubb-more {
+          left: auto !important;
+          right: 0 !important;
+          width: min(260px, 100%) !important;
+          border-radius: 14px !important;
+        }
+      `;
   }
 
   function styleReplyIframeDoc(iframe) {
@@ -3158,10 +3867,12 @@
       // 只要刚才用户手动提交过回复（无论妖火跳转到提示页还是直接重定向回 book_re.aspx），都立刻刷新最新回复！
       if (state.iframeSubmitted || isSuccessPage) {
         const needReload = isSuccessPage || (state.iframeSubmitted && !hasForm);
+        const rewardHint = isSuccessPage ? bodyText.slice(0, 260) : '';
         state.iframeSubmitted = false;
         state.replyTarget = null;
-        refreshLatestReplies(true);
+        refreshLatestReplies(true, null, rewardHint);
         if (needReload) {
+          iframe.classList.remove('is-ready');
           mountNativeReplyIframe(true);
           return;
         }
@@ -3180,6 +3891,10 @@
       }
 
       const dark = isDarkMode(state.config.themeMode);
+      if (doc.documentElement) {
+        doc.documentElement.classList.toggle('yh-theme-dark', dark);
+        doc.documentElement.classList.toggle('yh-theme-light', !dark);
+      }
       let styleEl = doc.getElementById('yhn-iframe-skin');
       if (!styleEl) {
         styleEl = doc.createElement('style');
@@ -3187,103 +3902,41 @@
         (doc.head || doc.documentElement).appendChild(styleEl);
       }
 
-      styleEl.textContent = `
-        html, body {
-          margin: 0 !important;
-          padding: 2px !important;
-          background: transparent !important;
-          overflow: hidden !important;
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important;
-        }
-        body > *:not(.viewContent):not(#emoticon-container),
-        .viewContent > *:not(.sticky),
-        .sticky .reply-order-slot,
-        .sticky .replyother {
-          display: none !important;
-        }
-        .viewContent {
-          margin: 0 !important;
-          padding: 0 !important;
-          background: transparent !important;
-          border: none !important;
-          box-shadow: none !important;
-          overflow: visible !important;
-        }
-        .sticky {
-          position: static !important;
-          margin: 0 !important;
-          padding: 0 !important;
-          background: transparent !important;
-          box-shadow: none !important;
-          border: none !important;
-          overflow: visible !important;
-        }
-        .ubb-box.reply {
-          border-radius: 8px !important;
-          border: 1px solid ${dark ? '#2a3441' : '#e2e8f0'} !important;
-          background: ${dark ? '#18202a' : '#ffffff'} !important;
-          overflow: visible !important;
-        }
-        .ubb-bar {
-          background: ${dark ? '#1f2a37' : '#f8fafc'} !important;
-          border-bottom: 1px solid ${dark ? '#2a3441' : '#e2e8f0'} !important;
-          border-radius: 8px 8px 0 0 !important;
-        }
-        .ubb-wys {
-          min-height: 96px !important;
-          color: ${dark ? '#e6edf3' : '#1e293b'} !important;
-          background: transparent !important;
-          font-size: 14px !important;
-        }
-        #replyActions { margin-top: 8px !important; }
-        .reply-submit-btn {
-          background: ${dark ? '#4c8dff' : '#2563eb'} !important;
-          color: #fff !important;
-          border: none !important;
-          border-radius: 6px !important;
-          padding: 6px 16px !important;
-          font-size: 13px !important;
-          cursor: pointer !important;
-        }
-        .reply-file-link {
-          color: ${dark ? '#79c0ff' : '#2563eb'} !important;
-          font-size: 13px !important;
-        }
-        .ubb-pop, #emoticon-container, .emoticon-popup {
-          position: relative !important;
-          top: auto !important;
-          left: auto !important;
-          right: auto !important;
-          bottom: auto !important;
-          transform: none !important;
-          width: 100% !important;
-          max-width: 100% !important;
-          max-height: none !important;
-          margin: 6px 0 !important;
-          box-sizing: border-box !important;
-          z-index: 99999 !important;
-        }
-        .ubb-pop .ubb-emoji-grid, .ubb-pop .ubb-emoji-list {
-          max-height: 280px !important;
-          overflow-y: auto !important;
-        }
-      `;
+      styleEl.textContent = getReplyIframeSkinCss(dark);
 
+      let lastIframeH = 0;
       const syncHeight = () => {
         const prevTop = (!state.isStandalone && modalOverlay) ? modalOverlay.scrollTop : 0;
         const bodyH = doc.body ? Math.ceil(doc.body.scrollHeight + 12) : 240;
         const sticky = doc.querySelector('.sticky');
         const stickyH = sticky ? Math.ceil(sticky.getBoundingClientRect().height + 16) : 240;
-        iframe.style.height = Math.max(bodyH, stickyH, 230) + 'px';
-        // 防止回复框 iframe 加载/撑高时触发浏览器把视口自动拉到底部评论区
-        if (!state.isStandalone && modalOverlay && state.post && !state.post._userScrolled) {
+        // 仅对轻量菜单浮层预留高度（表情已由主页面顶层工作室接管，不撑动 iframe）
+        let popBottom = 0;
+        doc.querySelectorAll('.ubb-pop.show:not(.emoji)').forEach((el) => {
+          const r = el.getBoundingClientRect();
+          if (r.height > 12 && r.width > 12) popBottom = Math.max(popBottom, Math.ceil(r.bottom + 18));
+        });
+        const nextH = Math.max(bodyH, stickyH, popBottom, 230);
+        const grew = nextH > lastIframeH + 2;
+        if (Math.abs(nextH - lastIframeH) > 2) {
+          lastIframeH = nextH;
+          iframe.style.height = nextH + 'px';
+        }
+        // 仅当 iframe 实际撑高且处于点击回复的定位窗口内，才补齐一次滚动（避免 MutationObserver 反复抖动）
+        const pendingReply = !!(state.post && state.post._pendingScrollTarget === 'reply');
+        if (pendingReply && grew) {
+          scrollReplyBoxIntoFullView(false);
+        } else if (!pendingReply && !state.isStandalone && modalOverlay && state.post && !state.post._userScrolled && prevTop <= 40) {
           modalOverlay.scrollTop = 0;
-        } else if (!state.isStandalone && modalOverlay && Math.abs(modalOverlay.scrollTop - prevTop) > 120) {
+        } else if (!pendingReply && !state.isStandalone && modalOverlay && Math.abs(modalOverlay.scrollTop - prevTop) > 120) {
           modalOverlay.scrollTop = prevTop;
         }
       };
       iframe.__yhnSyncHeight = syncHeight;
       syncHeight();
+      iframe.classList.add('is-ready');
+      const mountBox = iframe.parentElement;
+      if (mountBox) mountBox.classList.remove('is-loading');
       setTimeout(syncHeight, 250);
 
       if (!doc.__yhnObs) {
@@ -3296,26 +3949,410 @@
         }, true);
         doc.addEventListener('input', () => setTimeout(syncHeight, 50), true);
       }
+      watchNativeEmojiPopups(doc, iframe);
     } catch (e) {}
+  }
+
+  // ==================== 主页面顶层 Apple HIG 悬浮表情工作室（跳出 iframe 边界，100% 复用原版引擎） ====================
+  let emojiStudioEl = null;
+  let emojiStudioCtx = null; // { doc, iframeEl, mode: 'ubb' | 'classic', nativeTabs, nativeItems, renderKey }
+  let emojiStudioKeepOpen = false;
+  let emojiStudioHintTimer = 0;
+
+  function ensureEmojiStudioEl() {
+    if (emojiStudioEl && emojiStudioEl.isConnected) return emojiStudioEl;
+    if (!appRoot) return null;
+    const el = document.createElement('div');
+    el.id = 'yhn-emoji-studio';
+    el.className = 'yhn-emoji-studio';
+    el.style.display = 'none';
+    el.innerHTML = `
+      <div class="yhn-es-backdrop" data-es-close="1"></div>
+      <div class="yhn-es-card" role="dialog" aria-label="表情选择器">
+        <div class="yhn-es-handle" aria-hidden="true"></div>
+        <div class="yhn-es-head">
+          <div class="yhn-es-tabs"></div>
+          <button type="button" class="yhn-es-close" data-es-close="1" title="关闭 (Esc)">✕</button>
+        </div>
+        <div class="yhn-es-body">
+          <div class="yhn-es-grid"></div>
+        </div>
+        <div class="yhn-es-foot">
+          <span class="yhn-es-hint">点击表情直接插入</span>
+          <button type="button" role="switch" aria-checked="${emojiStudioKeepOpen ? 'true' : 'false'}" class="yhn-es-keep ${emojiStudioKeepOpen ? 'is-on' : ''}" data-es-keep="1">
+            <span class="yhn-es-switch" aria-hidden="true"></span>
+            <span>连续插入</span>
+          </button>
+        </div>
+      </div>
+    `;
+    // 阻断事件冒泡到 document，防止主文档挂载模式下触发 UbbToolbar.js(mousedown) / BookView/Emoji.js(click) 的外部点击自动关闭逻辑
+    el.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.yhn-es-card')) e.stopPropagation();
+    });
+    el.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.yhn-es-card')) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    });
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('.yhn-es-card')) e.stopPropagation();
+      if (e.target.closest('[data-es-close]')) {
+        closeEmojiStudio(true);
+        return;
+      }
+      const keepBtn = e.target.closest('[data-es-keep]');
+      if (keepBtn) {
+        emojiStudioKeepOpen = !emojiStudioKeepOpen;
+        keepBtn.classList.toggle('is-on', emojiStudioKeepOpen);
+        keepBtn.setAttribute('aria-checked', emojiStudioKeepOpen ? 'true' : 'false');
+        const hintEl = el.querySelector('.yhn-es-hint');
+        if (hintEl && emojiStudioCtx && emojiStudioCtx.mode === 'ubb') {
+          hintEl.textContent = emojiStudioKeepOpen ? '连续插入已开启，点击表情不会关闭' : '点击表情直接插入';
+        }
+        return;
+      }
+      const tabBtn = e.target.closest('[data-es-tab]');
+      if (tabBtn && emojiStudioCtx) {
+        const idx = Number(tabBtn.dataset.esTab);
+        const { doc, iframeEl, nativeTabs } = emojiStudioCtx;
+        const nativeTab = nativeTabs[idx];
+        if (nativeTab) {
+          try { nativeTab.click(); } catch (_) {}
+          syncEmojiStudioFromDoc(doc, iframeEl);
+          setTimeout(() => emojiStudioCtx && syncEmojiStudioFromDoc(doc, iframeEl), 40);
+          setTimeout(() => emojiStudioCtx && syncEmojiStudioFromDoc(doc, iframeEl), 180);
+          setTimeout(() => emojiStudioCtx && syncEmojiStudioFromDoc(doc, iframeEl), 450);
+        }
+        return;
+      }
+      const itemBtn = e.target.closest('[data-es-item]');
+      if (itemBtn && emojiStudioCtx) {
+        const idx = Number(itemBtn.dataset.esItem);
+        const { doc, iframeEl, mode, nativeItems } = emojiStudioCtx;
+        const nativeItem = nativeItems[idx];
+        const keepOpen = mode === 'ubb' && emojiStudioKeepOpen;
+        if (nativeItem) {
+          if (mode === 'classic') {
+            // BookView/Emoji.js 把点击监听器绑在 td.emoji-grid-cell 内部全覆盖透明 div 上
+            const hitDiv = nativeItem.querySelector('div') || nativeItem;
+            try { hitDiv.click(); } catch (_) {}
+          } else {
+            // UbbToolbar.js 把点击监听器直接绑在 img[data-u] 上，触发后会同步调用 Q() 关闭 .ubb-pop.emoji
+            const imgEl = nativeItem.tagName === 'IMG' ? nativeItem : (nativeItem.querySelector('img') || nativeItem);
+            try { imgEl.click(); } catch (_) {}
+            if (keepOpen && doc && doc.body) {
+              // 必须在当前同步栈立刻恢复 .show，赶在下一帧 MutationObserver 触发关闭之前保活
+              const pop = doc.querySelector('.ubb-pop.emoji');
+              if (pop) pop.classList.add('show');
+              const btn = doc.querySelector('.ubb-btn[data-k="emoji"]');
+              if (btn) btn.classList.add('on');
+            }
+          }
+        }
+        if (keepOpen) {
+          const hintEl = el.querySelector('.yhn-es-hint');
+          if (hintEl) {
+            hintEl.textContent = '已插入 ✓ 可继续点击';
+            hintEl.classList.add('is-flash');
+            clearTimeout(emojiStudioHintTimer);
+            emojiStudioHintTimer = setTimeout(() => {
+              if (hintEl.isConnected) {
+                hintEl.classList.remove('is-flash');
+                hintEl.textContent = emojiStudioKeepOpen ? '连续插入已开启，点击表情不会关闭' : '点击表情直接插入';
+              }
+            }, 900);
+          }
+          setTimeout(() => {
+            if (!doc || !doc.body || !emojiStudioCtx) return;
+            syncEmojiStudioFromDoc(doc, iframeEl);
+          }, 30);
+        } else {
+          closeEmojiStudio(true);
+        }
+      }
+    });
+    appRoot.appendChild(el);
+    emojiStudioEl = el;
+    return el;
+  }
+
+  function closeEmojiStudio(alsoCloseNative = true) {
+    if (alsoCloseNative && emojiStudioCtx && emojiStudioCtx.doc) {
+      try {
+        const doc = emojiStudioCtx.doc;
+        doc.querySelectorAll('.ubb-pop.emoji.show').forEach((p) => p.classList.remove('show'));
+        doc.querySelectorAll('.ubb-btn.on').forEach((b) => b.classList.remove('on'));
+        const opener = doc.querySelector('#emotion-opener');
+        if (opener && opener.checked) opener.checked = false;
+        const faceSel = doc.querySelector('#faceselect');
+        if (faceSel) {
+          faceSel.classList.remove('emoji-panel-open');
+          faceSel.classList.add('emoji-panel-closed');
+        }
+        const emo = doc.querySelector('#emoticon-container, .emoticon-popup');
+        if (emo) emo.style.display = 'none';
+      } catch (_) {}
+    }
+    emojiStudioCtx = null;
+    if (emojiStudioEl) {
+      emojiStudioEl.classList.remove('is-open');
+      emojiStudioEl.style.display = 'none';
+    }
+  }
+
+  function positionEmojiStudioCard(card) {
+    if (!card) return;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    if (vw <= 640) {
+      card.style.left = '';
+      card.style.top = '';
+      card.style.bottom = '';
+      return;
+    }
+    const cardW = Math.min(580, vw - 32);
+    const cardH = Math.min(400, vh - 40);
+    const box = (modalOverlay && modalOverlay.querySelector('.yhn-reply-box')) || document.querySelector('.yhn-native-mounted .ubb-box.reply') || document.querySelector('.yhn-native-mounted');
+    const rect = box ? box.getBoundingClientRect() : null;
+    let left = rect ? rect.left : Math.round((vw - cardW) / 2);
+    left = Math.max(16, Math.min(vw - cardW - 16, left));
+    // 优先在回复框上方弹出（绝不遮挡输入框和「快速回复」按钮）；若上方空间不足则优雅居中偏上
+    let bottom = rect ? (vh - rect.top + 12) : 80;
+    if (vh - bottom - cardH < 16) {
+      bottom = Math.max(16, Math.round((vh - cardH) / 2));
+    }
+    card.style.left = `${Math.round(left)}px`;
+    card.style.bottom = `${Math.round(bottom)}px`;
+    card.style.top = 'auto';
+  }
+
+  function syncEmojiStudioFromDoc(doc, iframeEl) {
+    if (!doc || !doc.body || !state.showDetail) return;
+    const ubbPop = doc.querySelector('.ubb-pop.emoji.show');
+    const emoBox = doc.querySelector('#emoticon-container, .emoticon-popup');
+    const emoVisible = !!(emoBox && emoBox.querySelector('img') && getComputedStyle(emoBox).display !== 'none');
+
+    if (!ubbPop && !emoVisible) {
+      if (emojiStudioCtx && emojiStudioCtx.doc === doc) closeEmojiStudio(false);
+      return;
+    }
+
+    const studio = ensureEmojiStudioEl();
+    if (!studio) return;
+    const card = studio.querySelector('.yhn-es-card');
+    const tabsEl = studio.querySelector('.yhn-es-tabs');
+    const gridEl = studio.querySelector('.yhn-es-grid');
+    const hintEl = studio.querySelector('.yhn-es-hint');
+    const keepWrap = studio.querySelector('.yhn-es-keep');
+
+    const mode = ubbPop ? 'ubb' : 'classic';
+    let nativeTabs = [];
+    let nativeItems = [];
+    let activeTabIdx = -1;
+    let emptyText = '加载中...';
+
+    if (mode === 'ubb') {
+      nativeTabs = Array.from(ubbPop.querySelectorAll('.ubb-emoji-tab'));
+      activeTabIdx = nativeTabs.findIndex((t) => t.classList.contains('on'));
+      // 仅读取当前未隐藏的 .ubb-emoji-pane，避免把 hidden 面板里的「最近」混入其它分类
+      const activePane = ubbPop.querySelector('.ubb-emoji-pane:not([hidden])') || ubbPop.querySelector('.ubb-emoji-body') || ubbPop;
+      const paneImgs = Array.from(activePane.querySelectorAll('img'));
+      // UbbToolbar.js 用 IntersectionObserver 懒加载，首屏外的 img 只有在触发 _start() 后才会写入 src 和 dataset.u（且支持多源自动容错）
+      paneImgs.forEach((img) => {
+        if (typeof img._start === 'function' && !img.getAttribute('src') && !img.dataset.u) {
+          try { img._start(); } catch (_) {}
+        }
+      });
+      nativeItems = paneImgs.filter((img) => img.style.display !== 'none');
+      if (!nativeItems.length) {
+        const paneTxt = (activePane.textContent || '').trim();
+        emptyText = paneTxt || (activeTabIdx === 0 ? '暂无最近使用的表情' : '表情加载中...');
+      }
+      if (hintEl && !hintEl.classList.contains('is-flash')) {
+        hintEl.textContent = emojiStudioKeepOpen ? '连续插入已开启，点击表情不会关闭' : '点击表情直接插入';
+      }
+      if (keepWrap) {
+        keepWrap.classList.remove('is-hidden');
+        keepWrap.classList.toggle('is-on', emojiStudioKeepOpen);
+        keepWrap.setAttribute('aria-checked', emojiStudioKeepOpen ? 'true' : 'false');
+      }
+    } else {
+      const seen = new Set();
+      Array.from(emoBox.querySelectorAll('td.emoji-grid-cell')).forEach((td) => {
+        if (td.querySelector('img') && !seen.has(td)) {
+          seen.add(td);
+          nativeItems.push(td);
+        }
+      });
+      if (!nativeItems.length) {
+        Array.from(emoBox.querySelectorAll('img')).forEach((img) => {
+          const holder = img.closest('td, a, button, li') || img;
+          if (!seen.has(holder)) {
+            seen.add(holder);
+            nativeItems.push(holder);
+          }
+        });
+      }
+      if (hintEl) hintEl.textContent = '点击选择本条回复的经典表情';
+      if (keepWrap) keepWrap.classList.add('is-hidden');
+    }
+
+    const getNativeImgUrl = (img) => {
+      if (!img) return '';
+      const attrSrc = (img.getAttribute('src') || '').trim();
+      const lazySrc = (img.dataset?.src || img.dataset?.u || img.getAttribute('data-original') || '').trim();
+      if (attrSrc && !attrSrc.startsWith('data:image/')) return attrSrc;
+      if (lazySrc) return lazySrc;
+      return attrSrc || img.currentSrc || '';
+    };
+    const itemSig = nativeItems.map((item) => {
+      const img = item.tagName === 'IMG' ? item : item.querySelector('img');
+      return getNativeImgUrl(img);
+    }).join('|');
+    const renderKey = `${mode}#${activeTabIdx}#${itemSig}#${emptyText}`;
+    const needRender = !emojiStudioCtx || emojiStudioCtx.doc !== doc || emojiStudioCtx.renderKey !== renderKey;
+
+    if (needRender) {
+      if (mode === 'ubb') {
+        tabsEl.innerHTML = nativeTabs.map((t, i) => `
+          <button type="button" class="yhn-es-tab ${t.classList.contains('on') ? 'is-active' : ''}" data-es-tab="${i}">${escHtml((t.textContent || '').trim())}</button>
+        `).join('');
+        gridEl.className = 'yhn-es-grid is-sticker';
+      } else {
+        tabsEl.innerHTML = '<span class="yhn-es-title">经典表情</span>';
+        gridEl.className = 'yhn-es-grid is-classic';
+      }
+
+      if (nativeItems.length) {
+        gridEl.innerHTML = nativeItems.map((item, i) => {
+          const img = item.tagName === 'IMG' ? item : item.querySelector('img');
+          if (!img) return '';
+          const src = getNativeImgUrl(img);
+          const alt = (item.querySelector('div')?.getAttribute('title')) || img.getAttribute('alt') || img.getAttribute('title') || '';
+          return `<button type="button" class="yhn-es-item" data-es-item="${i}" title="${escHtml(alt)}"><img src="${escHtml(src)}" alt="${escHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>`;
+        }).join('');
+      } else {
+        gridEl.innerHTML = `<div class="yhn-es-empty">${escHtml(emptyText)}</div>`;
+      }
+    }
+
+    const wasOpen = studio.style.display === 'block' && studio.classList.contains('is-open');
+    emojiStudioCtx = { doc, iframeEl, mode, nativeTabs, nativeItems, renderKey };
+    studio.style.display = 'block';
+    if (!wasOpen) {
+      positionEmojiStudioCard(card);
+      requestAnimationFrame(() => studio.classList.add('is-open'));
+    }
+  }
+
+  function watchNativeEmojiPopups(doc, iframeEl) {
+    if (!doc || !doc.body || doc.__yhnEmojiStudioWatched) return;
+    doc.__yhnEmojiStudioWatched = true;
+    let rafId = 0;
+    const triggerSync = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        syncEmojiStudioFromDoc(doc, iframeEl);
+      });
+    };
+    const obs = new MutationObserver((records) => {
+      if (records.every((r) => r.target && r.target.closest && r.target.closest('#yhn-emoji-studio'))) return;
+      triggerSync();
+    });
+    obs.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'src'] });
+    doc.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('#yhn-emoji-studio')) return;
+      setTimeout(triggerSync, 35);
+    }, true);
+  }
+
+  function buildReplyIframeSrcdoc(parts) {
+    if (!parts || !parts.stickyHtml) return '';
+    const dark = isDarkMode(state.config.themeMode);
+    return `<!DOCTYPE html>
+<html class="${dark ? 'yh-theme-dark' : 'yh-theme-light'}">
+<head>
+<meta charset="utf-8">
+<base href="${escHtml(parts.baseHref || location.origin + '/')}">
+${parts.linksHtml || ''}
+<style id="yhn-iframe-skin">${getReplyIframeSkinCss(dark)}</style>
+</head>
+<body>
+<div class="viewContent">${parts.stickyHtml}</div>
+${parts.scriptsHtml || ''}
+</body>
+</html>`;
   }
 
   function mountNativeReplyIframe(forceReload = false) {
     const mount = document.getElementById('yhn-native-reply-mount');
     if (!mount) return;
     const url = getReplyIframeUrl();
-    if (!forceReload && state.replyIframeUrl === url && state.replyIframeEl?.parentNode === mount) return;
-    if (forceReload || !state.replyIframeEl || state.replyIframeUrl !== url) {
+    const srcdocParts = !forceReload && state.post.actions.replyForm && state.post.actions.replyForm.srcdocParts;
+    if (!forceReload && state.replyIframeEl && state.replyIframeEl.parentNode === mount &&
+      (state.replyIframeEl.dataset.yhnSrcdoc === '1' || state.replyIframeUrl === url)) {
+      if (state.replyIframeEl.dataset.yhnSrcdoc === '1') {
+        try {
+          const sticky = state.replyIframeEl.contentDocument?.querySelector('.sticky');
+          if (sticky) syncNativeReplyTargetInputs(sticky);
+        } catch (_) {}
+      }
+      return;
+    }
+    if (forceReload || !state.replyIframeEl || (state.replyIframeEl.dataset.yhnSrcdoc !== '1' && state.replyIframeUrl !== url)) {
       if (forceReload) state.iframeSubmitted = false;
       const iframe = document.createElement('iframe');
       iframe.className = 'yhn-reply-iframe';
-      iframe.src = forceReload ? `${url}${url.includes('?') ? '&' : '?'}_yhn_r=${Date.now()}` : url;
-      iframe.onload = () => styleReplyIframeDoc(iframe);
+      const finishReady = () => {
+        iframe.classList.add('is-ready');
+        if (mount.isConnected) mount.classList.remove('is-loading');
+      };
+      iframe.onload = () => {
+        styleReplyIframeDoc(iframe);
+        if (iframe.dataset.yhnSrcdoc === '1') {
+          try {
+            const sticky = iframe.contentDocument?.querySelector('.sticky');
+            if (sticky) syncNativeReplyTargetInputs(sticky);
+          } catch (_) {}
+        }
+      };
+      iframe.onerror = finishReady;
+      if (srcdocParts) {
+        iframe.dataset.yhnSrcdoc = '1';
+        iframe.srcdoc = buildReplyIframeSrcdoc(srcdocParts);
+      } else {
+        iframe.src = forceReload ? `${url}${url.includes('?') ? '&' : '?'}_yhn_r=${Date.now()}` : url;
+      }
       state.replyIframeEl = iframe;
       state.replyIframeUrl = url;
+
+      // 抢在 onload 前：只要 iframe 内回复表单 DOM 一出现，立刻注入样式并显示
+      let earlyChecks = 0;
+      const tryEarlyStyle = () => {
+        if (iframe !== state.replyIframeEl || !iframe.isConnected || iframe.classList.contains('is-ready')) return;
+        earlyChecks += 1;
+        try {
+          const doc = iframe.contentDocument;
+          if (doc && (iframe.dataset.yhnSrcdoc === '1' || (doc.location && doc.location.href !== 'about:blank')) && doc.querySelector('form[name="f"]')) {
+            styleReplyIframeDoc(iframe);
+            if (iframe.dataset.yhnSrcdoc === '1') {
+              const sticky = doc.querySelector('.sticky');
+              if (sticky) syncNativeReplyTargetInputs(sticky);
+            }
+            return;
+          }
+        } catch (_) {}
+        if (earlyChecks < 90) setTimeout(tryEarlyStyle, 20);
+      };
+      setTimeout(tryEarlyStyle, 16);
     } else {
       styleReplyIframeDoc(state.replyIframeEl);
     }
     mount.innerHTML = '';
+    if (!state.replyIframeEl.classList.contains('is-ready')) mount.classList.add('is-loading');
     mount.appendChild(state.replyIframeEl);
   }
 
@@ -3324,6 +4361,13 @@
     if (!list.length) return showToast('暂无回复可跳转', 'warning');
     let target = Number(floorVal);
     if (!target || isNaN(target)) target = list[list.length - 1].floor;
+    stopReplyBoxLock();
+    if (state.post) {
+      state.post._userScrolled = true;
+      state.post._pendingScrollTarget = '';
+      state.post._pendingScrollFloor = target;
+      state.post._pendingScrollTs = Date.now();
+    }
     const el = modalOverlay.querySelector(`.yhn-floor-${target}`);
     if (!el) return showToast(`未在已加载回复中找到 #${target} 楼`, 'warning');
     let anchor = el;
@@ -3348,7 +4392,8 @@
     const list = state.post.replyList;
     const firstFloor = list[0] && list[0].floor ? list[0].floor : 1;
     return `
-      <div class="yhn-progress-rail" title="拖动或点击快速定位回复进度">
+      <div class="yhn-progress-rail" title="悬停预览楼层，拖动或点击精准定位">
+        <div class="yhn-pr-popover" aria-hidden="true"></div>
         <div class="yhn-pr-count">1 / ${list.length}</div>
         <div class="yhn-pr-track" data-progress-track="1">
           <div class="yhn-pr-fill"></div>
@@ -3401,8 +4446,68 @@
 
   let mbScrubDragging = false;
   let mbScrubTimer = 0;
+  let progressRailDragging = false;
+  let progressDragTargetIdx = -1;
+
+  function resolveProgressTrackClientY(clientY) {
+    const rail = modalOverlay && modalOverlay.querySelector('.yhn-progress-rail');
+    const track = rail && rail.querySelector('.yhn-pr-track');
+    const nodes = getProgressCommentNodes();
+    if (!rail || !track || !nodes.length) return null;
+    const rect = track.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
+    let targetIdx = Math.round(ratio * (nodes.length - 1));
+    if (ratio <= 0.001) targetIdx = 0;
+    if (ratio >= 0.999) targetIdx = nodes.length - 1;
+    return { rail, track, nodes, ratio, targetIdx, node: nodes[targetIdx] };
+  }
+
+  function showProgressPopover(info, updateThumb = false) {
+    if (!info) return;
+    const { rail, nodes, ratio, targetIdx, node } = info;
+    const pop = rail.querySelector('.yhn-pr-popover');
+    const floor = Number(node.dataset.floor) || (targetIdx + 1);
+    const data = state.post.byFloor && state.post.byFloor.get(floor);
+    const author = (data && data.username) || '';
+    const timeStr = (data && data.date) ? formatReplyDate(data.date) : '';
+    const visibleTotal = nodes.length;
+
+    if (pop) {
+      pop.innerHTML = `
+        <div class="yhn-pr-pop-top"><b>#${floor}楼</b>${author ? `<span>${escHtml(author)}</span>` : ''}</div>
+        <div class="yhn-pr-pop-sub">第 ${targetIdx + 1} / ${visibleTotal} 条${timeStr ? ` · ${escHtml(timeStr)}` : ''}</div>
+      `;
+      const trackEl = rail.querySelector('.yhn-pr-track');
+      const railRect = rail.getBoundingClientRect();
+      const trackRect = trackEl.getBoundingClientRect();
+      const relTop = (trackRect.top - railRect.top) + ratio * (trackRect.height || 132);
+      pop.style.top = `${Math.round(relTop)}px`;
+      pop.classList.add('is-visible');
+    }
+    if (updateThumb) {
+      const pctNum = Math.round(ratio * 100);
+      const pct = `${(ratio * 100).toFixed(1)}%`;
+      const fillEl = rail.querySelector('.yhn-pr-fill');
+      const thumbEl = rail.querySelector('.yhn-pr-thumb');
+      const countEl = rail.querySelector('.yhn-pr-count');
+      const floorEl = rail.querySelector('.yhn-pr-floor');
+      const pctEl = rail.querySelector('.yhn-pr-pct');
+      if (fillEl) fillEl.style.height = pct;
+      if (thumbEl) thumbEl.style.top = pct;
+      if (countEl) countEl.textContent = `${targetIdx + 1} / ${visibleTotal}`;
+      if (floorEl) floorEl.textContent = `#${floor}`;
+      if (pctEl) pctEl.textContent = `${pctNum}%`;
+    }
+  }
+
+  function hideProgressPopover() {
+    if (!modalOverlay) return;
+    const pop = modalOverlay.querySelector('.yhn-pr-popover');
+    if (pop) pop.classList.remove('is-visible');
+  }
 
   function updateProgressRail() {
+    if (progressRailDragging) return;
     if (!modalOverlay || !state.showDetail) return;
     if (!progressRailEligible()) {
       modalOverlay.querySelectorAll('.yhn-progress-rail, .yhn-mb-progress-pill, .yhn-mb-progress-line, .yhn-mb-scrubber-mask').forEach((el) => el.remove());
@@ -3410,24 +4515,26 @@
     }
     const rail = modalOverlay.querySelector('.yhn-progress-rail');
     const nodes = getProgressCommentNodes();
-    const total = state.post.replyList.length;
+    const visibleTotal = nodes.length;
     const countEl = rail && rail.querySelector('.yhn-pr-count');
     const floorEl = rail && rail.querySelector('.yhn-pr-floor');
+    const pctEl = rail && rail.querySelector('.yhn-pr-pct');
     const fillEl = rail && rail.querySelector('.yhn-pr-fill');
     const thumbEl = rail && rail.querySelector('.yhn-pr-thumb');
     const mbFillEl = modalOverlay.querySelector('.yhn-mb-progress-fill');
     const mbPillEl = modalOverlay.querySelector('.yhn-mb-progress-pill');
     const mbRangeEl = modalOverlay.querySelector('.yhn-mb-scrubber-range');
     const mbInfoEl = modalOverlay.querySelector('.yhn-mb-scrubber-info');
-    if (!nodes.length) {
-      if (countEl) countEl.textContent = `0 / ${total}`;
+    if (!visibleTotal) {
+      if (countEl) countEl.textContent = '0 / 0';
+      if (pctEl) pctEl.textContent = '0%';
       if (fillEl) fillEl.style.height = '0%';
       if (thumbEl) thumbEl.style.top = '0%';
       if (mbFillEl) mbFillEl.style.width = '0%';
-      if (mbPillEl) mbPillEl.textContent = `0 / ${total}`;
+      if (mbPillEl) mbPillEl.textContent = '0 / 0';
       if (!mbScrubDragging) {
         if (mbRangeEl) mbRangeEl.value = '0';
-        if (mbInfoEl) mbInfoEl.textContent = `第 0 / ${total} 条`;
+        if (mbInfoEl) mbInfoEl.textContent = '第 0 / 0 条';
       }
       return;
     }
@@ -3454,21 +4561,24 @@
     }
     if (scrollTop <= 2) idx = 0;
     else if (scrollTop >= scrollMax - 2) idx = nodes.length - 1;
-    const frac = nodes.length > 1 ? Math.max(0, Math.min(1, idx / (nodes.length - 1))) : 0;
+    // 采用真实连续滚动进度，避免补页或高低楼层交替时滑块生硬跳格
+    const frac = Math.max(0, Math.min(1, scrollTop / scrollMax));
+    const pctNum = Math.round(frac * 100);
     const floor = nodes[idx].dataset.floor || String(idx + 1);
-    const curIdx = Math.max(0, Math.min(idx, Math.max(0, total - 1)));
-    if (countEl) countEl.textContent = `${curIdx + 1} / ${total}`;
+    const curIdx = Math.max(0, Math.min(idx, visibleTotal - 1));
+    if (countEl) countEl.textContent = `${curIdx + 1} / ${visibleTotal}`;
     if (floorEl) floorEl.textContent = `#${floor}`;
+    if (pctEl) pctEl.textContent = `${pctNum}%`;
     if (fillEl) fillEl.style.height = `${(frac * 100).toFixed(1)}%`;
     if (thumbEl) thumbEl.style.top = `${(frac * 100).toFixed(1)}%`;
     if (mbFillEl) mbFillEl.style.width = `${(frac * 100).toFixed(1)}%`;
-    if (mbPillEl) mbPillEl.textContent = `${curIdx + 1} / ${total}`;
+    if (mbPillEl) mbPillEl.textContent = `${curIdx + 1} / ${visibleTotal}`;
     if (!mbScrubDragging) {
       if (mbRangeEl) {
-        mbRangeEl.max = String(Math.max(0, total - 1));
-        mbRangeEl.value = String(Math.max(0, Math.min(total - 1, curIdx)));
+        mbRangeEl.max = String(Math.max(0, visibleTotal - 1));
+        mbRangeEl.value = String(curIdx);
       }
-      if (mbInfoEl) mbInfoEl.textContent = `第 ${curIdx + 1} / ${total} 条 · #${floor}楼`;
+      if (mbInfoEl) mbInfoEl.textContent = `第 ${curIdx + 1} / ${visibleTotal} 条 · #${floor}楼`;
     }
   }
 
@@ -3508,11 +4618,17 @@
     updateProgressRail();
   }
 
-  function seekProgressIndex(targetIdx, smooth = true) {
+  function seekProgressIndex(targetIdx, smooth = true, highlight = false) {
     const nodes = getProgressCommentNodes();
     if (!nodes.length) return;
     const clamped = Math.max(0, Math.min(nodes.length - 1, Number(targetIdx) || 0));
     const target = nodes[clamped];
+    if (state.post) {
+      state.post._userScrolled = true;
+      state.post._pendingScrollTarget = '';
+      state.post._pendingScrollFloor = Number(target.dataset.floor) || 0;
+      state.post._pendingScrollTs = Date.now();
+    }
     const behavior = smooth ? 'smooth' : 'auto';
     if (state.isStandalone) {
       const top = (window.scrollY || document.documentElement.scrollTop || 0) + target.getBoundingClientRect().top - 72;
@@ -3521,6 +4637,12 @@
       const base = modalOverlay.getBoundingClientRect().top;
       const top = modalOverlay.scrollTop + target.getBoundingClientRect().top - base - 72;
       modalOverlay.scrollTo({ top: Math.max(0, top), behavior });
+    }
+    if (highlight) {
+      target.classList.remove('yhn-ding');
+      void target.offsetWidth;
+      target.classList.add('yhn-ding');
+      setTimeout(() => target.classList.remove('yhn-ding'), 1600);
     }
     updateProgressRail();
   }
@@ -3594,6 +4716,7 @@
   }
 
   function scrollMobileScrubberEdge(edge) {
+    if (state.post) state.post._userScrolled = true;
     const behavior = 'smooth';
     if (state.isStandalone) {
       const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
@@ -3888,6 +5011,7 @@
         <div class="yhn-row"><span>派币帖自动折叠「吃肉」灌水回复</span>${sw('collapseEatMeatReplies', c.collapseEatMeatReplies)}</div>
         <div class="yhn-row"><span>投票帖未投票时默认预览结果</span>${sw('voteAutoPreview', c.voteAutoPreview)}</div>
         <div class="yhn-row"><span>投票结果默认按票数从多到少排序</span>${sw('voteAutoSort', c.voteAutoSort)}</div>
+        <div class="yhn-row"><span>打开帖子时自动刷新新回复</span>${sw('autoRefreshReplies', c.autoRefreshReplies)}</div>
         <div class="yhn-row">
           <span>单次自动拉取最大页数（防频控）</span>
           <input type="number" min="1" max="15" class="yhn-input small" data-cfg-input="maxAutoFetchPages" value="${c.maxAutoFetchPages}" />
@@ -4977,7 +6101,7 @@ ${endNoticeStyle}</style>
       const progressTrack = target.closest('[data-progress-track]');
       if (progressTrack) {
         stopEvent(e);
-        seekProgressRailByClientY(e.clientY, true);
+        // 进度条定位已由 pointerdown / pointermove 统一处理，此处仅拦截冒泡避免重复触发两次滚动
         return;
       }
       const themeToggle = target.closest('[data-toggle-theme]');
@@ -5213,27 +6337,55 @@ ${endNoticeStyle}</style>
     modalOverlay.addEventListener('scroll', scheduleProgressRailUpdate, { passive: true });
     window.addEventListener('scroll', scheduleProgressRailUpdate, { passive: true });
     window.addEventListener('resize', scheduleProgressRailUpdate);
-    let progressDragActive = false;
+    // 右侧时间轴进度条：悬停实时预览楼层与作者，拖动 60fps 跟手不抖动，松手精准落点并高亮目标楼
     const onProgressDragMove = (ev) => {
-      if (!progressDragActive) return;
+      if (!progressRailDragging) return;
       ev.preventDefault();
-      seekProgressRailByClientY(ev.clientY, false);
+      const info = resolveProgressTrackClientY(ev.clientY);
+      if (info) {
+        progressDragTargetIdx = info.targetIdx;
+        showProgressPopover(info, true);
+      }
     };
     const endProgressDrag = () => {
-      progressDragActive = false;
+      if (!progressRailDragging) return;
+      progressRailDragging = false;
+      const rail = modalOverlay && modalOverlay.querySelector('.yhn-progress-rail');
+      if (rail) rail.classList.remove('is-dragging');
+      hideProgressPopover();
       window.removeEventListener('pointermove', onProgressDragMove);
       window.removeEventListener('pointerup', endProgressDrag);
       window.removeEventListener('pointercancel', endProgressDrag);
+      if (progressDragTargetIdx >= 0) {
+        const targetIdx = progressDragTargetIdx;
+        progressDragTargetIdx = -1;
+        seekProgressIndex(targetIdx, false, true);
+      }
     };
+    modalOverlay.addEventListener('pointermove', (e) => {
+      if (progressRailDragging) return;
+      const track = e.target.closest && e.target.closest('[data-progress-track]');
+      if (!track) {
+        hideProgressPopover();
+        return;
+      }
+      const info = resolveProgressTrackClientY(e.clientY);
+      if (info) showProgressPopover(info, false);
+    });
     modalOverlay.addEventListener('pointerdown', (e) => {
       const track = e.target.closest && e.target.closest('[data-progress-track]');
       if (!track) return;
       stopEvent(e);
-      progressDragActive = true;
-      seekProgressRailByClientY(e.clientY, true);
+      progressRailDragging = true;
       window.addEventListener('pointermove', onProgressDragMove, { passive: false });
       window.addEventListener('pointerup', endProgressDrag);
       window.addEventListener('pointercancel', endProgressDrag);
+      const info = resolveProgressTrackClientY(e.clientY);
+      if (info) {
+        info.rail.classList.add('is-dragging');
+        progressDragTargetIdx = info.targetIdx;
+        showProgressPopover(info, true);
+      }
     });
 
     // 手机端底部跳楼滑块：拖动/输入实时定位，结束后恢复滚动同步
@@ -5689,12 +6841,31 @@ ${endNoticeStyle}</style>
 
     // 记录用户主动滚动意图：未主动滚动前禁止 iframe 挂载或浏览器滚动恢复把视口拉到评论区
     const markUserScrolled = () => {
-      if (state.showDetail && state.post) state.post._userScrolled = true;
+      stopReplyBoxLock();
+      if (state.showDetail && state.post) {
+        state.post._userScrolled = true;
+        state.post._pendingScrollTarget = '';
+        state.post._pendingScrollFloor = 0;
+        state.post._pendingScrollTs = 0;
+      }
     };
     modalOverlay.addEventListener('wheel', markUserScrolled, { passive: true });
     modalOverlay.addEventListener('touchmove', markUserScrolled, { passive: true });
+    // 拖拽弹窗右侧原生滚动条时也立刻标记为主动滚动，避免回复框加载后弹回顶部
+    modalOverlay.addEventListener('pointerdown', (e) => {
+      if (e.target === modalOverlay && e.offsetX > modalOverlay.clientWidth) markUserScrolled();
+    }, { passive: true });
     window.addEventListener('wheel', markUserScrolled, { passive: true });
     window.addEventListener('touchmove', markUserScrolled, { passive: true });
+    window.addEventListener('keydown', (e) => {
+      if (!state.showDetail) return;
+      if (['PageDown', 'PageUp', 'End', 'Home', 'ArrowDown', 'ArrowUp', ' '].includes(e.key)) {
+        const tag = (e.target && e.target.tagName) || '';
+        if (!/^(INPUT|TEXTAREA|SELECT)$/.test(tag) && !(e.target && e.target.isContentEditable)) {
+          markUserScrolled();
+        }
+      }
+    }, { passive: true });
     window.addEventListener('load', () => {
       if (state.isStandalone && state.showDetail && state.post && !state.post._userScrolled) {
         resetPostScrollTop(state.post);
@@ -5787,6 +6958,7 @@ ${endNoticeStyle}</style>
         if (e.key === 'Escape') { e.preventDefault(); closeImagePreview(); return; }
       }
       if (e.key !== 'Escape') return;
+      if (emojiStudioCtx) { closeEmojiStudio(true); return; }
       if (closeAllDockMenus()) return;
       if (settingOverlay.style.display !== 'none') renderSettingModal(false);
       else if (saveOverlay.style.display !== 'none') saveOverlay.style.display = 'none';
@@ -6204,7 +7376,7 @@ ${endNoticeStyle}</style>
     }
     @keyframes yhn-fade-in { from { opacity: 0; } to { opacity: 1; } }
     .yhn-main { position: relative; display: flex; align-items: flex-start; gap: 16px; max-width: 100%; }
-    .yhn-main-wrap { width: min(820px, 92vw); max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+    .yhn-main-wrap { width: min(820px, 92vw); max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding-bottom: 84px; box-sizing: border-box; }
     .yhn-box {
       background: var(--yhn-card); color: var(--yhn-text); border-radius: 14px;
       box-shadow: var(--yhn-shadow); border: 1px solid var(--yhn-border); overflow: visible;
@@ -6932,6 +8104,14 @@ ${endNoticeStyle}</style>
       font-size: 12px;
       color: var(--yhn-text-muted);
     }
+    @keyframes yhnNewReplyPulse {
+      0% { background: rgba(0, 122, 255, 0.14); }
+      100% { background: transparent; }
+    }
+    .yhn-comment.yhn-new-reply-flash {
+      border-radius: 10px;
+      animation: yhnNewReplyPulse 2.2s ease-out;
+    }
 
     /* 类 Telegram 多图宫格自动折叠（含竖长图横排并列优化） */
     .yhn-tg-album {
@@ -7403,7 +8583,21 @@ ${endNoticeStyle}</style>
 
     .yhn-reply-box.sticky { position: sticky; bottom: 0; z-index: 10; }
     .yhn-pad { padding: 12px 16px; }
-    #yhn-native-reply-mount { min-height: 220px; }
+    #yhn-native-reply-mount { position: relative; min-height: 220px; }
+    @keyframes yhnReplyShimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    #yhn-native-reply-mount.is-loading::before {
+      content: "";
+      position: absolute;
+      inset: 6px 0 10px;
+      border-radius: 10px;
+      background: linear-gradient(90deg, var(--yhn-card-alt) 25%, rgba(148, 163, 184, 0.16) 50%, var(--yhn-card-alt) 75%);
+      background-size: 200% 100%;
+      animation: yhnReplyShimmer 1.3s ease-in-out infinite;
+      pointer-events: none;
+    }
     .yhn-reply-iframe {
       width: 100%;
       min-height: 235px;
@@ -7411,33 +8605,401 @@ ${endNoticeStyle}</style>
       display: block;
       background: transparent;
       overflow: hidden;
-      transition: height 0.15s ease;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.12s ease;
+    }
+    .yhn-reply-iframe.is-ready {
+      opacity: 1;
+      visibility: visible;
     }
     .yhn-native-mounted {
       position: static !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important;
       background: transparent !important; overflow: visible !important; border: none !important;
     }
     .yhn-native-mounted .reply-order-slot { display: none !important; }
-    .yhn-native-mounted .ubb-box.reply { overflow: visible !important; }
-    .yhn-native-mounted .ubb-wys { pointer-events: auto !important; user-select: text !important; }
-    .yhn-native-mounted .ubb-pop,
-    .yhn-native-mounted .emoticon-popup {
+    .yhn-native-mounted form,
+    .yhn-native-mounted label,
+    .yhn-native-mounted span { color: var(--yhn-text) !important; opacity: 1 !important; }
+    .yhn-native-mounted select {
+      height: 30px !important;
+      padding: 0 10px !important;
+      border-radius: 8px !important;
+      border: 1px solid var(--yhn-border) !important;
+      background: var(--yhn-card) !important;
+      color: var(--yhn-text) !important;
+      font-size: 13px !important;
+      font-weight: 500 !important;
+    }
+    .yhn-native-mounted input[type="checkbox"] {
+      accent-color: #007aff !important;
+      width: 15px !important;
+      height: 15px !important;
+      vertical-align: middle !important;
+    }
+    .yhn-native-mounted .newselect {
       position: relative !important;
-      top: auto !important;
-      left: auto !important;
+      display: flex !important;
+      width: 100% !important;
+      flex-wrap: nowrap !important;
+      align-items: center !important;
+      gap: 14px !important;
+      margin: 0 0 10px 0 !important;
+    }
+    .yhn-native-mounted .ulselect {
+      position: relative !important;
+      margin: 0 !important;
+      width: 84px !important;
+      height: 28px !important;
+      flex-shrink: 0 !important;
+      background-color: var(--yhn-card-soft, #f8fafc) !important;
+      border-radius: 8px !important;
+    }
+    .yhn-native-mounted .select_items {
+      background-color: transparent !important;
+      border: 1px solid var(--yhn-border) !important;
+      border-radius: 8px !important;
+      padding-top: 28px !important;
+      box-sizing: border-box !important;
+    }
+    .yhn-native-mounted .select_label.select_label-placeholder {
+      height: 28px !important;
+      line-height: 28px !important;
+      padding: 0 24px 0 10px !important;
+      background-color: transparent !important;
+      font-size: 13.5px !important;
+      font-weight: 500 !important;
+    }
+    .yhn-native-mounted .select_expand,
+    .yhn-native-mounted .select_expandLabel {
+      height: 28px !important;
+    }
+    .yhn-native-mounted .select_expand::after {
+      top: 50% !important;
+      right: 8px !important;
+      line-height: 1 !important;
+      opacity: 1 !important;
+    }
+    .yhn-native-mounted .tongzhi,
+    .yhn-native-mounted .tongzhi .cbx { white-space: nowrap !important; flex-shrink: 0 !important; }
+    .yhn-native-mounted .ubb-box.reply {
+      position: relative !important;
+      margin-top: 0 !important;
+      border-radius: 12px !important;
+      border: 1px solid var(--yhn-border) !important;
+      background: var(--yhn-card) !important;
+      overflow: visible !important;
+    }
+    .yhn-native-mounted .ubb-box.reply:focus-within {
+      border-color: #007aff !important;
+      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.12) !important;
+    }
+    .yhn-native-mounted .ubb-wys {
+      pointer-events: auto !important;
+      user-select: text !important;
+      color: var(--yhn-text) !important;
+      font-size: 14.5px !important;
+      padding: 12px 14px !important;
+      line-height: 1.65 !important;
+    }
+    .yhn-native-mounted .ubb-wys.is-empty::before {
+      left: 14px !important;
+      top: 12px !important;
+      right: 14px !important;
+      opacity: 1 !important;
+    }
+    .yhn-native-mounted input[type="submit"],
+    .yhn-native-mounted button[type="submit"],
+    .yhn-native-mounted .reply-submit-btn {
+      height: 34px !important;
+      padding: 0 18px !important;
+      border-radius: 9px !important;
+      border: none !important;
+      background: #007aff !important;
+      color: #ffffff !important;
+      font-size: 13.5px !important;
+      font-weight: 600 !important;
+      cursor: pointer !important;
+      box-shadow: 0 2px 6px rgba(0, 122, 255, 0.24) !important;
+    }
+    .yhn-native-mounted a[href*="book_re_addfile"],
+    .yhn-native-mounted .reply-file-link {
+      color: #007aff !important;
+      font-weight: 500 !important;
+    }
+    .yhn-native-mounted #emoticon-container,
+    .yhn-native-mounted .emoticon-popup,
+    .yhn-native-mounted .ubb-pop.emoji {
+      position: fixed !important;
+      left: -99999px !important;
+      top: 0 !important;
+      width: 400px !important;
+      height: 200px !important;
+      opacity: 0 !important;
+      overflow: hidden !important;
+    }
+    .yhn-native-mounted .ubb-pop:not(.emoji) {
+      position: absolute !important;
+      top: 42px !important;
+      left: 0 !important;
       right: auto !important;
       bottom: auto !important;
       transform: none !important;
-      width: 100% !important;
       max-width: 100% !important;
       max-height: none !important;
-      margin: 6px 0 !important;
+      overflow: visible !important;
+      margin: 0 !important;
+      border-radius: 14px !important;
+      background: var(--yhn-card) !important;
+      border: 1px solid var(--yhn-border) !important;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16) !important;
       z-index: 100150 !important;
     }
-    .yhn-native-mounted .ubb-pop .ubb-emoji-grid,
-    .yhn-native-mounted .ubb-pop .ubb-emoji-list {
-      max-height: 280px !important;
-      overflow-y: auto !important;
+    .yhn-native-mounted .ubb-pop.pick { width: max-content !important; min-width: 156px !important; padding: 6px !important; border-radius: 13px !important; }
+    .yhn-native-mounted .ubb-pop.dlg { width: min(336px, 100%) !important; padding: 14px !important; border-radius: 14px !important; }
+    .yhn-native-mounted .ubb-pop.ubb-more { left: auto !important; right: 0 !important; width: min(260px, 100%) !important; border-radius: 14px !important; }
+
+    /* 主页面顶层 Apple HIG 悬浮大视野表情工作室（完全跳出 iframe 限制） */
+    .yhn-emoji-studio {
+      position: fixed;
+      inset: 0;
+      z-index: 100350;
+      pointer-events: none;
+    }
+    .yhn-emoji-studio.is-open { pointer-events: auto; }
+    .yhn-es-backdrop {
+      position: fixed;
+      inset: 0;
+      background: transparent;
+    }
+    .yhn-es-card {
+      position: fixed;
+      width: min(580px, calc(100vw - 32px));
+      max-height: min(410px, calc(100vh - 48px));
+      display: flex;
+      flex-direction: column;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(28px) saturate(180%);
+      -webkit-backdrop-filter: blur(28px) saturate(180%);
+      border: 1px solid rgba(15, 23, 42, 0.09);
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18), 0 4px 14px rgba(15, 23, 42, 0.06);
+      overflow: hidden;
+      opacity: 0;
+      transform: translateY(10px) scale(0.975);
+      transition: opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1), transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .yhn-emoji-studio.is-open .yhn-es-card {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    #yh-next-app.yhn-dark .yhn-es-card {
+      background: rgba(24, 28, 36, 0.92);
+      border-color: rgba(255, 255, 255, 0.12);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.58);
+    }
+    .yhn-es-handle { display: none; }
+    .yhn-es-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+    }
+    #yh-next-app.yhn-dark .yhn-es-head { border-bottom-color: rgba(255, 255, 255, 0.08); }
+    .yhn-es-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 11px;
+      background: rgba(15, 23, 42, 0.05);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .yhn-es-tabs::-webkit-scrollbar { display: none; }
+    #yh-next-app.yhn-dark .yhn-es-tabs { background: rgba(255, 255, 255, 0.07); }
+    .yhn-es-title {
+      padding: 4px 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--yhn-text);
+    }
+    .yhn-es-tab {
+      flex: none;
+      border: none;
+      background: transparent;
+      color: var(--yhn-text-sub);
+      border-radius: 8px;
+      padding: 5px 13px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .yhn-es-tab:hover { color: var(--yhn-text); background: rgba(255, 255, 255, 0.65); }
+    #yh-next-app.yhn-dark .yhn-es-tab:hover { background: rgba(255, 255, 255, 0.08); }
+    .yhn-es-tab.is-active {
+      background: #007aff;
+      color: #fff;
+      font-weight: 600;
+      box-shadow: 0 2px 6px rgba(0, 122, 255, 0.28);
+    }
+    #yh-next-app.yhn-dark .yhn-es-tab.is-active { background: #0a84ff; }
+    .yhn-es-close {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(15, 23, 42, 0.06);
+      color: var(--yhn-text-sub);
+      font-size: 13px;
+      cursor: pointer;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .yhn-es-close:hover { background: rgba(15, 23, 42, 0.12); color: var(--yhn-text); }
+    #yh-next-app.yhn-dark .yhn-es-close { background: rgba(255, 255, 255, 0.09); }
+    #yh-next-app.yhn-dark .yhn-es-close:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+    .yhn-es-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px 18px;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      -webkit-mask-image: linear-gradient(to bottom, #000 92%, transparent 100%);
+      mask-image: linear-gradient(to bottom, #000 92%, transparent 100%);
+    }
+    .yhn-es-body::-webkit-scrollbar { display: none; }
+    .yhn-es-grid { display: grid; }
+    .yhn-es-grid.is-sticker {
+      grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+      gap: 10px;
+    }
+    .yhn-es-grid.is-classic {
+      grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+      gap: 8px;
+    }
+    .yhn-es-item {
+      border: none;
+      padding: 6px;
+      aspect-ratio: 1 / 1;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.03);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.14s ease, box-shadow 0.16s ease;
+    }
+    #yh-next-app.yhn-dark .yhn-es-item { background: rgba(255, 255, 255, 0.04); }
+    .yhn-es-item:hover {
+      background: rgba(0, 122, 255, 0.10);
+      transform: scale(1.12);
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.10);
+      z-index: 2;
+    }
+    .yhn-es-item:active { transform: scale(0.96); }
+    .yhn-es-item img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      border-radius: 8px;
+      display: block;
+      pointer-events: none;
+    }
+    .yhn-es-empty {
+      grid-column: 1 / -1;
+      padding: 48px 16px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--yhn-text-muted);
+    }
+    .yhn-es-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 16px;
+      border-top: 1px solid rgba(15, 23, 42, 0.06);
+      font-size: 12px;
+      color: var(--yhn-text-muted);
+    }
+    #yh-next-app.yhn-dark .yhn-es-foot { border-top-color: rgba(255, 255, 255, 0.08); }
+    .yhn-es-hint { transition: color 0.16s ease; }
+    .yhn-es-hint.is-flash { color: #007aff; font-weight: 500; }
+    #yh-next-app.yhn-dark .yhn-es-hint.is-flash { color: #0a84ff; }
+    .yhn-es-keep {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 3px 6px 3px 4px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      cursor: pointer;
+      color: var(--yhn-text-sub);
+      font-size: 12px;
+      font-weight: 500;
+      transition: color 0.16s ease;
+    }
+    .yhn-es-keep:hover { color: var(--yhn-text); }
+    .yhn-es-keep.is-on { color: #007aff; }
+    #yh-next-app.yhn-dark .yhn-es-keep.is-on { color: #0a84ff; }
+    .yhn-es-keep.is-hidden { display: none; }
+    .yhn-es-switch {
+      position: relative;
+      width: 30px;
+      height: 18px;
+      border-radius: 999px;
+      background: rgba(120, 120, 128, 0.28);
+      transition: background 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+      flex-shrink: 0;
+    }
+    #yh-next-app.yhn-dark .yhn-es-switch { background: rgba(120, 120, 128, 0.42); }
+    .yhn-es-switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .yhn-es-keep.is-on .yhn-es-switch { background: #007aff; }
+    #yh-next-app.yhn-dark .yhn-es-keep.is-on .yhn-es-switch { background: #0a84ff; }
+    .yhn-es-keep.is-on .yhn-es-switch::after { transform: translateX(12px); }
+    @media (max-width: 640px) {
+      .yhn-es-backdrop { background: rgba(15, 23, 42, 0.32); backdrop-filter: blur(2px); }
+      .yhn-es-card {
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        top: auto !important;
+        width: 100% !important;
+        max-height: 58vh;
+        border-radius: 20px 20px 0 0;
+        transform: translateY(24px);
+      }
+      .yhn-emoji-studio.is-open .yhn-es-card { transform: translateY(0); }
+      .yhn-es-handle {
+        display: block;
+        width: 38px;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.45);
+        margin: 8px auto 0;
+      }
+      .yhn-es-grid.is-sticker {
+        grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+        gap: 8px;
+      }
     }
     #emoticon-container, .emoticon-popup { z-index: 100200 !important; }
 
@@ -7464,6 +9026,7 @@ ${endNoticeStyle}</style>
       border-radius: 4px; background: var(--yhn-card-alt); color: var(--yhn-text); font-size: 12px; padding: 0;
     }
     .yhn-progress-rail {
+      position: relative;
       width: 48px;
       padding: 8px 6px;
       border-radius: 12px;
@@ -7475,6 +9038,81 @@ ${endNoticeStyle}</style>
       align-items: center;
       gap: 6px;
       user-select: none;
+      transition: border-color 0.16s ease;
+    }
+    .yhn-progress-rail:hover,
+    .yhn-progress-rail.is-dragging {
+      border-color: rgba(0, 122, 255, 0.32);
+    }
+    .yhn-pr-fill,
+    .yhn-pr-thumb {
+      transition: height 0.22s cubic-bezier(0.22, 1, 0.36, 1), top 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .yhn-progress-rail.is-dragging .yhn-pr-fill,
+    .yhn-progress-rail.is-dragging .yhn-pr-thumb {
+      transition: none;
+    }
+    .yhn-progress-rail.is-dragging .yhn-pr-thumb {
+      width: 13px;
+      height: 13px;
+      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.24);
+    }
+    .yhn-pr-popover {
+      position: absolute;
+      right: calc(100% + 8px);
+      top: 0;
+      transform: translateY(-50%) translateX(5px);
+      opacity: 0;
+      pointer-events: none;
+      min-width: 112px;
+      max-width: 174px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(16px) saturate(160%);
+      -webkit-backdrop-filter: blur(16px) saturate(160%);
+      border: 1px solid rgba(15, 23, 42, 0.09);
+      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
+      transition: opacity 0.14s ease, transform 0.14s ease;
+      z-index: 30;
+    }
+    .yhn-pr-popover.is-visible {
+      opacity: 1;
+      transform: translateY(-50%) translateX(0);
+    }
+    #yh-next-app.yhn-dark .yhn-pr-popover {
+      background: rgba(28, 32, 42, 0.92);
+      border-color: rgba(255, 255, 255, 0.12);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+    .yhn-pr-pop-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      color: var(--yhn-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .yhn-pr-pop-top b {
+      color: #007aff;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    #yh-next-app.yhn-dark .yhn-pr-pop-top b { color: #60a5fa; }
+    .yhn-pr-pop-top span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+    }
+    .yhn-pr-pop-sub {
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--yhn-text-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
     .yhn-pr-track {
       position: relative;
@@ -7780,6 +9418,102 @@ ${endNoticeStyle}</style>
     .yhn-msg.success { background: #16a34a; }
     .yhn-msg.warning { background: #d97706; }
     .yhn-msg.error { background: #dc2626; }
+    /* 回帖成功奖励毛玻璃胶囊（经验+30 / 妖晶+xx 美化展示） */
+    @keyframes yhnRewardIn {
+      0% { opacity: 0; transform: translateY(14px) scale(0.94); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .yhn-reward-toast {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 7px;
+      padding: 8px 14px 8px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.90);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.06);
+      color: #0f172a;
+      font-size: 13px;
+      line-height: 1.3;
+      animation: yhnRewardIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition: opacity 0.24s ease, transform 0.24s ease;
+    }
+    .yhn-reward-toast.is-leaving {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.96);
+    }
+    #yh-next-app.yhn-dark .yhn-reward-toast {
+      background: rgba(28, 32, 42, 0.88);
+      border-color: rgba(255, 255, 255, 0.12);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+      color: #f8fafc;
+    }
+    .yhn-reward-check {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: rgba(16, 185, 129, 0.14);
+      color: #059669;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    #yh-next-app.yhn-dark .yhn-reward-check {
+      background: rgba(52, 211, 153, 0.18);
+      color: #34d399;
+    }
+    .yhn-reward-title {
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .yhn-reward-floor {
+      font-size: 12px;
+      font-weight: 500;
+      color: #64748b;
+      font-variant-numeric: tabular-nums;
+    }
+    #yh-next-app.yhn-dark .yhn-reward-floor { color: #94a3b8; }
+    .yhn-reward-chips {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .yhn-reward-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .yhn-reward-chip.is-exp {
+      background: rgba(0, 122, 255, 0.12);
+      color: #007aff;
+    }
+    .yhn-reward-chip.is-coin {
+      background: rgba(245, 158, 11, 0.14);
+      color: #b45309;
+    }
+    #yh-next-app.yhn-dark .yhn-reward-chip.is-exp {
+      background: rgba(10, 132, 255, 0.22);
+      color: #60a5fa;
+    }
+    #yh-next-app.yhn-dark .yhn-reward-chip.is-coin {
+      background: rgba(251, 191, 36, 0.18);
+      color: #fbbf24;
+    }
+    .yhn-reward-note {
+      font-size: 12px;
+      color: #475569;
+    }
+    #yh-next-app.yhn-dark .yhn-reward-note { color: #cbd5e1; }
 
     .yhn-about ul { padding-left: 18px; margin: 8px 0; }
     .yhn-about li { margin: 6px 0; }
@@ -8240,16 +9974,28 @@ ${endNoticeStyle}</style>
         padding: 7px 0 0 0 !important;
       }
       .yhn-tg-album { max-width: 100%; }
-      .yhn-attach-group { border-radius: 12px; }
-      .yhn-attach-group-head { padding: 7px 12px; }
+      .yhn-attach-group { border-radius: 13px; }
+      .yhn-attach-group-head { padding: 8px 13px; }
       #yh-next-app .yhn-html-body .attachmentinfo.yhn-attach-card {
-        padding: 11px 12px !important;
-        gap: 10px;
+        display: grid;
+        grid-template-columns: 40px minmax(0, 1fr);
+        align-items: start;
+        column-gap: 11px;
+        row-gap: 10px;
+        padding: 13px !important;
       }
-      .yhn-attach-icon { width: 36px; height: 36px; border-radius: 9px; }
-      .yhn-attach-icon svg { width: 18px; height: 18px; }
-      .yhn-attach-title { font-size: 13.5px; }
-      #yh-next-app .yhn-html-body .yhn-attach-btn { height: 30px; padding: 0 10px; font-size: 12px !important; border-radius: 8px; }
+      .yhn-attach-icon { width: 40px; height: 40px; border-radius: 10px; margin-top: 1px; }
+      .yhn-attach-icon svg { width: 20px; height: 20px; }
+      .yhn-attach-title { font-size: 14px; line-height: 1.38; }
+      .yhn-attach-note { width: 100%; box-sizing: border-box; }
+      #yh-next-app .yhn-html-body .yhn-attach-btn {
+        grid-column: 1 / -1;
+        width: 100%;
+        height: 36px;
+        padding: 0 14px;
+        font-size: 13px !important;
+        border-radius: 10px;
+      }
       .yhn-post-content-body img.yhn-article-img {
         max-width: 100% !important;
         margin: 8px 0 18px !important;
