@@ -3256,15 +3256,21 @@
     const bottomGap = 84;
     if (state.isStandalone) {
       const rect = box.getBoundingClientRect();
+      // 若回复框已经完整落在视口内，绝不重复触发滚动（消除连续抖动）
+      if (rect.top >= 16 && rect.bottom <= window.innerHeight - 20) return;
       const curTop = window.scrollY || document.documentElement.scrollTop || 0;
       const targetTop = Math.max(0, curTop + rect.bottom - window.innerHeight + bottomGap);
+      if (Math.abs(targetTop - curTop) <= 8) return;
       const behavior = (smooth && Math.abs(targetTop - curTop) <= 1800) ? 'smooth' : 'auto';
       window.scrollTo({ top: targetTop, behavior });
     } else {
       const overlayRect = modalOverlay.getBoundingClientRect();
       const boxRect = box.getBoundingClientRect();
+      if (boxRect.top >= overlayRect.top + 16 && boxRect.bottom <= overlayRect.bottom - 20) return;
       const curTop = modalOverlay.scrollTop;
-      const targetTop = Math.max(0, curTop + (boxRect.bottom - overlayRect.bottom) + bottomGap);
+      const maxTop = Math.max(0, modalOverlay.scrollHeight - modalOverlay.clientHeight);
+      const targetTop = Math.max(0, Math.min(maxTop, curTop + (boxRect.bottom - overlayRect.bottom) + bottomGap));
+      if (Math.abs(targetTop - curTop) <= 8) return;
       const behavior = (smooth && Math.abs(targetTop - curTop) <= 1800) ? 'smooth' : 'auto';
       modalOverlay.scrollTo({ top: targetTop, behavior });
     }
@@ -3282,10 +3288,9 @@
       mountNativeReplyIframe();
     }
     scrollReplyBoxIntoFullView(true);
-    const alignAndFocus = (tryFocus) => {
+    setTimeout(() => {
       if (!isCurrent(post) || post._pendingScrollTarget !== 'reply') return;
       scrollReplyBoxIntoFullView(false);
-      if (!tryFocus) return;
       const safeFocus = (el) => {
         if (!el) return;
         try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
@@ -3295,9 +3300,7 @@
       } else if (state.replyIframeEl && state.replyIframeEl.contentDocument) {
         safeFocus(state.replyIframeEl.contentDocument.querySelector('.ubb-wys, textarea'));
       }
-    };
-    setTimeout(() => alignAndFocus(true), 320);
-    setTimeout(() => alignAndFocus(false), 720);
+    }, 340);
   }
 
   function syncNativeReplyTargetInputs(sticky) {
@@ -3519,20 +3522,26 @@
         }
       `;
 
+      let lastIframeH = 0;
       const syncHeight = () => {
         const prevTop = (!state.isStandalone && modalOverlay) ? modalOverlay.scrollTop : 0;
         const bodyH = doc.body ? Math.ceil(doc.body.scrollHeight + 12) : 240;
         const sticky = doc.querySelector('.sticky');
         const stickyH = sticky ? Math.ceil(sticky.getBoundingClientRect().height + 16) : 240;
-        iframe.style.height = Math.max(bodyH, stickyH, 230) + 'px';
-        // 若用户刚点击了「回复」，在 iframe 撑高后自动把完整回复框（含提交按钮）收入视口
+        const nextH = Math.max(bodyH, stickyH, 230);
+        const grew = nextH > lastIframeH + 2;
+        if (Math.abs(nextH - lastIframeH) > 2) {
+          lastIframeH = nextH;
+          iframe.style.height = nextH + 'px';
+        }
+        // 仅当 iframe 实际撑高且处于点击回复的定位窗口内，才补齐一次滚动（避免 MutationObserver 反复抖动）
         const pendingReply = state.post && state.post._pendingScrollTarget === 'reply' &&
           state.post._pendingScrollTs && (Date.now() - state.post._pendingScrollTs) < 4000;
-        if (pendingReply) {
+        if (pendingReply && grew) {
           scrollReplyBoxIntoFullView(false);
-        } else if (!state.isStandalone && modalOverlay && state.post && !state.post._userScrolled && prevTop <= 40) {
+        } else if (!pendingReply && !state.isStandalone && modalOverlay && state.post && !state.post._userScrolled && prevTop <= 40) {
           modalOverlay.scrollTop = 0;
-        } else if (!state.isStandalone && modalOverlay && Math.abs(modalOverlay.scrollTop - prevTop) > 120) {
+        } else if (!pendingReply && !state.isStandalone && modalOverlay && Math.abs(modalOverlay.scrollTop - prevTop) > 120) {
           modalOverlay.scrollTop = prevTop;
         }
       };
@@ -3608,19 +3617,14 @@
     const list = state.post.replyList;
     const firstFloor = list[0] && list[0].floor ? list[0].floor : 1;
     return `
-      <div class="yhn-progress-rail" title="悬停展开时间轴，拖动或点击精准定位">
+      <div class="yhn-progress-rail" title="悬停预览楼层，拖动或点击精准定位">
         <div class="yhn-pr-popover" aria-hidden="true"></div>
-        <div class="yhn-pr-pill">
-          <div class="yhn-pr-pct">0%</div>
-          <div class="yhn-pr-floor">#${firstFloor}</div>
+        <div class="yhn-pr-count">1 / ${list.length}</div>
+        <div class="yhn-pr-track" data-progress-track="1">
+          <div class="yhn-pr-fill"></div>
+          <div class="yhn-pr-thumb"></div>
         </div>
-        <div class="yhn-pr-drawer">
-          <div class="yhn-pr-count">1 / ${list.length}</div>
-          <div class="yhn-pr-track" data-progress-track="1">
-            <div class="yhn-pr-fill"></div>
-            <div class="yhn-pr-thumb"></div>
-          </div>
-        </div>
+        <div class="yhn-pr-floor">#${firstFloor}</div>
       </div>
     `;
   }
@@ -7863,58 +7867,26 @@ ${endNoticeStyle}</style>
     }
     .yhn-progress-rail {
       position: relative;
-      width: 40px;
-      padding: 6px 4px;
-      border-radius: 10px;
+      width: 48px;
+      padding: 8px 6px;
+      border-radius: 12px;
       background: var(--yhn-card);
       border: 1px solid var(--yhn-border);
       box-shadow: var(--yhn-shadow);
       display: flex;
       flex-direction: column;
       align-items: center;
+      gap: 6px;
       user-select: none;
-      transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1), padding 0.2s ease, border-color 0.16s ease;
+      transition: border-color 0.16s ease;
     }
     .yhn-progress-rail:hover,
     .yhn-progress-rail.is-dragging {
-      width: 48px;
-      padding: 8px 6px;
       border-color: rgba(0, 122, 255, 0.32);
     }
-    .yhn-pr-pill {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 2px;
-      cursor: pointer;
-    }
-    .yhn-pr-pct {
-      font-size: 11px;
-      font-weight: 700;
-      line-height: 1.15;
-      color: var(--yhn-text);
-      font-variant-numeric: tabular-nums;
-    }
-    .yhn-pr-drawer {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 6px;
-      max-height: 0;
-      opacity: 0;
-      overflow: hidden;
-      margin-top: 0;
-      transition: max-height 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease, margin-top 0.2s ease;
-    }
-    .yhn-progress-rail:hover .yhn-pr-drawer,
-    .yhn-progress-rail.is-dragging .yhn-pr-drawer {
-      max-height: 164px;
-      opacity: 1;
-      margin-top: 7px;
-    }
-    .yhn-progress-rail:hover .yhn-pr-fill,
-    .yhn-progress-rail:hover .yhn-pr-thumb {
-      transition: height 0.2s ease-out, top 0.2s ease-out;
+    .yhn-pr-fill,
+    .yhn-pr-thumb {
+      transition: height 0.22s cubic-bezier(0.22, 1, 0.36, 1), top 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .yhn-progress-rail.is-dragging .yhn-pr-fill,
     .yhn-progress-rail.is-dragging .yhn-pr-thumb {
