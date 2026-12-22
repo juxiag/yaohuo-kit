@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.11-beta.2
+// @version      1.11.11-beta.3
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.2';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.3';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -5297,18 +5297,54 @@ ${parts.scriptsHtml || ''}
     `;
   }
 
-  // ==================== 飞鸽传书（信箱弹框：双模式解析 + 分类翻页 + 对话气泡/通知卡 + 底部 Dock 未读联动） ====================
+  // ==================== 飞鸽传书（信箱弹框：双模式解析 + 系统卡片/聊天气泡 + 搜索/已读/批量删除/清空管理 + 底部 Dock 未读联动） ====================
   const inboxState = {
     view: 'list',      // 'list' | 'detail'
     types: '0',        // '0' 收件箱 | '2' 发件箱
     issystem: '',      // '' 全部 | '1' 系统 | '0' 聊天
+    key: '',           // 搜索关键词
+    searchOpen: false,
+    managing: false,
+    selectedIds: new Set(),
+    confirmAction: null, // { kind: 'delSome'|'clearList'|'clearChat', label: string, payload?: any }
+    confirmSingleDelId: '',
+    clearLabel: '收件箱',
     page: 1,
     totalPages: 1,
     unreadCount: 0,
     items: [],
     detail: null,
-    loading: false
+    loading: false,
+    busy: false
   };
+
+  async function inboxPostAction(url, params = {}) {
+    const tokenRes = await fetch(`${location.origin}/bbs/messagelist_del.aspx?action=csrftoken`, {
+      credentials: 'same-origin',
+      cache: 'no-store'
+    });
+    const tokenJson = await tokenRes.json();
+    if (!tokenJson || !tokenJson.success || !tokenJson.token) {
+      throw new Error((tokenJson && tokenJson.message) || '获取安全令牌失败');
+    }
+    const body = new URLSearchParams();
+    Object.keys(params).forEach((k) => {
+      if (params[k] !== undefined && params[k] !== null) body.set(k, String(params[k]));
+    });
+    body.set('ajax', '1');
+    body.set('__CSRFToken', tokenJson.token);
+    const res = await fetch(`${location.origin}${url}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+      body: body.toString()
+    });
+    const data = await res.json();
+    if (!data || !data.success) {
+      throw new Error((data && data.message) || '操作失败，请重试');
+    }
+    return data;
+  }
 
   const INBOX_UNREAD_SESSION_KEY = STORAGE_PREFIX + 'inbox-unread';
 
@@ -5366,9 +5402,12 @@ ${parts.scriptsHtml || ''}
       if (!isNaN(n)) unreadCount = Math.max(0, n);
     }
 
+    const clearLabel = doc.querySelector('#msglistPage')?.getAttribute('data-clear-label') || (types === '2' ? '发件箱' : '收件箱');
+
     // 1) 新版 Modern UI (a.msglist-row)
     doc.querySelectorAll('a.msglist-row').forEach((a) => {
       const href = a.getAttribute('href') || '';
+      const id = a.getAttribute('data-message-id') || ((href.match(/[?&]id=(\d+)/) || [])[1] || '');
       const text = (a.querySelector('.msglist-text') || a).textContent.trim();
       const from = a.querySelector('.msglist-from') ? a.querySelector('.msglist-from').textContent.trim() : '';
       const uidRaw = a.querySelector('.msglist-uid') ? a.querySelector('.msglist-uid').textContent.trim() : '';
@@ -5377,7 +5416,7 @@ ${parts.scriptsHtml || ''}
       const fullTime = timeEl ? (timeEl.getAttribute('title') || time) : '';
       const unread = a.classList.contains('is-unread');
       const isSystem = from === '系统' || !uidRaw;
-      if (text) items.push({ href, text, from: from || (isSystem ? '系统' : '妖友'), uid: uidRaw, time, fullTime, unread, isSystem });
+      if (text) items.push({ id, href, text, from: from || (isSystem ? '系统' : '妖友'), uid: uidRaw, time, fullTime, unread, isSystem });
     });
 
     // 2) 经典版兜底解析（.line1/.line2 或任意 messagelist_view.aspx 链接，彻底避免读不到信息）
@@ -5387,6 +5426,7 @@ ${parts.scriptsHtml || ''}
         const href = a.getAttribute('href') || '';
         if (!href || seen.has(href)) return;
         seen.add(href);
+        const id = (href.match(/[?&]id=(\d+)/) || [])[1] || '';
         const text = (a.textContent || '').trim();
         if (!text) return;
         const row = a.closest('.line1, .line2, .listdata, li, tr, div') || a.parentElement;
@@ -5396,7 +5436,7 @@ ${parts.scriptsHtml || ''}
         const time = timeMatch ? timeMatch[0] : '';
         const fromMatch = rowTxt.match(/(?:来自|发信人|收信人)[:：]?\s*([^\s(（]+)/);
         const from = fromMatch ? fromMatch[1] : (/系统/.test(rowTxt) ? '系统' : (types === '2' ? '发件' : '站内信'));
-        items.push({ href, text, from, uid: '', time, fullTime: time, unread, isSystem: from === '系统' });
+        items.push({ id, href, text, from, uid: '', time, fullTime: time, unread, isSystem: from === '系统' });
       });
     }
 
@@ -5423,7 +5463,7 @@ ${parts.scriptsHtml || ''}
         totalPages = Math.max(1, parseInt(pm[2], 10));
       }
     }
-    return { items, unreadCount, page, totalPages };
+    return { items, unreadCount, page, totalPages, clearLabel };
   }
 
   function sanitizeInboxHtml(container) {
@@ -5439,11 +5479,22 @@ ${parts.scriptsHtml || ''}
         a.setAttribute('data-inbox-link', '1');
       }
     });
+    clone.querySelectorAll('img').forEach((img) => {
+      const src = img.getAttribute('src') || '';
+      if (/face\/|emoji|emoticon/i.test(src) || img.classList.contains('is-inline') || img.classList.contains('is-face')) {
+        img.classList.add('yhn-ic-inline-img');
+      } else {
+        img.classList.add('yhn-ic-pic');
+        img.setAttribute('loading', 'lazy');
+      }
+    });
     return clone.innerHTML;
   }
 
   function parseInboxDetailDoc(doc, fallbackTitle, url) {
-    const partnerName = doc.querySelector('.msgview-name')?.textContent.trim() || fallbackTitle || '消息详情';
+    const pageEl = doc.querySelector('#msgviewPage');
+    const messageId = pageEl?.getAttribute('data-message-id') || ((String(url || '').match(/[?&]id=(\d+)/) || [])[1] || '');
+    const partnerName = doc.querySelector('.msgview-name')?.textContent.trim() || pageEl?.getAttribute('data-partner-name') || fallbackTitle || '消息详情';
     const partnerUid = doc.querySelector('.msgview-uid')?.textContent.trim() || '';
     const partnerHref = doc.querySelector('.msgview-partner')?.getAttribute('href') || '';
     const entries = [];
@@ -5457,12 +5508,29 @@ ${parts.scriptsHtml || ''}
           return;
         }
         if (!el.classList.contains('chat-msg')) return;
+        const msgId = el.getAttribute('data-message-id') || '';
+        const readonly = el.getAttribute('data-readonly') === '1';
         const time = el.querySelector('.chat-time')?.textContent.trim() || '';
         const isOut = el.classList.contains('chat-msg--out');
+        const isNoticePlain = el.classList.contains('chat-msg--notice') && !el.classList.contains('chat-msg--card');
         const isAnchor = el.classList.contains('is-anchor') || el.classList.contains('is-highlighted');
         const noticeCard = el.querySelector('.notice-card');
         if (noticeCard) {
-          const head = noticeCard.querySelector('.notice-card-head')?.textContent.trim() || '';
+          const headEl = noticeCard.querySelector('.notice-card-head');
+          const headName = headEl?.querySelector('.notice-card-name')?.textContent.trim() || '';
+          const headAction = headEl?.querySelector('.notice-card-action')?.textContent.trim() || '';
+          const head = headEl ? headEl.textContent.trim() : '';
+          const postTitle = noticeCard.querySelector('.notice-card-post')?.textContent.trim() || '';
+          const quoteEl = noticeCard.querySelector('.notice-card-quote');
+          const quoteHtml = quoteEl ? sanitizeInboxHtml(quoteEl) : '';
+          const leadEl = noticeCard.querySelector('.notice-card-lead');
+          const leadHtml = leadEl ? sanitizeInboxHtml(leadEl) : '';
+          const subEl = noticeCard.querySelector('.notice-card-sub');
+          const subHtml = subEl ? sanitizeInboxHtml(subEl) : '';
+          const bodyEl = noticeCard.querySelector('.notice-card-body');
+          const bodyHtml = bodyEl ? sanitizeInboxHtml(bodyEl) : '';
+          const opponentEl = noticeCard.querySelector('.notice-card-opponent');
+          const opponentHtml = opponentEl ? sanitizeInboxHtml(opponentEl) : '';
           const rows = [];
           noticeCard.querySelectorAll('.notice-card-rows dt').forEach((dt) => {
             const dd = dt.nextElementSibling;
@@ -5472,11 +5540,19 @@ ${parts.scriptsHtml || ''}
           noticeCard.querySelectorAll('.notice-card-actions a').forEach((a) => {
             actions.push({ text: a.textContent.trim(), href: a.getAttribute('href') || '' });
           });
-          const bodyFallback = (!rows.length && !head) ? sanitizeInboxHtml(noticeCard) : '';
-          entries.push({ kind: 'notice', head, rows, actions, bodyFallback, time, isAnchor });
+          const hasStructured = !!(postTitle || quoteHtml || leadHtml || subHtml || bodyHtml || opponentHtml || rows.length);
+          const mainEl = noticeCard.querySelector('.notice-card-main');
+          const bodyFallback = !hasStructured ? sanitizeInboxHtml(mainEl || noticeCard) : '';
+          const plainText = noticeCard.textContent.replace(/\s+/g, ' ').trim();
+          entries.push({
+            kind: 'notice', id: msgId, readonly, head, headName, headAction,
+            postTitle, quoteHtml, leadHtml, subHtml, bodyHtml, opponentHtml,
+            rows, actions, bodyFallback, plainText, time, isAnchor
+          });
         } else {
           const bubble = el.querySelector('.chat-bubble') || el;
-          entries.push({ kind: 'bubble', isOut, html: sanitizeInboxHtml(bubble), time, isAnchor });
+          const plainText = bubble.textContent.replace(/\s+/g, ' ').trim();
+          entries.push({ kind: 'bubble', id: msgId, readonly, isOut, isNoticePlain, html: sanitizeInboxHtml(bubble), plainText, time, isAnchor });
         }
       });
     }
@@ -5485,49 +5561,70 @@ ${parts.scriptsHtml || ''}
     if (!entries.length) {
       const contentEl = doc.querySelector('.content, .msgview-page, .listdata, .bbscontent') || doc.body;
       if (contentEl) {
-        entries.push({ kind: 'bubble', isOut: false, html: sanitizeInboxHtml(contentEl), time: '', isAnchor: true });
+        entries.push({ kind: 'bubble', id: messageId, readonly: true, isOut: false, isNoticePlain: false, html: sanitizeInboxHtml(contentEl), plainText: contentEl.textContent.trim(), time: '', isAnchor: true });
       }
     }
 
-    return { partnerName, partnerUid, partnerHref, url, entries };
+    return { messageId, partnerName, partnerUid, partnerHref, url, entries };
   }
 
-  function getInboxAvatarColor(name) {
-    const palette = ['#007aff', '#34c759', '#ff9500', '#af52de', '#ff2d55', '#5856d6', '#00c7be'];
-    let hash = 0;
-    const s = String(name || '妖');
-    for (let i = 0; i < s.length; i++) hash = ((hash << 5) - hash + s.charCodeAt(i)) | 0;
-    return palette[Math.abs(hash) % palette.length];
+  function renderInboxConfirmBar() {
+    const c = inboxState.confirmAction;
+    if (!c) return '';
+    return `
+      <div class="yhn-inbox-confirm">
+        <span class="yhn-inbox-confirm-txt">${escHtml(c.label)}</span>
+        <div class="yhn-inbox-confirm-acts">
+          <button type="button" class="yhn-inbox-foot-btn" data-inbox-confirm-cancel="1" ${inboxState.busy ? 'disabled' : ''}>取消</button>
+          <button type="button" class="yhn-inbox-danger-btn" data-inbox-confirm-ok="1" ${inboxState.busy ? 'disabled' : ''}>${inboxState.busy ? '处理中...' : '确认'}</button>
+        </div>
+      </div>
+    `;
   }
 
   function renderInboxModal() {
     if (!inboxOverlay) return;
     inboxOverlay.style.display = 'flex';
-    const fullUrl = `/bbs/messagelist.aspx?types=${inboxState.types}${inboxState.issystem !== '' ? `&issystem=${inboxState.issystem}` : ''}`;
+    const fullUrl = `/bbs/messagelist.aspx?types=${inboxState.types}${inboxState.issystem !== '' ? `&issystem=${inboxState.issystem}` : ''}${inboxState.key ? `&key=${encodeURIComponent(inboxState.key)}` : ''}`;
 
     if (inboxState.view === 'detail') {
       const d = inboxState.detail;
       const bodyHtml = inboxState.loading || !d
         ? `<div class="yhn-center-pad"><div class="yhn-loading"></div></div>`
-        : `<div class="yhn-inbox-chat">${d.entries.map((e) => {
+        : `<div class="yhn-inbox-chat">${d.entries.map((e, idx) => {
             if (e.kind === 'date') return `<div class="yhn-ic-date"><span>${escHtml(e.text)}</span></div>`;
+            const isDelConfirm = e.id && inboxState.confirmSingleDelId === e.id;
+            const msgTools = `
+              <span class="yhn-ic-tools">
+                <button type="button" class="yhn-ic-tool-btn" data-inbox-copy="${idx}" title="复制内容">复制</button>
+                ${e.id && !e.readonly ? `<button type="button" class="yhn-ic-tool-btn ${isDelConfirm ? 'is-danger' : ''}" data-inbox-del-one="${escHtml(e.id)}">${isDelConfirm ? '确认删除' : '删除'}</button>` : ''}
+              </span>
+            `;
             if (e.kind === 'notice') {
               return `
                 <div class="yhn-ic-notice ${e.isAnchor ? 'is-anchor' : ''}">
-                  ${e.head ? `<div class="yhn-ic-notice-head">${escHtml(e.head)}</div>` : ''}
+                  ${(e.headName || e.headAction)
+                    ? `<div class="yhn-ic-notice-head"><span class="yhn-ic-notice-name">${escHtml(e.headName)}</span><span class="yhn-ic-notice-act">${escHtml(e.headAction)}</span></div>`
+                    : (e.head ? `<div class="yhn-ic-notice-head">${escHtml(e.head)}</div>` : '')}
+                  ${e.postTitle ? `<div class="yhn-ic-notice-post"><span class="yhn-ic-post-tag">原帖</span><span>${escHtml(e.postTitle)}</span></div>` : ''}
+                  ${e.quoteHtml ? `<div class="yhn-ic-notice-quote">${e.quoteHtml}</div>` : ''}
+                  ${e.leadHtml ? `<div class="yhn-ic-notice-lead">${e.leadHtml}</div>` : ''}
+                  ${e.subHtml ? `<div class="yhn-ic-notice-sub">${e.subHtml}</div>` : ''}
+                  ${e.opponentHtml ? `<div class="yhn-ic-notice-sub">${e.opponentHtml}</div>` : ''}
+                  ${e.bodyHtml ? `<div class="yhn-ic-notice-body">${e.bodyHtml}</div>` : ''}
                   ${e.rows.length ? `<dl class="yhn-ic-notice-rows">${e.rows.map((r) => `<div class="yhn-ic-notice-row"><dt>${escHtml(r.k)}</dt><dd>${r.vHtml}</dd></div>`).join('')}</dl>` : ''}
                   ${e.bodyFallback ? `<div class="yhn-ic-notice-body">${e.bodyFallback}</div>` : ''}
                   <div class="yhn-ic-notice-foot">
-                    <span class="yhn-ic-time">${escHtml(e.time)}</span>
-                    ${e.actions.length ? `<div class="yhn-ic-notice-acts">${e.actions.map((act) => `<a class="yhn-ic-act-btn" href="${escHtml(act.href)}" data-inbox-link="1">${escHtml(act.text)}</a>`).join('')}</div>` : ''}
+                    <span class="yhn-ic-meta-left"><span class="yhn-ic-time">${escHtml(e.time)}</span>${msgTools}</span>
+                    ${e.actions.length ? `<div class="yhn-ic-notice-acts">${e.actions.map((act, ai) => `<a class="yhn-ic-act-btn ${ai > 0 ? 'is-secondary' : ''}" href="${escHtml(act.href)}" data-inbox-link="1">${escHtml(act.text)}</a>`).join('')}</div>` : ''}
                   </div>
                 </div>
               `;
             }
             return `
-              <div class="yhn-ic-msg ${e.isOut ? 'is-out' : 'is-in'} ${e.isAnchor ? 'is-anchor' : ''}">
+              <div class="yhn-ic-msg ${e.isNoticePlain ? 'is-sys-note' : (e.isOut ? 'is-out' : 'is-in')} ${e.isAnchor ? 'is-anchor' : ''}">
                 <div class="yhn-ic-bubble">${e.html}</div>
-                ${e.time ? `<div class="yhn-ic-time">${escHtml(e.time)}</div>` : ''}
+                <div class="yhn-ic-meta-row"><span class="yhn-ic-time">${escHtml(e.time)}</span>${msgTools}</div>
               </div>
             `;
           }).join('')}</div>`;
@@ -5542,13 +5639,18 @@ ${parts.scriptsHtml || ''}
                 ? `<a class="yhn-inbox-title-link" href="${escHtml(d.partnerHref)}" target="_blank">${escHtml(d.partnerName)}${d.partnerUid ? `<span class="yhn-inbox-uid">${escHtml(d.partnerUid)}</span>` : ''}</a>`
                 : `<span class="yhn-inbox-title">${escHtml(d ? d.partnerName : '消息详情')}</span>`}
             </div>
-            <button type="button" class="yhn-inbox-icon-btn" data-close-inbox="1" title="关闭">✕</button>
+            <div class="yhn-inbox-head-acts">
+              ${d && d.messageId ? `<button type="button" class="yhn-inbox-icon-btn is-danger-ghost" data-inbox-clear-chat="1" title="清空此对话">🗑</button>` : ''}
+              <button type="button" class="yhn-inbox-icon-btn" data-close-inbox="1" title="关闭">✕</button>
+            </div>
           </div>
           <div class="yhn-inbox-body">${bodyHtml}</div>
-          <div class="yhn-inbox-foot">
-            <button type="button" class="yhn-inbox-foot-btn" data-inbox-back="1">‹ 消息列表</button>
-            ${d && d.url ? `<a class="yhn-inbox-foot-primary" href="${escHtml(d.url)}" target="_blank">前往原页回复 ↗</a>` : ''}
-          </div>
+          ${renderInboxConfirmBar() || `
+            <div class="yhn-inbox-foot">
+              <button type="button" class="yhn-inbox-foot-btn" data-inbox-back="1">‹ 消息列表</button>
+              ${d && d.url ? `<a class="yhn-inbox-foot-primary" href="${escHtml(d.url)}" target="_blank">前往原页回复 ↗</a>` : ''}
+            </div>
+          `}
         </div>
       `;
       const bodyEl = inboxOverlay.querySelector('.yhn-inbox-body');
@@ -5561,15 +5663,22 @@ ${parts.scriptsHtml || ''}
       return;
     }
 
+    const selectableIds = inboxState.items.map((m) => m.id).filter(Boolean);
+    const allSelected = selectableIds.length > 0 && selectableIds.every((id) => inboxState.selectedIds.has(id));
+    const selectedCount = inboxState.selectedIds.size;
+
     const listHtml = inboxState.loading
       ? `<div class="yhn-center-pad"><div class="yhn-loading"></div></div>`
       : (inboxState.items.length
         ? inboxState.items.map((m, idx) => {
             const avatarBg = m.isSystem ? '' : getInboxAvatarColor(m.from);
             const avatarChar = m.isSystem ? '🔔' : escHtml((m.from || '妖').slice(0, 1));
+            const checked = m.id && inboxState.selectedIds.has(m.id);
             return `
-              <button type="button" class="yhn-inbox-row ${m.unread ? 'is-unread' : ''}" data-inbox-open="${idx}">
-                <span class="yhn-inbox-avatar ${m.isSystem ? 'is-sys' : ''}" ${avatarBg ? `style="background:${avatarBg}"` : ''}>${avatarChar}</span>
+              <button type="button" class="yhn-inbox-row ${m.unread ? 'is-unread' : ''} ${checked ? 'is-selected' : ''}" data-inbox-open="${idx}">
+                ${inboxState.managing
+                  ? `<span class="yhn-inbox-chk ${checked ? 'is-checked' : ''}" aria-hidden="true">${checked ? '✓' : ''}</span>`
+                  : `<span class="yhn-inbox-avatar ${m.isSystem ? 'is-sys' : ''}" ${avatarBg ? `style="background:${avatarBg}"` : ''}>${avatarChar}</span>`}
                 <span class="yhn-inbox-row-main">
                   <span class="yhn-inbox-row-top">
                     <span class="yhn-inbox-from">${escHtml(m.from)}${m.uid ? `<span class="yhn-inbox-uid">${escHtml(m.uid)}</span>` : ''}</span>
@@ -5580,7 +5689,32 @@ ${parts.scriptsHtml || ''}
               </button>
             `;
           }).join('')
-        : `<div class="yhn-empty">暂无消息</div>`);
+        : `<div class="yhn-empty">${inboxState.key ? `未找到包含「${escHtml(inboxState.key)}」的消息` : '暂无消息'}</div>`);
+
+    const clearText = inboxState.types === '2'
+      ? '发件箱'
+      : (inboxState.issystem === '1' ? '系统通知' : (inboxState.issystem === '0' ? '私信聊天' : inboxState.clearLabel || '收件箱'));
+
+    let footHtml = renderInboxConfirmBar();
+    if (!footHtml && inboxState.managing) {
+      footHtml = `
+        <div class="yhn-inbox-foot yhn-inbox-manage-foot">
+          <button type="button" class="yhn-inbox-foot-btn" data-inbox-select-all="1">${allSelected ? '取消全选' : '全选本页'}</button>
+          <div class="yhn-inbox-manage-right">
+            <button type="button" class="yhn-inbox-foot-btn is-danger-text" data-inbox-clear-list="${escHtml(clearText)}">清空${escHtml(clearText)}</button>
+            <button type="button" class="yhn-inbox-danger-btn" data-inbox-del-selected="1" ${selectedCount === 0 ? 'disabled' : ''}>删除所选${selectedCount > 0 ? ` (${selectedCount})` : ''}</button>
+          </div>
+        </div>
+      `;
+    } else if (!footHtml && inboxState.totalPages > 1) {
+      footHtml = `
+        <div class="yhn-inbox-foot yhn-inbox-pager">
+          <button type="button" class="yhn-inbox-foot-btn" data-inbox-page="${inboxState.page - 1}" ${inboxState.page <= 1 ? 'disabled' : ''}>‹ 上一页</button>
+          <span class="yhn-inbox-page-info">第 ${inboxState.page} / ${inboxState.totalPages} 页</span>
+          <button type="button" class="yhn-inbox-foot-btn" data-inbox-page="${inboxState.page + 1}" ${inboxState.page >= inboxState.totalPages ? 'disabled' : ''}>下一页 ›</button>
+        </div>
+      `;
+    }
 
     inboxOverlay.innerHTML = `
       <div class="yhn-inbox-box yhn-inbox-sheet">
@@ -5593,42 +5727,57 @@ ${parts.scriptsHtml || ''}
             <button type="button" class="yhn-inbox-seg-btn ${inboxState.types === '2' ? 'is-active' : ''}" data-inbox-types="2">发件箱</button>
           </div>
           <div class="yhn-inbox-head-acts">
-            <button type="button" class="yhn-inbox-icon-btn" data-inbox-refresh="1" title="刷新">↻</button>
+            <button type="button" class="yhn-inbox-icon-btn ${inboxState.searchOpen || inboxState.key ? 'is-on' : ''}" data-inbox-toggle-search="1" title="搜索消息">🔍</button>
             <a class="yhn-inbox-icon-btn" href="/bbs/messagelist_add.aspx" target="_blank" title="写信">✎</a>
+            <button type="button" class="yhn-inbox-icon-btn" data-inbox-refresh="1" title="刷新">↻</button>
             <a class="yhn-inbox-icon-btn" href="${escHtml(fullUrl)}" target="_blank" title="完整信箱">↗</a>
             <button type="button" class="yhn-inbox-icon-btn" data-close-inbox="1" title="关闭">✕</button>
           </div>
         </div>
-        ${inboxState.types === '0' ? `
+        ${inboxState.searchOpen || inboxState.key ? `
+          <form class="yhn-inbox-search-bar" data-inbox-search-form="1">
+            <input type="search" class="yhn-inbox-search-input" value="${escHtml(inboxState.key)}" placeholder="搜索消息、昵称或ID..." autocomplete="off">
+            ${inboxState.key ? `<button type="button" class="yhn-inbox-search-clear" data-inbox-search-clear="1" title="清除搜索">✕</button>` : ''}
+            <button type="submit" class="yhn-inbox-search-go">搜索</button>
+          </form>
+        ` : ''}
+        <div class="yhn-inbox-subbar">
           <div class="yhn-inbox-filters">
-            <button type="button" class="yhn-inbox-pill ${inboxState.issystem === '' ? 'is-active' : ''}" data-inbox-filter="">全部</button>
-            <button type="button" class="yhn-inbox-pill ${inboxState.issystem === '1' ? 'is-active' : ''}" data-inbox-filter="1">系统通知</button>
-            <button type="button" class="yhn-inbox-pill ${inboxState.issystem === '0' ? 'is-active' : ''}" data-inbox-filter="0">私信聊天</button>
+            ${inboxState.types === '0' ? `
+              <button type="button" class="yhn-inbox-pill ${inboxState.issystem === '' ? 'is-active' : ''}" data-inbox-filter="">全部</button>
+              <button type="button" class="yhn-inbox-pill ${inboxState.issystem === '1' ? 'is-active' : ''}" data-inbox-filter="1">系统</button>
+              <button type="button" class="yhn-inbox-pill ${inboxState.issystem === '0' ? 'is-active' : ''}" data-inbox-filter="0">聊天</button>
+            ` : `<span class="yhn-inbox-sublabel">已发送消息</span>`}
           </div>
-        ` : ''}
+          <div class="yhn-inbox-subacts">
+            ${inboxState.types === '0' && inboxState.unreadCount > 0 && !inboxState.managing
+              ? `<button type="button" class="yhn-inbox-mini-btn" data-inbox-read-all="1" ${inboxState.busy ? 'disabled' : ''}>全部已读</button>`
+              : ''}
+            <button type="button" class="yhn-inbox-mini-btn ${inboxState.managing ? 'is-active' : ''}" data-inbox-toggle-manage="1">${inboxState.managing ? '完成' : '管理'}</button>
+          </div>
+        </div>
         <div class="yhn-inbox-body">${listHtml}</div>
-        ${inboxState.totalPages > 1 ? `
-          <div class="yhn-inbox-foot yhn-inbox-pager">
-            <button type="button" class="yhn-inbox-foot-btn" data-inbox-page="${inboxState.page - 1}" ${inboxState.page <= 1 ? 'disabled' : ''}>‹ 上一页</button>
-            <span class="yhn-inbox-page-info">第 ${inboxState.page} / ${inboxState.totalPages} 页</span>
-            <button type="button" class="yhn-inbox-foot-btn" data-inbox-page="${inboxState.page + 1}" ${inboxState.page >= inboxState.totalPages ? 'disabled' : ''}>下一页 ›</button>
-          </div>
-        ` : ''}
+        ${footHtml}
       </div>
     `;
   }
 
-  async function fetchInboxList(types = inboxState.types, issystem = inboxState.issystem, page = 1) {
+  async function fetchInboxList(types = inboxState.types, issystem = inboxState.issystem, page = 1, key = inboxState.key) {
     inboxState.view = 'list';
     inboxState.types = String(types || '0');
     inboxState.issystem = inboxState.types === '0' ? String(issystem ?? '') : '';
     inboxState.page = Math.max(1, Number(page) || 1);
+    inboxState.key = String(key ?? '').trim();
+    inboxState.selectedIds.clear();
+    inboxState.confirmAction = null;
+    inboxState.confirmSingleDelId = '';
     inboxState.loading = true;
     renderInboxModal();
     try {
       const qs = new URLSearchParams();
       qs.set('types', inboxState.types);
       if (inboxState.issystem !== '') qs.set('issystem', inboxState.issystem);
+      if (inboxState.key) qs.set('key', inboxState.key);
       if (inboxState.page > 1) qs.set('page', String(inboxState.page));
       const res = await fetch(`${location.origin}/bbs/messagelist.aspx?${qs.toString()}`, { credentials: 'same-origin' });
       const doc = parseHtmlToDoc(await res.text());
@@ -5636,7 +5785,8 @@ ${parts.scriptsHtml || ''}
       inboxState.items = parsed.items;
       inboxState.page = parsed.page;
       inboxState.totalPages = parsed.totalPages;
-      if (inboxState.types === '0' && inboxState.issystem === '') {
+      inboxState.clearLabel = parsed.clearLabel || '收件箱';
+      if (inboxState.types === '0' && inboxState.issystem === '' && !inboxState.key) {
         inboxState.unreadCount = parsed.unreadCount;
         updateDockInboxBadge(parsed.unreadCount);
       }
@@ -7083,48 +7233,236 @@ ${endNoticeStyle}</style>
       }
     });
 
-    inboxOverlay.addEventListener('click', (e) => {
+    inboxOverlay.addEventListener('submit', (e) => {
+      const form = e.target && e.target.closest && e.target.closest('[data-inbox-search-form]');
+      if (!form) return;
+      stopEvent(e);
+      const inp = form.querySelector('.yhn-inbox-search-input');
+      const kw = inp ? inp.value.trim() : '';
+      fetchInboxList(inboxState.types, inboxState.issystem, 1, kw);
+    });
+
+    inboxOverlay.addEventListener('click', async (e) => {
       if (e.target === inboxOverlay || e.target.closest('[data-close-inbox]')) {
         inboxOverlay.style.display = 'none';
+        inboxState.confirmAction = null;
+        inboxState.confirmSingleDelId = '';
+        return;
+      }
+      if (e.target.closest('[data-inbox-toggle-search]')) {
+        inboxState.searchOpen = !inboxState.searchOpen;
+        if (!inboxState.searchOpen && inboxState.key) {
+          fetchInboxList(inboxState.types, inboxState.issystem, 1, '');
+        } else {
+          renderInboxModal();
+          if (inboxState.searchOpen) {
+            setTimeout(() => inboxOverlay.querySelector('.yhn-inbox-search-input')?.focus(), 30);
+          }
+        }
+        return;
+      }
+      if (e.target.closest('[data-inbox-search-clear]')) {
+        inboxState.searchOpen = false;
+        fetchInboxList(inboxState.types, inboxState.issystem, 1, '');
+        return;
+      }
+      if (e.target.closest('[data-inbox-toggle-manage]')) {
+        inboxState.managing = !inboxState.managing;
+        inboxState.selectedIds.clear();
+        inboxState.confirmAction = null;
+        renderInboxModal();
+        return;
+      }
+      if (e.target.closest('[data-inbox-read-all]')) {
+        if (inboxState.busy) return;
+        inboxState.busy = true;
+        renderInboxModal();
+        try {
+          await inboxPostAction('/bbs/messagelist_del.aspx', { action: 'goreadall' });
+          inboxState.items.forEach((it) => { it.unread = false; });
+          inboxState.unreadCount = 0;
+          updateDockInboxBadge(0);
+          showToast('已全部标记为已读', 'success');
+        } catch (err) {
+          showToast(err.message || '操作失败', 'error');
+        } finally {
+          inboxState.busy = false;
+          renderInboxModal();
+        }
+        return;
+      }
+      if (e.target.closest('[data-inbox-select-all]')) {
+        const ids = inboxState.items.map((m) => m.id).filter(Boolean);
+        const allSel = ids.length > 0 && ids.every((id) => inboxState.selectedIds.has(id));
+        inboxState.selectedIds.clear();
+        if (!allSel) ids.forEach((id) => inboxState.selectedIds.add(id));
+        renderInboxModal();
+        return;
+      }
+      if (e.target.closest('[data-inbox-del-selected]')) {
+        const ids = Array.from(inboxState.selectedIds);
+        if (!ids.length) return;
+        inboxState.confirmAction = { kind: 'delSome', label: `确认删除选中的 ${ids.length} 条消息？`, payload: ids };
+        renderInboxModal();
+        return;
+      }
+      const clearListBtn = e.target.closest('[data-inbox-clear-list]');
+      if (clearListBtn) {
+        const lbl = clearListBtn.dataset.inboxClearList || '当前列表';
+        inboxState.confirmAction = { kind: 'clearList', label: `确认清空全部「${lbl}」？此操作不可恢复` };
+        renderInboxModal();
+        return;
+      }
+      if (e.target.closest('[data-inbox-clear-chat]')) {
+        const d = inboxState.detail;
+        if (!d || !d.messageId) return;
+        inboxState.confirmAction = { kind: 'clearChat', label: `确认清空与「${d.partnerName}」的聊天记录？`, payload: d.messageId };
+        renderInboxModal();
+        return;
+      }
+      if (e.target.closest('[data-inbox-confirm-cancel]')) {
+        inboxState.confirmAction = null;
+        renderInboxModal();
+        return;
+      }
+      if (e.target.closest('[data-inbox-confirm-ok]')) {
+        const act = inboxState.confirmAction;
+        if (!act || inboxState.busy) return;
+        inboxState.busy = true;
+        renderInboxModal();
+        try {
+          if (act.kind === 'delSome') {
+            await inboxPostAction('/bbs/messagelist_del.aspx', {
+              action: 'godelsome',
+              ids: act.payload.join(','),
+              types: inboxState.types
+            });
+            showToast(`已删除 ${act.payload.length} 条消息`, 'success');
+            inboxState.managing = false;
+            inboxState.busy = false;
+            return fetchInboxList(inboxState.types, inboxState.issystem, inboxState.page, inboxState.key);
+          }
+          if (act.kind === 'clearList') {
+            await inboxPostAction('/bbs/messagelist_del.aspx', {
+              action: 'godelall',
+              types: inboxState.types,
+              issystem: inboxState.issystem
+            });
+            showToast('已清空当前列表', 'success');
+            inboxState.managing = false;
+            inboxState.busy = false;
+            return fetchInboxList(inboxState.types, inboxState.issystem, 1, '');
+          }
+          if (act.kind === 'clearChat') {
+            await inboxPostAction('/bbs/messagelist_del.aspx', {
+              action: 'godelother',
+              id: act.payload
+            });
+            showToast('已清空该对话', 'success');
+            inboxState.busy = false;
+            return fetchInboxList(inboxState.types, inboxState.issystem, inboxState.page, inboxState.key);
+          }
+        } catch (err) {
+          showToast(err.message || '操作失败', 'error');
+        } finally {
+          inboxState.busy = false;
+          inboxState.confirmAction = null;
+          renderInboxModal();
+        }
+        return;
+      }
+      const copyBtn = e.target.closest('[data-inbox-copy]');
+      if (copyBtn && inboxState.detail) {
+        const entry = inboxState.detail.entries[Number(copyBtn.dataset.inboxCopy)];
+        const txt = entry ? (entry.plainText || '') : '';
+        if (txt && navigator.clipboard) {
+          try { await navigator.clipboard.writeText(txt); showToast('消息内容已复制', 'success'); } catch (_) {}
+        }
+        return;
+      }
+      const delOneBtn = e.target.closest('[data-inbox-del-one]');
+      if (delOneBtn && inboxState.detail) {
+        const id = delOneBtn.dataset.inboxDelOne;
+        if (!id || inboxState.busy) return;
+        if (inboxState.confirmSingleDelId !== id) {
+          inboxState.confirmSingleDelId = id;
+          renderInboxModal();
+          return;
+        }
+        inboxState.busy = true;
+        renderInboxModal();
+        try {
+          await inboxPostAction('/bbs/messagelist_del.aspx', { action: 'godel', id });
+          inboxState.detail.entries = inboxState.detail.entries.filter((en) => en.id !== id);
+          inboxState.confirmSingleDelId = '';
+          showToast('已删除该条消息', 'success');
+        } catch (err) {
+          showToast(err.message || '删除失败', 'error');
+        } finally {
+          inboxState.busy = false;
+          renderInboxModal();
+        }
         return;
       }
       const typesBtn = e.target.closest('[data-inbox-types]');
       if (typesBtn) {
-        fetchInboxList(typesBtn.dataset.inboxTypes, '', 1);
+        inboxState.managing = false;
+        fetchInboxList(typesBtn.dataset.inboxTypes, '', 1, inboxState.key);
         return;
       }
       const filterBtn = e.target.closest('[data-inbox-filter]');
       if (filterBtn) {
-        fetchInboxList(inboxState.types, filterBtn.dataset.inboxFilter, 1);
+        inboxState.managing = false;
+        fetchInboxList(inboxState.types, filterBtn.dataset.inboxFilter, 1, inboxState.key);
         return;
       }
       if (e.target.closest('[data-inbox-refresh]')) {
-        fetchInboxList(inboxState.types, inboxState.issystem, inboxState.page);
+        fetchInboxList(inboxState.types, inboxState.issystem, inboxState.page, inboxState.key);
         return;
       }
       const pageBtn = e.target.closest('[data-inbox-page]');
       if (pageBtn && !pageBtn.disabled) {
-        fetchInboxList(inboxState.types, inboxState.issystem, Number(pageBtn.dataset.inboxPage) || 1);
+        fetchInboxList(inboxState.types, inboxState.issystem, Number(pageBtn.dataset.inboxPage) || 1, inboxState.key);
         return;
       }
       if (e.target.closest('[data-inbox-back]')) {
         inboxState.view = 'list';
+        inboxState.confirmAction = null;
+        inboxState.confirmSingleDelId = '';
         renderInboxModal();
         return;
       }
       const openBtn = e.target.closest('[data-inbox-open]');
       if (openBtn) {
         const item = inboxState.items[Number(openBtn.dataset.inboxOpen)];
-        if (item) openInboxConversation(item);
+        if (!item) return;
+        if (inboxState.managing) {
+          if (!item.id) return showToast('该条消息不支持批量选择', 'warning');
+          if (inboxState.selectedIds.has(item.id)) inboxState.selectedIds.delete(item.id);
+          else inboxState.selectedIds.add(item.id);
+          renderInboxModal();
+          return;
+        }
+        openInboxConversation(item);
+        return;
+      }
+      const picImg = e.target.closest('.yhn-ic-pic');
+      if (picImg && picImg.src) {
+        stopEvent(e);
+        openImagePreview(picImg.src, [picImg.src]);
         return;
       }
       const innerLink = e.target.closest('a[data-inbox-link]');
       if (innerLink) {
+        const rawHref = innerLink.getAttribute('href') || '';
         const topic = parseTopicLink(innerLink);
-        if (topic && state.config.openMode === 'modal') {
+        const reMatch = rawHref.match(/\/bbs\/book_re\.aspx\?[^#]*\bid=(\d+)/i);
+        const targetId = topic ? topic.id : (reMatch ? reMatch[1] : '');
+        if (targetId && state.config.openMode === 'modal') {
           stopEvent(e);
           inboxOverlay.style.display = 'none';
-          openPostDetail(topic.id, topic.href, topic.title, false);
+          const targetHref = topic ? topic.href : `${location.origin}/bbs-${targetId}.html`;
+          openPostDetail(targetId, targetHref, topic ? topic.title : '', false);
         } else {
           innerLink.setAttribute('target', '_blank');
         }
@@ -10164,15 +10502,92 @@ ${endNoticeStyle}</style>
       transition: background 0.14s ease, color 0.14s ease;
     }
     .yhn-inbox-icon-btn:hover { background: rgba(0, 122, 255, 0.12); color: #007aff; }
+    .yhn-inbox-icon-btn.is-on { background: rgba(0, 122, 255, 0.14); color: #007aff; }
+    .yhn-inbox-icon-btn.is-danger-ghost:hover { background: rgba(255, 59, 48, 0.12); color: #ff3b30; }
     #yh-next-app.yhn-dark .yhn-inbox-icon-btn { background: rgba(255, 255, 255, 0.08); }
-    .yhn-inbox-filters {
+    .yhn-inbox-search-bar {
       display: flex;
       align-items: center;
-      gap: 6px;
-      padding: 9px 14px;
+      gap: 8px;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+      flex-shrink: 0;
+    }
+    .yhn-inbox-search-input {
+      flex: 1;
+      min-width: 0;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+      font-size: 13.5px;
+      outline: none;
+    }
+    .yhn-inbox-search-input:focus { border-color: #007aff; }
+    .yhn-inbox-search-clear {
+      border: none;
+      background: transparent;
+      color: var(--yhn-text-muted);
+      font-size: 13px;
+      cursor: pointer;
+      padding: 4px;
+    }
+    .yhn-inbox-search-go {
+      height: 32px;
+      padding: 0 14px;
+      border: none;
+      border-radius: 999px;
+      background: #007aff;
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .yhn-inbox-subbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 14px;
       border-bottom: 1px solid var(--yhn-border);
       flex-shrink: 0;
     }
+    .yhn-inbox-filters { display: flex; align-items: center; gap: 6px; }
+    .yhn-inbox-sublabel { font-size: 12.5px; color: var(--yhn-text-muted); }
+    .yhn-inbox-subacts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .yhn-inbox-mini-btn {
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card);
+      color: var(--yhn-text-sub);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+    .yhn-inbox-mini-btn:hover { color: #007aff; border-color: rgba(0, 122, 255, 0.35); }
+    .yhn-inbox-mini-btn.is-active { background: #007aff; border-color: #007aff; color: #fff; font-weight: 600; }
+    .yhn-inbox-row.is-selected { background: rgba(0, 122, 255, 0.08); }
+    .yhn-inbox-chk {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 1.5px solid var(--yhn-text-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: #fff;
+      flex-shrink: 0;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .yhn-inbox-chk.is-checked { background: #007aff; border-color: #007aff; }
     .yhn-inbox-pill {
       border: none;
       background: rgba(15, 23, 42, 0.05);
@@ -10264,8 +10679,25 @@ ${endNoticeStyle}</style>
     .yhn-ic-msg.is-out .yhn-ic-bubble { background: #007aff; color: #fff; border-bottom-right-radius: 5px; }
     .yhn-ic-msg.is-out .yhn-ic-bubble a { color: #fff; text-decoration: underline; }
     .yhn-ic-msg.is-anchor .yhn-ic-bubble { box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.28); }
+    .yhn-ic-msg.is-sys-note { align-self: center; align-items: center; max-width: 92%; }
+    .yhn-ic-msg.is-sys-note .yhn-ic-bubble { background: rgba(15, 23, 42, 0.05); color: var(--yhn-text-sub); font-size: 12.5px; border-radius: 12px; }
+    #yh-next-app.yhn-dark .yhn-ic-msg.is-sys-note .yhn-ic-bubble { background: rgba(255, 255, 255, 0.08); }
     .yhn-ic-bubble a { color: #007aff; }
-    .yhn-ic-bubble img { max-width: 100%; border-radius: 8px; margin: 4px 0; }
+    .yhn-ic-bubble img.yhn-ic-inline-img { display: inline-block; width: 22px; height: 22px; vertical-align: -4px; margin: 0 2px; border-radius: 3px; }
+    .yhn-ic-bubble img.yhn-ic-pic { display: block; max-width: min(220px, 100%); max-height: 220px; border-radius: 10px; margin: 6px 0; cursor: zoom-in; object-fit: cover; }
+    .yhn-ic-meta-row, .yhn-ic-meta-left { display: inline-flex; align-items: center; gap: 8px; }
+    .yhn-ic-tools { display: inline-flex; align-items: center; gap: 4px; opacity: 0.72; }
+    .yhn-ic-tool-btn {
+      border: none;
+      background: transparent;
+      color: var(--yhn-text-muted);
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .yhn-ic-tool-btn:hover { background: rgba(15, 23, 42, 0.06); color: var(--yhn-text); }
+    .yhn-ic-tool-btn.is-danger { background: rgba(255, 59, 48, 0.14); color: #ff3b30; font-weight: 600; }
     .yhn-ic-time { font-size: 11px; color: var(--yhn-text-muted); padding: 0 4px; }
     .yhn-ic-notice {
       width: 100%;
@@ -10278,14 +10710,49 @@ ${endNoticeStyle}</style>
       gap: 8px;
     }
     .yhn-ic-notice.is-anchor { border-color: rgba(0, 122, 255, 0.4); box-shadow: 0 2px 10px rgba(0, 122, 255, 0.08); }
-    .yhn-ic-notice-head { font-size: 14px; font-weight: 600; color: var(--yhn-text); }
+    .yhn-ic-notice-head { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 14px; font-weight: 600; color: var(--yhn-text); }
+    .yhn-ic-notice-name { color: #007aff; }
+    .yhn-ic-notice-act { font-weight: 500; color: var(--yhn-text); }
+    .yhn-ic-notice-post {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      color: var(--yhn-text-sub);
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: rgba(15, 23, 42, 0.04);
+      line-height: 1.45;
+    }
+    #yh-next-app.yhn-dark .yhn-ic-notice-post { background: rgba(255, 255, 255, 0.06); }
+    .yhn-ic-post-tag {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #007aff;
+      background: rgba(0, 122, 255, 0.12);
+      padding: 1px 6px;
+      border-radius: 5px;
+      flex-shrink: 0;
+    }
+    .yhn-ic-notice-quote {
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--yhn-text);
+      padding: 8px 11px;
+      border-radius: 9px;
+      border-left: 3px solid #007aff;
+      background: var(--yhn-card);
+      word-break: break-word;
+    }
+    .yhn-ic-notice-lead { font-size: 13.5px; font-weight: 500; color: var(--yhn-text); line-height: 1.5; }
+    .yhn-ic-notice-sub { font-size: 12.5px; color: var(--yhn-text-sub); line-height: 1.5; }
     .yhn-ic-notice-rows { margin: 0; display: flex; flex-direction: column; gap: 4px; }
     .yhn-ic-notice-row { display: flex; gap: 8px; font-size: 13px; }
     .yhn-ic-notice-row dt { color: var(--yhn-text-muted); flex-shrink: 0; min-width: 48px; }
     .yhn-ic-notice-row dd { margin: 0; color: var(--yhn-text); word-break: break-word; }
     .yhn-ic-notice-body { font-size: 13px; line-height: 1.55; color: var(--yhn-text); word-break: break-word; }
-    .yhn-ic-notice-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
-    .yhn-ic-notice-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+    .yhn-ic-notice-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; flex-wrap: wrap; }
+    .yhn-ic-notice-acts { display: flex; gap: 6px; flex-wrap: wrap; }
     .yhn-ic-act-btn {
       display: inline-flex;
       align-items: center;
@@ -10299,6 +10766,36 @@ ${endNoticeStyle}</style>
       text-decoration: none;
     }
     .yhn-ic-act-btn:hover { background: #0066d6; }
+    .yhn-ic-act-btn.is-secondary {
+      background: rgba(0, 122, 255, 0.11);
+      color: #007aff !important;
+    }
+    .yhn-ic-act-btn.is-secondary:hover { background: rgba(0, 122, 255, 0.18); }
+    .yhn-inbox-manage-right { display: flex; align-items: center; gap: 8px; }
+    .yhn-inbox-foot-btn.is-danger-text { color: #ff3b30; border-color: rgba(255, 59, 48, 0.3); }
+    .yhn-inbox-danger-btn {
+      border: none;
+      background: #ff3b30;
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .yhn-inbox-danger-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .yhn-inbox-confirm {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-top: 1px solid rgba(255, 59, 48, 0.25);
+      background: rgba(255, 59, 48, 0.06);
+      flex-shrink: 0;
+    }
+    .yhn-inbox-confirm-txt { font-size: 12.5px; font-weight: 500; color: #ff3b30; }
+    .yhn-inbox-confirm-acts { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
     .yhn-inbox-foot {
       display: flex;
       align-items: center;
