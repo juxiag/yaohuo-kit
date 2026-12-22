@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.30
+// @version      1.11.10-beta.31
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.30';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.31';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1814,7 +1814,7 @@
     const p = state.post;
     const now = Date.now();
     const pendingFresh = !!(p && (state.bgFetchingPages || (p._pendingScrollTs && (now - p._pendingScrollTs) < 4000)));
-    const pendingReply = pendingFresh && p._pendingScrollTarget === 'reply';
+    const pendingReply = !!(p && p._pendingScrollTarget === 'reply');
     const pendingFloor = pendingFresh && p._pendingScrollFloor ? Number(p._pendingScrollFloor) : 0;
 
     // 若用户当前正在看回复框（或已滚动到底部准备回复），以回复框自身作为视觉锚点，防止上方补页插楼把回复框顶出屏幕
@@ -3016,6 +3016,7 @@
   }
 
   function resetDetailJobs() {
+    stopReplyBoxLock();
     closeEmojiStudio(false);
     stopAutoReplyPolling();
     replyRefreshTimers.forEach(clearTimeout);
@@ -3327,6 +3328,57 @@
     }
   }
 
+  let replyBoxLockRO = null;
+  let replyBoxLockTimer = 0;
+
+  function stopReplyBoxLock() {
+    if (replyBoxLockRO) {
+      try { replyBoxLockRO.disconnect(); } catch (_) {}
+      replyBoxLockRO = null;
+    }
+    if (replyBoxLockTimer) {
+      clearTimeout(replyBoxLockTimer);
+      replyBoxLockTimer = 0;
+    }
+  }
+
+  function startReplyBoxLock(post) {
+    stopReplyBoxLock();
+    if (!modalOverlay || !post) return;
+    const scheduleRelease = () => {
+      clearTimeout(replyBoxLockTimer);
+      replyBoxLockTimer = setTimeout(() => {
+        if (!isCurrent(post) || post._pendingScrollTarget !== 'reply') {
+          stopReplyBoxLock();
+          return;
+        }
+        if (state.bgFetchingPages) {
+          scheduleRelease();
+          return;
+        }
+        post._pendingScrollTarget = '';
+        stopReplyBoxLock();
+      }, 1800);
+    };
+    if (typeof ResizeObserver === 'function') {
+      const commentBox = modalOverlay.querySelector('.yhn-comment-box');
+      const replyBox = modalOverlay.querySelector('.yhn-reply-box');
+      const mainWrap = modalOverlay.querySelector('.yhn-main-wrap');
+      replyBoxLockRO = new ResizeObserver(() => {
+        if (!isCurrent(post) || post._pendingScrollTarget !== 'reply') {
+          stopReplyBoxLock();
+          return;
+        }
+        scrollReplyBoxIntoFullView(false);
+        scheduleRelease();
+      });
+      if (commentBox) replyBoxLockRO.observe(commentBox);
+      if (replyBox) replyBoxLockRO.observe(replyBox);
+      if (mainWrap) replyBoxLockRO.observe(mainWrap);
+    }
+    scheduleRelease();
+  }
+
   function scrollToAndFocusReplyBox() {
     const post = state.post;
     if (post) {
@@ -3338,7 +3390,9 @@
     if (!state.isStandalone && state.user.isLogin && state.post.actions.replyForm) {
       mountNativeReplyIframe();
     }
-    scrollReplyBoxIntoFullView(true);
+    // 后台仍在补页时直接瞬时定位，避免平滑滚动动画被异步插入的楼层和冷加载图片/编辑器打断
+    scrollReplyBoxIntoFullView(!state.bgFetchingPages);
+    startReplyBoxLock(post);
     setTimeout(() => {
       if (!isCurrent(post) || post._pendingScrollTarget !== 'reply') return;
       scrollReplyBoxIntoFullView(false);
@@ -3869,8 +3923,7 @@
           iframe.style.height = nextH + 'px';
         }
         // 仅当 iframe 实际撑高且处于点击回复的定位窗口内，才补齐一次滚动（避免 MutationObserver 反复抖动）
-        const pendingReply = state.post && state.post._pendingScrollTarget === 'reply' &&
-          (state.bgFetchingPages || (state.post._pendingScrollTs && (Date.now() - state.post._pendingScrollTs) < 4000));
+        const pendingReply = !!(state.post && state.post._pendingScrollTarget === 'reply');
         if (pendingReply && grew) {
           scrollReplyBoxIntoFullView(false);
         } else if (!pendingReply && !state.isStandalone && modalOverlay && state.post && !state.post._userScrolled && prevTop <= 40) {
@@ -4308,6 +4361,7 @@ ${parts.scriptsHtml || ''}
     if (!list.length) return showToast('暂无回复可跳转', 'warning');
     let target = Number(floorVal);
     if (!target || isNaN(target)) target = list[list.length - 1].floor;
+    stopReplyBoxLock();
     if (state.post) {
       state.post._userScrolled = true;
       state.post._pendingScrollTarget = '';
@@ -6787,6 +6841,7 @@ ${endNoticeStyle}</style>
 
     // 记录用户主动滚动意图：未主动滚动前禁止 iframe 挂载或浏览器滚动恢复把视口拉到评论区
     const markUserScrolled = () => {
+      stopReplyBoxLock();
       if (state.showDetail && state.post) {
         state.post._userScrolled = true;
         state.post._pendingScrollTarget = '';
