@@ -1815,8 +1815,7 @@
 
     // 恢复或锁定用户刚才的定位目标，避免后台分页插楼把回复框/目标楼层顶偏
     if (pendingReply) {
-      const box = modalOverlay.querySelector('.yhn-reply-box');
-      if (box) box.scrollIntoView({ behavior: 'auto', block: 'center' });
+      scrollReplyBoxIntoFullView(false);
       if (!state.bgFetchingPages) {
         p._pendingScrollTarget = '';
         p._pendingScrollTs = 0;
@@ -3253,6 +3252,23 @@
     }
   }
 
+  function scrollReplyBoxIntoFullView(smooth = true) {
+    if (!modalOverlay) return;
+    const box = modalOverlay.querySelector('.yhn-reply-box');
+    if (!box) return;
+    const behavior = smooth ? 'smooth' : 'auto';
+    if (state.isStandalone) {
+      const rect = box.getBoundingClientRect();
+      const targetTop = (window.scrollY || document.documentElement.scrollTop || 0) + rect.bottom - window.innerHeight + 32;
+      window.scrollTo({ top: Math.max(0, targetTop), behavior });
+    } else {
+      const overlayRect = modalOverlay.getBoundingClientRect();
+      const boxRect = box.getBoundingClientRect();
+      const targetTop = modalOverlay.scrollTop + (boxRect.bottom - overlayRect.bottom) + 32;
+      modalOverlay.scrollTo({ top: Math.max(0, targetTop), behavior });
+    }
+  }
+
   function scrollToAndFocusReplyBox() {
     const post = state.post;
     if (post) {
@@ -3264,10 +3280,7 @@
     if (!state.isStandalone && state.user.isLogin && state.post.actions.replyForm) {
       mountNativeReplyIframe();
     }
-    const box = modalOverlay.querySelector('.yhn-reply-box');
-    if (box) {
-      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    scrollReplyBoxIntoFullView(true);
     setTimeout(() => {
       if (!isCurrent(post)) return;
       const safeFocus = (el) => {
@@ -3507,8 +3520,12 @@
         const sticky = doc.querySelector('.sticky');
         const stickyH = sticky ? Math.ceil(sticky.getBoundingClientRect().height + 16) : 240;
         iframe.style.height = Math.max(bodyH, stickyH, 230) + 'px';
-        // 仅当用户尚未主动滚动且原本就停在顶部附近时，防止 iframe 撑高把视口意外拉到底部
-        if (!state.isStandalone && modalOverlay && state.post && !state.post._userScrolled && prevTop <= 40) {
+        // 若用户刚点击了「回复」，在 iframe 撑高后自动把完整回复框（含提交按钮）收入视口
+        const pendingReply = state.post && state.post._pendingScrollTarget === 'reply' &&
+          state.post._pendingScrollTs && (Date.now() - state.post._pendingScrollTs) < 4000;
+        if (pendingReply) {
+          scrollReplyBoxIntoFullView(false);
+        } else if (!state.isStandalone && modalOverlay && state.post && !state.post._userScrolled && prevTop <= 40) {
           modalOverlay.scrollTop = 0;
         } else if (!state.isStandalone && modalOverlay && Math.abs(modalOverlay.scrollTop - prevTop) > 120) {
           modalOverlay.scrollTop = prevTop;
@@ -3586,7 +3603,8 @@
     const list = state.post.replyList;
     const firstFloor = list[0] && list[0].floor ? list[0].floor : 1;
     return `
-      <div class="yhn-progress-rail" title="拖动或点击快速定位回复进度">
+      <div class="yhn-progress-rail" title="悬停预览楼层，拖动或点击精准定位">
+        <div class="yhn-pr-popover" aria-hidden="true"></div>
         <div class="yhn-pr-count">1 / ${list.length}</div>
         <div class="yhn-pr-track" data-progress-track="1">
           <div class="yhn-pr-fill"></div>
@@ -3639,8 +3657,63 @@
 
   let mbScrubDragging = false;
   let mbScrubTimer = 0;
+  let progressRailDragging = false;
+  let progressDragTargetIdx = -1;
+
+  function resolveProgressTrackClientY(clientY) {
+    const rail = modalOverlay && modalOverlay.querySelector('.yhn-progress-rail');
+    const track = rail && rail.querySelector('.yhn-pr-track');
+    const nodes = getProgressCommentNodes();
+    if (!rail || !track || !nodes.length) return null;
+    const rect = track.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
+    let targetIdx = Math.round(ratio * (nodes.length - 1));
+    if (ratio <= 0.001) targetIdx = 0;
+    if (ratio >= 0.999) targetIdx = nodes.length - 1;
+    return { rail, track, nodes, ratio, targetIdx, node: nodes[targetIdx] };
+  }
+
+  function showProgressPopover(info, updateThumb = false) {
+    if (!info) return;
+    const { rail, nodes, ratio, targetIdx, node } = info;
+    const pop = rail.querySelector('.yhn-pr-popover');
+    const floor = Number(node.dataset.floor) || (targetIdx + 1);
+    const data = state.post.byFloor && state.post.byFloor.get(floor);
+    const author = (data && data.username) || '';
+    const timeStr = (data && data.date) ? formatReplyTime(data.date) : '';
+    const total = state.post.replyList.length;
+
+    if (pop) {
+      pop.innerHTML = `
+        <div class="yhn-pr-pop-top"><b>#${floor}楼</b>${author ? `<span>${escHtml(author)}</span>` : ''}</div>
+        <div class="yhn-pr-pop-sub">第 ${targetIdx + 1} / ${total} 条${timeStr ? ` · ${escHtml(timeStr)}` : ''}</div>
+      `;
+      const trackTop = rail.querySelector('.yhn-pr-track').offsetTop;
+      const trackH = rail.querySelector('.yhn-pr-track').offsetHeight || 132;
+      pop.style.top = `${Math.round(trackTop + ratio * trackH)}px`;
+      pop.classList.add('is-visible');
+    }
+    if (updateThumb) {
+      const pct = `${(ratio * 100).toFixed(1)}%`;
+      const fillEl = rail.querySelector('.yhn-pr-fill');
+      const thumbEl = rail.querySelector('.yhn-pr-thumb');
+      const countEl = rail.querySelector('.yhn-pr-count');
+      const floorEl = rail.querySelector('.yhn-pr-floor');
+      if (fillEl) fillEl.style.height = pct;
+      if (thumbEl) thumbEl.style.top = pct;
+      if (countEl) countEl.textContent = `${targetIdx + 1} / ${total}`;
+      if (floorEl) floorEl.textContent = `#${floor}`;
+    }
+  }
+
+  function hideProgressPopover() {
+    if (!modalOverlay) return;
+    const pop = modalOverlay.querySelector('.yhn-pr-popover');
+    if (pop) pop.classList.remove('is-visible');
+  }
 
   function updateProgressRail() {
+    if (progressRailDragging) return;
     if (!modalOverlay || !state.showDetail) return;
     if (!progressRailEligible()) {
       modalOverlay.querySelectorAll('.yhn-progress-rail, .yhn-mb-progress-pill, .yhn-mb-progress-line, .yhn-mb-scrubber-mask').forEach((el) => el.remove());
@@ -3746,7 +3819,7 @@
     updateProgressRail();
   }
 
-  function seekProgressIndex(targetIdx, smooth = true) {
+  function seekProgressIndex(targetIdx, smooth = true, highlight = false) {
     const nodes = getProgressCommentNodes();
     if (!nodes.length) return;
     const clamped = Math.max(0, Math.min(nodes.length - 1, Number(targetIdx) || 0));
@@ -3765,6 +3838,12 @@
       const base = modalOverlay.getBoundingClientRect().top;
       const top = modalOverlay.scrollTop + target.getBoundingClientRect().top - base - 72;
       modalOverlay.scrollTo({ top: Math.max(0, top), behavior });
+    }
+    if (highlight) {
+      target.classList.remove('yhn-ding');
+      void target.offsetWidth;
+      target.classList.add('yhn-ding');
+      setTimeout(() => target.classList.remove('yhn-ding'), 1600);
     }
     updateProgressRail();
   }
@@ -5459,25 +5538,52 @@ ${endNoticeStyle}</style>
     modalOverlay.addEventListener('scroll', scheduleProgressRailUpdate, { passive: true });
     window.addEventListener('scroll', scheduleProgressRailUpdate, { passive: true });
     window.addEventListener('resize', scheduleProgressRailUpdate);
-    let progressDragActive = false;
+    // 右侧时间轴进度条：悬停实时预览楼层与作者，拖动 60fps 跟手不抖动，松手精准落点并高亮目标楼
     const onProgressDragMove = (ev) => {
-      if (!progressDragActive) return;
+      if (!progressRailDragging) return;
       ev.preventDefault();
-      seekProgressRailByClientY(ev.clientY, false);
+      const info = resolveProgressTrackClientY(ev.clientY);
+      if (info) {
+        progressDragTargetIdx = info.targetIdx;
+        showProgressPopover(info, true);
+      }
     };
     const endProgressDrag = () => {
-      progressDragActive = false;
+      if (!progressRailDragging) return;
+      progressRailDragging = false;
+      const rail = modalOverlay && modalOverlay.querySelector('.yhn-progress-rail');
+      if (rail) rail.classList.remove('is-dragging');
+      hideProgressPopover();
       window.removeEventListener('pointermove', onProgressDragMove);
       window.removeEventListener('pointerup', endProgressDrag);
       window.removeEventListener('pointercancel', endProgressDrag);
+      if (progressDragTargetIdx >= 0) {
+        const targetIdx = progressDragTargetIdx;
+        progressDragTargetIdx = -1;
+        seekProgressIndex(targetIdx, false, true);
+      }
     };
+    modalOverlay.addEventListener('pointermove', (e) => {
+      if (progressRailDragging) return;
+      const track = e.target.closest && e.target.closest('[data-progress-track]');
+      if (!track) {
+        hideProgressPopover();
+        return;
+      }
+      const info = resolveProgressTrackClientY(e.clientY);
+      if (info) showProgressPopover(info, false);
+    });
     modalOverlay.addEventListener('pointerdown', (e) => {
       const track = e.target.closest && e.target.closest('[data-progress-track]');
       if (!track) return;
       stopEvent(e);
-      progressDragActive = true;
-      // 使用瞬时精准定位，避免连续快点进度条时多个 smooth 动画互相打断导致落点漂移
-      seekProgressRailByClientY(e.clientY, false);
+      progressRailDragging = true;
+      const info = resolveProgressTrackClientY(e.clientY);
+      if (info) {
+        info.rail.classList.add('is-dragging');
+        progressDragTargetIdx = info.targetIdx;
+        showProgressPopover(info, true);
+      }
       window.addEventListener('pointermove', onProgressDragMove, { passive: false });
       window.addEventListener('pointerup', endProgressDrag);
       window.addEventListener('pointercancel', endProgressDrag);
@@ -7737,6 +7843,7 @@ ${endNoticeStyle}</style>
       border-radius: 4px; background: var(--yhn-card-alt); color: var(--yhn-text); font-size: 12px; padding: 0;
     }
     .yhn-progress-rail {
+      position: relative;
       width: 48px;
       padding: 8px 6px;
       border-radius: 12px;
@@ -7748,6 +7855,68 @@ ${endNoticeStyle}</style>
       align-items: center;
       gap: 6px;
       user-select: none;
+    }
+    .yhn-progress-rail.is-dragging .yhn-pr-thumb {
+      width: 13px;
+      height: 13px;
+      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.24);
+    }
+    .yhn-pr-popover {
+      position: absolute;
+      right: calc(100% + 10px);
+      top: 0;
+      transform: translateY(-50%) translateX(6px);
+      opacity: 0;
+      pointer-events: none;
+      min-width: 136px;
+      max-width: 210px;
+      padding: 7px 11px;
+      border-radius: 11px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(16px) saturate(160%);
+      -webkit-backdrop-filter: blur(16px) saturate(160%);
+      border: 1px solid rgba(15, 23, 42, 0.09);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+      transition: opacity 0.14s ease, transform 0.14s ease;
+      z-index: 30;
+    }
+    .yhn-pr-popover.is-visible {
+      opacity: 1;
+      transform: translateY(-50%) translateX(0);
+    }
+    #yh-next-app.yhn-dark .yhn-pr-popover {
+      background: rgba(28, 32, 42, 0.92);
+      border-color: rgba(255, 255, 255, 0.12);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+    .yhn-pr-pop-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      color: var(--yhn-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .yhn-pr-pop-top b {
+      color: #007aff;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    #yh-next-app.yhn-dark .yhn-pr-pop-top b { color: #60a5fa; }
+    .yhn-pr-pop-top span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+    }
+    .yhn-pr-pop-sub {
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--yhn-text-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
     .yhn-pr-track {
       position: relative;
