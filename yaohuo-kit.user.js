@@ -5416,7 +5416,8 @@ ${parts.scriptsHtml || ''}
       const fullTime = timeEl ? (timeEl.getAttribute('title') || time) : '';
       const unread = a.classList.contains('is-unread');
       const isSystem = from === '系统' || !uidRaw;
-      if (text) items.push({ id, href, text, from: from || (isSystem ? '系统' : '妖友'), uid: uidRaw, time, fullTime, unread, isSystem });
+      const msgCount = parseInt(a.getAttribute('data-message-count') || '1', 10) || 1;
+      if (text) items.push({ id, href, text, from: from || (isSystem ? '系统' : '妖友'), uid: uidRaw, time, fullTime, unread, isSystem, msgCount });
     });
 
     // 2) 经典版兜底解析（.line1/.line2 或任意 messagelist_view.aspx 链接，彻底避免读不到信息）
@@ -5501,13 +5502,26 @@ ${parts.scriptsHtml || ''}
 
     const chatList = doc.querySelector('#chatList');
     if (chatList) {
+      let lastDateKey = '';
+      let pendingDateEntry = null;
       Array.from(chatList.children).forEach((el) => {
         if (el.classList.contains('chat-date')) {
           const dt = (el.textContent || '').trim();
-          if (dt) entries.push({ kind: 'date', text: dt });
+          const dk = el.getAttribute('data-date') || dt;
+          if (dt && dk !== lastDateKey) {
+            pendingDateEntry = { kind: 'date', key: dk, text: dt };
+          }
           return;
         }
         if (!el.classList.contains('chat-msg')) return;
+        const msgDateKey = el.getAttribute('data-date') || '';
+        if (pendingDateEntry) {
+          entries.push(pendingDateEntry);
+          lastDateKey = pendingDateEntry.key;
+          pendingDateEntry = null;
+        } else if (msgDateKey && msgDateKey !== lastDateKey) {
+          lastDateKey = msgDateKey;
+        }
         const msgId = el.getAttribute('data-message-id') || '';
         const readonly = el.getAttribute('data-readonly') === '1';
         const time = el.querySelector('.chat-time')?.textContent.trim() || '';
@@ -5566,8 +5580,12 @@ ${parts.scriptsHtml || ''}
     }
 
     const partnerId = pageEl?.getAttribute('data-partner-id') || '';
-    const startText = doc.querySelector('#msgviewStart')?.textContent.trim() || '';
-    const reachedStart = /已到达对话开头/.test(startText);
+    const startEl = doc.querySelector('#msgviewStart');
+    const olderEl = doc.querySelector('#msgviewOlder');
+    const newerEl = doc.querySelector('#msgviewNewer');
+    const hasOlder = !!(olderEl && !olderEl.hidden);
+    const hasNewer = !!(newerEl && !newerEl.hidden);
+    const reachedStart = !hasOlder && !!(startEl && !startEl.hidden);
     const formEl = doc.querySelector('#msgviewForm, form[action*="messagelist_add"]');
     let composerAction = '';
     let composerFields = null;
@@ -5579,7 +5597,7 @@ ${parts.scriptsHtml || ''}
       });
     }
 
-    return { messageId, partnerId, partnerName, partnerUid, partnerHref, url, entries, reachedStart, composerAction, composerFields };
+    return { messageId, partnerId, partnerName, partnerUid, partnerHref, url, entries, reachedStart, hasOlder, hasNewer, composerAction, composerFields };
   }
 
   async function sendInboxChatReply(content) {
@@ -5662,11 +5680,12 @@ ${parts.scriptsHtml || ''}
     if (inboxState.view === 'detail') {
       const d = inboxState.detail;
       const startBadgeHtml = d
-        ? (d.reachedStart
-          ? `<div class="yhn-ic-start">已到达对话开头</div>`
-          : (d.partnerId && d.entries.some((en) => en.id)
-            ? `<div class="yhn-ic-start"><button type="button" class="yhn-ic-load-more" data-inbox-load-older="1" ${inboxState.busy ? 'disabled' : ''}>${inboxState.busy ? '加载中...' : '加载更早消息'}</button></div>`
-            : ''))
+        ? (d.hasOlder && d.partnerId && d.entries.some((en) => en.id)
+          ? `<div class="yhn-ic-start"><button type="button" class="yhn-ic-load-more" data-inbox-load-older="1" ${inboxState.busy ? 'disabled' : ''}>${inboxState.busy ? '加载中...' : '加载更早消息'}</button></div>`
+          : (d.reachedStart ? `<div class="yhn-ic-start">已到达对话开头</div>` : ''))
+        : '';
+      const newerBadgeHtml = d && d.hasNewer && d.partnerId && d.entries.some((en) => en.id)
+        ? `<div class="yhn-ic-start"><button type="button" class="yhn-ic-load-more" data-inbox-load-newer="1" ${inboxState.busy ? 'disabled' : ''}>${inboxState.busy ? '加载中...' : '加载更新消息'}</button></div>`
         : '';
       const bodyHtml = inboxState.loading || !d
         ? `<div class="yhn-center-pad"><div class="yhn-loading"></div></div>`
@@ -5706,7 +5725,7 @@ ${parts.scriptsHtml || ''}
                 <div class="yhn-ic-meta-row"><span class="yhn-ic-time">${escHtml(e.time)}</span>${msgTools}</div>
               </div>
             `;
-          }).join('')}</div>`;
+          }).join('')}${newerBadgeHtml}</div>`;
 
       const detailFootHtml = renderInboxConfirmBar() || (d && d.composerFields
         ? `
@@ -5771,7 +5790,7 @@ ${parts.scriptsHtml || ''}
                   : `<span class="yhn-inbox-avatar ${m.isSystem ? 'is-sys' : ''}" ${avatarBg ? `style="background:${avatarBg}"` : ''}>${avatarChar}</span>`}
                 <span class="yhn-inbox-row-main">
                   <span class="yhn-inbox-row-top">
-                    <span class="yhn-inbox-from">${escHtml(m.from)}${m.uid ? `<span class="yhn-inbox-uid">${escHtml(m.uid)}</span>` : ''}</span>
+                    <span class="yhn-inbox-from">${escHtml(m.from)}${m.uid ? `<span class="yhn-inbox-uid">${escHtml(m.uid)}</span>` : ''}${m.msgCount > 1 ? `<span class="yhn-inbox-msgcnt">${m.msgCount}条</span>` : ''}</span>
                     <span class="yhn-inbox-time" title="${escHtml(m.fullTime)}">${escHtml(m.time)}</span>
                   </span>
                   <span class="yhn-inbox-preview">${m.unread ? '<span class="yhn-inbox-dot" aria-label="未读"></span>' : ''}<span class="yhn-inbox-text">${escHtml(m.text)}</span></span>
@@ -7434,17 +7453,19 @@ ${endNoticeStyle}</style>
         renderInboxModal();
         return;
       }
-      if (e.target.closest('[data-inbox-load-older]')) {
+      if (e.target.closest('[data-inbox-load-older]') || e.target.closest('[data-inbox-load-newer]')) {
+        const isOlder = !!e.target.closest('[data-inbox-load-older]');
         const d = inboxState.detail;
-        const firstMsg = d && d.entries.find((en) => en.id);
-        if (!d || !d.partnerId || !firstMsg || inboxState.busy) return;
+        const msgEntries = d ? d.entries.filter((en) => en.id) : [];
+        const edgeMsg = isOlder ? msgEntries[0] : msgEntries[msgEntries.length - 1];
+        if (!d || !d.partnerId || !edgeMsg || inboxState.busy) return;
         inboxState.busy = true;
         renderInboxModal();
         try {
           const body = new URLSearchParams({
             action: 'loadMore',
-            direction: 'up',
-            lastMessageId: firstMsg.id,
+            direction: isOlder ? 'up' : 'down',
+            lastMessageId: edgeMsg.id,
             partnerId: d.partnerId,
             format: 'html'
           });
@@ -7458,12 +7479,13 @@ ${endNoticeStyle}</style>
           const fragDoc = parseHtmlToDoc(`<div id="chatList">${html}</div>`);
           const parsed = parseInboxDetailDoc(fragDoc, d.partnerName, d.url);
           if (parsed.entries.length) {
-            d.entries = parsed.entries.concat(d.entries);
+            d.entries = isOlder ? parsed.entries.concat(d.entries) : d.entries.concat(parsed.entries);
           } else {
-            d.reachedStart = true;
+            if (isOlder) { d.hasOlder = false; d.reachedStart = true; }
+            else d.hasNewer = false;
           }
         } catch (err) {
-          showToast('加载更早消息失败', 'error');
+          showToast('加载历史消息失败', 'error');
         } finally {
           inboxState.busy = false;
           renderInboxModal();
@@ -10573,6 +10595,7 @@ ${endNoticeStyle}</style>
 
     .yhn-inbox-box.yhn-inbox-sheet {
       width: min(540px, 94vw);
+      min-height: 360px;
       max-height: min(760px, 86dvh);
       border-radius: 18px;
       background: rgba(255, 255, 255, 0.94);
@@ -10759,7 +10782,7 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-dark .yhn-inbox-pill { background: rgba(255, 255, 255, 0.07); }
     .yhn-inbox-pill.is-active { background: #007aff; color: #fff; font-weight: 600; }
     #yh-next-app.yhn-dark .yhn-inbox-pill.is-active { background: #0a84ff; }
-    .yhn-inbox-body { overflow-y: auto; flex: 1; -webkit-overflow-scrolling: touch; }
+    .yhn-inbox-body { overflow-y: auto; flex: 1; min-height: 0; -webkit-overflow-scrolling: touch; }
     .yhn-inbox-row {
       width: 100%;
       display: flex;
@@ -10798,6 +10821,7 @@ ${endNoticeStyle}</style>
     .yhn-inbox-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .yhn-inbox-from { font-size: 13.5px; font-weight: 600; color: var(--yhn-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .yhn-inbox-uid { font-size: 11.5px; font-weight: 400; color: var(--yhn-text-muted); margin-left: 4px; }
+    .yhn-inbox-msgcnt { font-size: 11px; font-weight: 500; color: #007aff; background: rgba(0, 122, 255, 0.10); padding: 1px 6px; border-radius: 999px; margin-left: 6px; }
     .yhn-inbox-time { font-size: 11.5px; color: var(--yhn-text-muted); flex-shrink: 0; }
     .yhn-inbox-preview { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--yhn-text-sub); min-width: 0; }
     .yhn-inbox-row.is-unread .yhn-inbox-preview { color: var(--yhn-text); font-weight: 500; }
