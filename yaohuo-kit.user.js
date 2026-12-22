@@ -694,10 +694,36 @@
         if (fields.classid && !post.classid) post.classid = fields.classid;
         if (fields.siteid) post.siteid = fields.siteid;
         const fileReplyA = doc.querySelector('a.reply-file-link, a[href*="book_re_addfile.aspx"]');
+        const stickyWrap = replyForm.closest('.sticky') || replyForm.parentElement;
+        let srcdocParts = null;
+        if (stickyWrap) {
+          const linksHtml = Array.from(doc.querySelectorAll('link[rel="stylesheet"][href]'))
+            .map((l) => `<link rel="stylesheet" href="${escHtml(l.getAttribute('href'))}">`)
+            .join('\n');
+          const scriptsHtml = Array.from(doc.querySelectorAll('script'))
+            .filter((s) => {
+              const src = s.getAttribute('src') || '';
+              if (src) {
+                if (/VoteOptimize|ImageStyle|hm\.baidu|gtag|analytics|adsbygoogle/i.test(src)) return false;
+                return /NetCSS|ubb|reply|emoticon|face|jquery|bookview|book_re/i.test(src);
+              }
+              const txt = s.textContent || '';
+              return /ubb|emoticon|face|reply|book_re|__CSRFToken|addText/i.test(txt) && txt.length < 12000;
+            })
+            .map((s) => s.outerHTML)
+            .join('\n');
+          srcdocParts = {
+            baseHref: post.href || `${location.origin}/bbs-${post.id}.html`,
+            linksHtml,
+            scriptsHtml,
+            stickyHtml: stickyWrap.outerHTML,
+          };
+        }
         post.actions.replyForm = {
           action: replyForm.getAttribute('action') || `/bbs/book_re.aspx?siteid=${post.siteid}&classid=${post.classid}&id=${post.id}`,
           fileReplyUrl: fileReplyA ? fileReplyA.getAttribute('href') : `/bbs/book_re_addfile.aspx?action=class&siteid=${post.siteid || '1000'}&classid=${post.classid || '0'}&id=${post.id}`,
-          fields
+          fields,
+          srcdocParts
         };
       }
 
@@ -1872,15 +1898,13 @@
     const mount = document.getElementById('yhn-native-reply-mount');
     if (!mount) return;
     const url = getReplyIframeUrl();
-    if (state.replyIframeEl && state.replyIframeUrl === url) {
+    if (state.replyIframeEl && (state.replyIframeEl.dataset.yhnSrcdoc === '1' || state.replyIframeUrl === url)) {
       mountNativeReplyIframe();
       return;
     }
-    if (!state.bgFetchingPages) {
-      mount.innerHTML = '<div class="yhn-sub-hint" style="padding:18px 0;text-align:center;">正在准备原版回复框...</div>';
-      setTimeout(() => {
-        if (mount.isConnected && state.showDetail && !state.isStandalone && !state.replyIframeEl) mountNativeReplyIframe();
-      }, 120);
+    // 若已从帖子 HTML 中提取到原版表单，srcdoc 零网络请求不占会话锁，0ms 立即挂载与评论同帧秒出
+    if (state.post.actions.replyForm?.srcdocParts || !state.bgFetchingPages) {
+      mountNativeReplyIframe();
       return;
     }
     mount.innerHTML = '<div class="yhn-sub-hint" style="padding:18px 0;text-align:center;">回复框将在浏览到底部或分页加载完成后自动就绪...</div>';
@@ -1922,7 +1946,15 @@
       }
     } else {
       const mount = document.getElementById('yhn-native-reply-mount');
-      if (!state.replyIframeEl || !state.replyIframeEl.isConnected ||
+      if (state.replyIframeEl && state.replyIframeEl.isConnected &&
+        state.replyIframeEl.dataset.yhnSrcdoc === '1' &&
+        mount && mount.contains(state.replyIframeEl)) {
+        // srcdoc 模式下切换回复楼层直接同步隐藏字段，0ms 无需重载 iframe
+        try {
+          const sticky = state.replyIframeEl.contentDocument?.querySelector('.sticky');
+          if (sticky) syncNativeReplyTargetInputs(sticky);
+        } catch (_) {}
+      } else if (!state.replyIframeEl || !state.replyIframeEl.isConnected ||
         !mount || !mount.contains(state.replyIframeEl) ||
         state.replyIframeUrl !== getReplyIframeUrl()) {
         mountNativeReplyIframe();
@@ -3397,51 +3429,8 @@
     return false;
   }
 
-  function styleReplyIframeDoc(iframe) {
-    if (iframe !== state.replyIframeEl || !iframe.isConnected) return;
-    try {
-      const doc = iframe.contentDocument;
-      if (!doc || !doc.body) return;
-
-      const hasForm = !!doc.querySelector('form[name="f"]');
-      const bodyText = doc.body.textContent || '';
-      const isSuccessPage = !hasForm && (bodyText.includes('回复成功') || bodyText.includes('返回主题'));
-
-      // 只要刚才用户手动提交过回复（无论妖火跳转到提示页还是直接重定向回 book_re.aspx），都立刻刷新最新回复！
-      if (state.iframeSubmitted || isSuccessPage) {
-        const needReload = isSuccessPage || (state.iframeSubmitted && !hasForm);
-        const rewardHint = isSuccessPage ? bodyText.slice(0, 260) : '';
-        state.iframeSubmitted = false;
-        state.replyTarget = null;
-        refreshLatestReplies(true, null, rewardHint);
-        if (needReload) {
-          iframe.classList.remove('is-ready');
-          mountNativeReplyIframe(true);
-          return;
-        }
-      }
-
-      // 绑定妖火官方 AJAX 回帖成功事件 yh:reply-posted（0ms 直接解析 payload.reply.html 插入楼中楼）
-      bindNativeReplyPostedListener(doc);
-
-      // 兼容非 AJAX 同步表单提交跳转
-      const form = doc.querySelector('form[name="f"]');
-      if (form && !form.__yhnBound) {
-        form.__yhnBound = true;
-        form.addEventListener('submit', () => {
-          state.iframeSubmitted = true;
-        }, true);
-      }
-
-      const dark = isDarkMode(state.config.themeMode);
-      let styleEl = doc.getElementById('yhn-iframe-skin');
-      if (!styleEl) {
-        styleEl = doc.createElement('style');
-        styleEl.id = 'yhn-iframe-skin';
-        (doc.head || doc.documentElement).appendChild(styleEl);
-      }
-
-      styleEl.textContent = `
+  function getReplyIframeSkinCss(dark) {
+    return `
         html, body {
           margin: 0 !important;
           padding: 2px !important;
@@ -3522,6 +3511,53 @@
           overflow-y: auto !important;
         }
       `;
+  }
+
+  function styleReplyIframeDoc(iframe) {
+    if (iframe !== state.replyIframeEl || !iframe.isConnected) return;
+    try {
+      const doc = iframe.contentDocument;
+      if (!doc || !doc.body) return;
+
+      const hasForm = !!doc.querySelector('form[name="f"]');
+      const bodyText = doc.body.textContent || '';
+      const isSuccessPage = !hasForm && (bodyText.includes('回复成功') || bodyText.includes('返回主题'));
+
+      // 只要刚才用户手动提交过回复（无论妖火跳转到提示页还是直接重定向回 book_re.aspx），都立刻刷新最新回复！
+      if (state.iframeSubmitted || isSuccessPage) {
+        const needReload = isSuccessPage || (state.iframeSubmitted && !hasForm);
+        const rewardHint = isSuccessPage ? bodyText.slice(0, 260) : '';
+        state.iframeSubmitted = false;
+        state.replyTarget = null;
+        refreshLatestReplies(true, null, rewardHint);
+        if (needReload) {
+          iframe.classList.remove('is-ready');
+          mountNativeReplyIframe(true);
+          return;
+        }
+      }
+
+      // 绑定妖火官方 AJAX 回帖成功事件 yh:reply-posted（0ms 直接解析 payload.reply.html 插入楼中楼）
+      bindNativeReplyPostedListener(doc);
+
+      // 兼容非 AJAX 同步表单提交跳转
+      const form = doc.querySelector('form[name="f"]');
+      if (form && !form.__yhnBound) {
+        form.__yhnBound = true;
+        form.addEventListener('submit', () => {
+          state.iframeSubmitted = true;
+        }, true);
+      }
+
+      const dark = isDarkMode(state.config.themeMode);
+      let styleEl = doc.getElementById('yhn-iframe-skin');
+      if (!styleEl) {
+        styleEl = doc.createElement('style');
+        styleEl.id = 'yhn-iframe-skin';
+        (doc.head || doc.documentElement).appendChild(styleEl);
+      }
+
+      styleEl.textContent = getReplyIframeSkinCss(dark);
 
       let lastIframeH = 0;
       const syncHeight = () => {
@@ -3566,40 +3602,85 @@
     } catch (e) {}
   }
 
+  function buildReplyIframeSrcdoc(parts) {
+    if (!parts || !parts.stickyHtml) return '';
+    const dark = isDarkMode(state.config.themeMode);
+    return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<base href="${escHtml(parts.baseHref || location.origin + '/')}">
+${parts.linksHtml || ''}
+<style id="yhn-iframe-skin">${getReplyIframeSkinCss(dark)}</style>
+</head>
+<body>
+<div class="viewContent">${parts.stickyHtml}</div>
+${parts.scriptsHtml || ''}
+</body>
+</html>`;
+  }
+
   function mountNativeReplyIframe(forceReload = false) {
     const mount = document.getElementById('yhn-native-reply-mount');
     if (!mount) return;
     const url = getReplyIframeUrl();
-    if (!forceReload && state.replyIframeUrl === url && state.replyIframeEl?.parentNode === mount) return;
-    if (forceReload || !state.replyIframeEl || state.replyIframeUrl !== url) {
+    const srcdocParts = !forceReload && state.post.actions.replyForm && state.post.actions.replyForm.srcdocParts;
+    if (!forceReload && state.replyIframeEl && state.replyIframeEl.parentNode === mount &&
+      (state.replyIframeEl.dataset.yhnSrcdoc === '1' || state.replyIframeUrl === url)) {
+      if (state.replyIframeEl.dataset.yhnSrcdoc === '1') {
+        try {
+          const sticky = state.replyIframeEl.contentDocument?.querySelector('.sticky');
+          if (sticky) syncNativeReplyTargetInputs(sticky);
+        } catch (_) {}
+      }
+      return;
+    }
+    if (forceReload || !state.replyIframeEl || (state.replyIframeEl.dataset.yhnSrcdoc !== '1' && state.replyIframeUrl !== url)) {
       if (forceReload) state.iframeSubmitted = false;
       const iframe = document.createElement('iframe');
       iframe.className = 'yhn-reply-iframe';
-      iframe.src = forceReload ? `${url}${url.includes('?') ? '&' : '?'}_yhn_r=${Date.now()}` : url;
       const finishReady = () => {
         iframe.classList.add('is-ready');
         if (mount.isConnected) mount.classList.remove('is-loading');
       };
-      iframe.onload = () => styleReplyIframeDoc(iframe);
+      iframe.onload = () => {
+        styleReplyIframeDoc(iframe);
+        if (iframe.dataset.yhnSrcdoc === '1') {
+          try {
+            const sticky = iframe.contentDocument?.querySelector('.sticky');
+            if (sticky) syncNativeReplyTargetInputs(sticky);
+          } catch (_) {}
+        }
+      };
       iframe.onerror = finishReady;
+      if (srcdocParts) {
+        iframe.dataset.yhnSrcdoc = '1';
+        iframe.srcdoc = buildReplyIframeSrcdoc(srcdocParts);
+      } else {
+        iframe.src = forceReload ? `${url}${url.includes('?') ? '&' : '?'}_yhn_r=${Date.now()}` : url;
+      }
       state.replyIframeEl = iframe;
       state.replyIframeUrl = url;
 
-      // 抢在 onload 等待隐藏回复图片之前：只要 iframe 内回复表单 DOM 一出现，立刻注入样式并显示（提速 5~10 倍）
+      // 抢在 onload 前：只要 iframe 内回复表单 DOM 一出现，立刻注入样式并显示
       let earlyChecks = 0;
       const tryEarlyStyle = () => {
         if (iframe !== state.replyIframeEl || !iframe.isConnected || iframe.classList.contains('is-ready')) return;
         earlyChecks += 1;
         try {
           const doc = iframe.contentDocument;
-          if (doc && doc.location && doc.location.href !== 'about:blank' && doc.querySelector('form[name="f"]')) {
+          if (doc && (iframe.dataset.yhnSrcdoc === '1' || (doc.location && doc.location.href !== 'about:blank')) && doc.querySelector('form[name="f"]')) {
             styleReplyIframeDoc(iframe);
+            if (iframe.dataset.yhnSrcdoc === '1') {
+              const sticky = doc.querySelector('.sticky');
+              if (sticky) syncNativeReplyTargetInputs(sticky);
+            }
             return;
           }
         } catch (_) {}
-        if (earlyChecks < 90) setTimeout(tryEarlyStyle, 30);
+        if (earlyChecks < 90) setTimeout(tryEarlyStyle, 20);
       };
-      setTimeout(tryEarlyStyle, 30);
+      setTimeout(tryEarlyStyle, 16);
     } else {
       styleReplyIframeDoc(state.replyIframeEl);
     }
