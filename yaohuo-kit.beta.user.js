@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.11
+// @version      1.11.10-beta.12
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.11';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.12';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3549,6 +3549,8 @@
       iframe.__yhnSyncHeight = syncHeight;
       syncHeight();
       iframe.classList.add('is-ready');
+      const mountBox = iframe.parentElement;
+      if (mountBox) mountBox.classList.remove('is-loading');
       setTimeout(syncHeight, 250);
 
       if (!doc.__yhnObs) {
@@ -3574,14 +3576,35 @@
       const iframe = document.createElement('iframe');
       iframe.className = 'yhn-reply-iframe';
       iframe.src = forceReload ? `${url}${url.includes('?') ? '&' : '?'}_yhn_r=${Date.now()}` : url;
+      const finishReady = () => {
+        iframe.classList.add('is-ready');
+        if (mount.isConnected) mount.classList.remove('is-loading');
+      };
       iframe.onload = () => styleReplyIframeDoc(iframe);
-      iframe.onerror = () => iframe.classList.add('is-ready');
+      iframe.onerror = finishReady;
       state.replyIframeEl = iframe;
       state.replyIframeUrl = url;
+
+      // 抢在 onload 等待隐藏回复图片之前：只要 iframe 内回复表单 DOM 一出现，立刻注入样式并显示（提速 5~10 倍）
+      let earlyChecks = 0;
+      const tryEarlyStyle = () => {
+        if (iframe !== state.replyIframeEl || !iframe.isConnected || iframe.classList.contains('is-ready')) return;
+        earlyChecks += 1;
+        try {
+          const doc = iframe.contentDocument;
+          if (doc && doc.location && doc.location.href !== 'about:blank' && doc.querySelector('form[name="f"]')) {
+            styleReplyIframeDoc(iframe);
+            return;
+          }
+        } catch (_) {}
+        if (earlyChecks < 90) setTimeout(tryEarlyStyle, 30);
+      };
+      setTimeout(tryEarlyStyle, 30);
     } else {
       styleReplyIframeDoc(state.replyIframeEl);
     }
     mount.innerHTML = '';
+    if (!state.replyIframeEl.classList.contains('is-ready')) mount.classList.add('is-loading');
     mount.appendChild(state.replyIframeEl);
   }
 
@@ -7809,7 +7832,21 @@ ${endNoticeStyle}</style>
 
     .yhn-reply-box.sticky { position: sticky; bottom: 0; z-index: 10; }
     .yhn-pad { padding: 12px 16px; }
-    #yhn-native-reply-mount { min-height: 220px; }
+    #yhn-native-reply-mount { position: relative; min-height: 220px; }
+    @keyframes yhnReplyShimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    #yhn-native-reply-mount.is-loading::before {
+      content: "";
+      position: absolute;
+      inset: 6px 0 10px;
+      border-radius: 10px;
+      background: linear-gradient(90deg, var(--yhn-card-alt) 25%, rgba(148, 163, 184, 0.16) 50%, var(--yhn-card-alt) 75%);
+      background-size: 200% 100%;
+      animation: yhnReplyShimmer 1.3s ease-in-out infinite;
+      pointer-events: none;
+    }
     .yhn-reply-iframe {
       width: 100%;
       min-height: 235px;
@@ -7819,7 +7856,7 @@ ${endNoticeStyle}</style>
       overflow: hidden;
       opacity: 0;
       visibility: hidden;
-      transition: opacity 0.14s ease;
+      transition: opacity 0.12s ease;
     }
     .yhn-reply-iframe.is-ready {
       opacity: 1;
