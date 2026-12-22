@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.7
+// @version      1.11.10-beta.8
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.7';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.8';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1816,10 +1816,6 @@
     // 恢复或锁定用户刚才的定位目标，避免后台分页插楼把回复框/目标楼层顶偏
     if (pendingReply) {
       scrollReplyBoxIntoFullView(false);
-      if (!state.bgFetchingPages) {
-        p._pendingScrollTarget = '';
-        p._pendingScrollTs = 0;
-      }
       updateProgressRail();
     } else if (pendingFloor) {
       const targetEl = modalOverlay.querySelector(`.yhn-floor-${pendingFloor}`);
@@ -3256,17 +3252,19 @@
     if (!modalOverlay) return;
     const box = modalOverlay.querySelector('.yhn-reply-box');
     if (!box) return;
+    // 预留 84px 底部留白，完整露出「快速回复」按钮并避开底部悬浮导航 Dock
+    const bottomGap = 84;
     if (state.isStandalone) {
       const rect = box.getBoundingClientRect();
       const curTop = window.scrollY || document.documentElement.scrollTop || 0;
-      const targetTop = Math.max(0, curTop + rect.bottom - window.innerHeight + 36);
+      const targetTop = Math.max(0, curTop + rect.bottom - window.innerHeight + bottomGap);
       const behavior = (smooth && Math.abs(targetTop - curTop) <= 1800) ? 'smooth' : 'auto';
       window.scrollTo({ top: targetTop, behavior });
     } else {
       const overlayRect = modalOverlay.getBoundingClientRect();
       const boxRect = box.getBoundingClientRect();
       const curTop = modalOverlay.scrollTop;
-      const targetTop = Math.max(0, curTop + (boxRect.bottom - overlayRect.bottom) + 36);
+      const targetTop = Math.max(0, curTop + (boxRect.bottom - overlayRect.bottom) + bottomGap);
       const behavior = (smooth && Math.abs(targetTop - curTop) <= 1800) ? 'smooth' : 'auto';
       modalOverlay.scrollTo({ top: targetTop, behavior });
     }
@@ -3284,10 +3282,10 @@
       mountNativeReplyIframe();
     }
     scrollReplyBoxIntoFullView(true);
-    // 二次兜底对齐：等 iframe/图片布局稳定后若用户未手动滚走，确保完整回复框（含提交按钮）100% 在视口内
-    setTimeout(() => {
+    const alignAndFocus = (tryFocus) => {
       if (!isCurrent(post) || post._pendingScrollTarget !== 'reply') return;
       scrollReplyBoxIntoFullView(false);
+      if (!tryFocus) return;
       const safeFocus = (el) => {
         if (!el) return;
         try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
@@ -3297,7 +3295,9 @@
       } else if (state.replyIframeEl && state.replyIframeEl.contentDocument) {
         safeFocus(state.replyIframeEl.contentDocument.querySelector('.ubb-wys, textarea'));
       }
-    }, 320);
+    };
+    setTimeout(() => alignAndFocus(true), 320);
+    setTimeout(() => alignAndFocus(false), 720);
   }
 
   function syncNativeReplyTargetInputs(sticky) {
@@ -6580,7 +6580,7 @@ ${endNoticeStyle}</style>
     }
     @keyframes yhn-fade-in { from { opacity: 0; } to { opacity: 1; } }
     .yhn-main { position: relative; display: flex; align-items: flex-start; gap: 16px; max-width: 100%; }
-    .yhn-main-wrap { width: min(820px, 92vw); max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+    .yhn-main-wrap { width: min(820px, 92vw); max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding-bottom: 84px; box-sizing: border-box; }
     .yhn-box {
       background: var(--yhn-card); color: var(--yhn-text); border-radius: 14px;
       box-shadow: var(--yhn-shadow); border: 1px solid var(--yhn-border); overflow: visible;
