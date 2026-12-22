@@ -4124,9 +4124,17 @@
       if (keepWrap) keepWrap.classList.add('is-hidden');
     }
 
+    const getNativeImgUrl = (img) => {
+      if (!img) return '';
+      const attrSrc = (img.getAttribute('src') || '').trim();
+      const lazySrc = (img.dataset?.src || img.dataset?.u || img.getAttribute('data-original') || '').trim();
+      if (attrSrc && !attrSrc.startsWith('data:image/')) return attrSrc;
+      if (lazySrc) return lazySrc;
+      return attrSrc || img.currentSrc || '';
+    };
     const itemSig = nativeItems.map((item) => {
       const img = item.tagName === 'IMG' ? item : item.querySelector('img');
-      return img ? (img.getAttribute('src') || img.currentSrc || '') : '';
+      return getNativeImgUrl(img);
     }).join('|');
     const renderKey = `${mode}#${activeTabIdx}#${itemSig}#${emptyText}`;
     const needRender = !emojiStudioCtx || emojiStudioCtx.doc !== doc || emojiStudioCtx.renderKey !== renderKey;
@@ -4146,9 +4154,9 @@
         gridEl.innerHTML = nativeItems.map((item, i) => {
           const img = item.tagName === 'IMG' ? item : item.querySelector('img');
           if (!img) return '';
-          const src = img.currentSrc || img.getAttribute('src') || '';
+          const src = getNativeImgUrl(img);
           const alt = (item.querySelector('div')?.getAttribute('title')) || img.getAttribute('alt') || img.getAttribute('title') || '';
-          return `<button type="button" class="yhn-es-item" data-es-item="${i}" title="${escHtml(alt)}"><img src="${escHtml(src)}" alt="${escHtml(alt)}" loading="lazy" decoding="async"></button>`;
+          return `<button type="button" class="yhn-es-item" data-es-item="${i}" title="${escHtml(alt)}"><img src="${escHtml(src)}" alt="${escHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>`;
         }).join('');
       } else {
         gridEl.innerHTML = `<div class="yhn-es-empty">${escHtml(emptyText)}</div>`;

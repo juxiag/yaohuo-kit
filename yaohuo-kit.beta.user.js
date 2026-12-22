@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.27
+// @version      1.11.10-beta.28
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.27';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.28';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -4124,9 +4124,17 @@
       if (keepWrap) keepWrap.classList.add('is-hidden');
     }
 
+    const getNativeImgUrl = (img) => {
+      if (!img) return '';
+      const attrSrc = (img.getAttribute('src') || '').trim();
+      const lazySrc = (img.dataset?.src || img.dataset?.u || img.getAttribute('data-original') || '').trim();
+      if (attrSrc && !attrSrc.startsWith('data:image/')) return attrSrc;
+      if (lazySrc) return lazySrc;
+      return attrSrc || img.currentSrc || '';
+    };
     const itemSig = nativeItems.map((item) => {
       const img = item.tagName === 'IMG' ? item : item.querySelector('img');
-      return img ? (img.getAttribute('src') || img.currentSrc || '') : '';
+      return getNativeImgUrl(img);
     }).join('|');
     const renderKey = `${mode}#${activeTabIdx}#${itemSig}#${emptyText}`;
     const needRender = !emojiStudioCtx || emojiStudioCtx.doc !== doc || emojiStudioCtx.renderKey !== renderKey;
@@ -4146,9 +4154,9 @@
         gridEl.innerHTML = nativeItems.map((item, i) => {
           const img = item.tagName === 'IMG' ? item : item.querySelector('img');
           if (!img) return '';
-          const src = img.currentSrc || img.getAttribute('src') || '';
+          const src = getNativeImgUrl(img);
           const alt = (item.querySelector('div')?.getAttribute('title')) || img.getAttribute('alt') || img.getAttribute('title') || '';
-          return `<button type="button" class="yhn-es-item" data-es-item="${i}" title="${escHtml(alt)}"><img src="${escHtml(src)}" alt="${escHtml(alt)}" loading="lazy" decoding="async"></button>`;
+          return `<button type="button" class="yhn-es-item" data-es-item="${i}" title="${escHtml(alt)}"><img src="${escHtml(src)}" alt="${escHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>`;
         }).join('');
       } else {
         gridEl.innerHTML = `<div class="yhn-es-empty">${escHtml(emptyText)}</div>`;
