@@ -5765,23 +5765,44 @@ ${parts.scriptsHtml || ''}
               </span>
             `;
             if (e.kind === 'notice') {
+              const isNoticeSelected = inboxState.activeMsgIdx === idx || isDelConfirm;
+              const postLinkAct = e.actions.find((a) => /bbs-\d+\.html|book_view\.aspx/i.test(a.href || '')) || e.actions[0];
+              const noticeAvatarBg = e.headName ? getInboxAvatarColor(e.headName) : '';
+              const noticeAvatarChar = e.headName ? escHtml(e.headName.slice(0, 1)) : '🔔';
               return `
-                <div class="yhn-ic-notice ${e.isAnchor ? 'is-anchor' : ''}">
-                  ${(e.headName || e.headAction)
-                    ? `<div class="yhn-ic-notice-head"><span class="yhn-ic-notice-name">${escHtml(e.headName)}</span><span class="yhn-ic-notice-act">${escHtml(e.headAction)}</span></div>`
-                    : (e.head ? `<div class="yhn-ic-notice-head">${escHtml(e.head)}</div>` : '')}
-                  ${e.postTitle ? `<div class="yhn-ic-notice-post"><span class="yhn-ic-post-tag">原帖</span><span>${escHtml(e.postTitle)}</span></div>` : ''}
-                  ${e.quoteHtml ? `<div class="yhn-ic-notice-quote">${e.quoteHtml}</div>` : ''}
-                  ${e.leadHtml ? `<div class="yhn-ic-notice-lead">${e.leadHtml}</div>` : ''}
-                  ${e.subHtml ? `<div class="yhn-ic-notice-sub">${e.subHtml}</div>` : ''}
-                  ${e.opponentHtml ? `<div class="yhn-ic-notice-sub">${e.opponentHtml}</div>` : ''}
-                  ${e.bodyHtml ? `<div class="yhn-ic-notice-body">${e.bodyHtml}</div>` : ''}
-                  ${e.rows.length ? `<dl class="yhn-ic-notice-rows">${e.rows.map((r) => `<div class="yhn-ic-notice-row"><dt>${escHtml(r.k)}</dt><dd>${r.vHtml}</dd></div>`).join('')}</dl>` : ''}
-                  ${e.bodyFallback ? `<div class="yhn-ic-notice-body">${e.bodyFallback}</div>` : ''}
-                  <div class="yhn-ic-notice-foot">
-                    <span class="yhn-ic-meta-left"><span class="yhn-ic-time">${escHtml(e.time)}</span>${msgTools}</span>
-                    ${e.actions.length ? `<div class="yhn-ic-notice-acts">${e.actions.map((act, ai) => `<a class="yhn-ic-act-btn ${ai > 0 ? 'is-secondary' : ''}" href="${escHtml(act.href)}" data-inbox-link="1">${escHtml(act.text)}</a>`).join('')}</div>` : ''}
+                <div class="yhn-ic-notice ${e.isAnchor ? 'is-anchor' : ''} ${isNoticeSelected ? 'is-selected' : ''}" data-inbox-msg-idx="${idx}">
+                  <div class="yhn-ic-notice-top">
+                    <span class="yhn-ic-notice-ava ${e.headName ? '' : 'is-sys'}" ${noticeAvatarBg ? `style="background:${noticeAvatarBg}"` : ''}>${noticeAvatarChar}</span>
+                    <div class="yhn-ic-notice-head-col">
+                      ${(e.headName || e.headAction)
+                        ? `<div class="yhn-ic-notice-head"><span class="yhn-ic-notice-name">${escHtml(e.headName)}</span><span class="yhn-ic-notice-pill">${escHtml(e.headAction || '系统通知')}</span></div>`
+                        : (e.head ? `<div class="yhn-ic-notice-head"><span class="yhn-ic-notice-title">${escHtml(e.head)}</span></div>` : '')}
+                    </div>
+                    <span class="yhn-ic-time">${escHtml(e.time)}</span>
                   </div>
+                  <div class="yhn-ic-notice-inner">
+                    ${e.postTitle
+                      ? (postLinkAct
+                        ? `<a class="yhn-ic-notice-post is-link" href="${escHtml(postLinkAct.href)}" data-inbox-link="1"><span class="yhn-ic-post-ico">📄</span><span class="yhn-ic-post-txt">${escHtml(e.postTitle)}</span><span class="yhn-ic-post-arrow">›</span></a>`
+                        : `<div class="yhn-ic-notice-post"><span class="yhn-ic-post-ico">📄</span><span class="yhn-ic-post-txt">${escHtml(e.postTitle)}</span></div>`)
+                      : ''}
+                    ${e.quoteHtml ? `<div class="yhn-ic-notice-quote">${e.quoteHtml}</div>` : ''}
+                    ${e.leadHtml ? `<div class="yhn-ic-notice-lead">${e.leadHtml}</div>` : ''}
+                    ${e.subHtml ? `<div class="yhn-ic-notice-sub">${e.subHtml}</div>` : ''}
+                    ${e.opponentHtml ? `<div class="yhn-ic-notice-sub">${e.opponentHtml}</div>` : ''}
+                    ${e.bodyHtml ? `<div class="yhn-ic-notice-body">${e.bodyHtml}</div>` : ''}
+                    ${e.rows.length ? `<dl class="yhn-ic-notice-rows">${e.rows.map((r) => `<div class="yhn-ic-notice-row"><dt>${escHtml(r.k)}</dt><dd>${r.vHtml}</dd></div>`).join('')}</dl>` : ''}
+                    ${e.bodyFallback ? `<div class="yhn-ic-notice-body">${e.bodyFallback}</div>` : ''}
+                  </div>
+                  ${e.actions.length ? `
+                    <div class="yhn-ic-notice-bar">
+                      ${e.actions.map((act, ai) => {
+                        const isReplyAct = /book_re\.aspx/i.test(act.href || '') || /回复/.test(act.text || '');
+                        return `<a class="yhn-ic-bar-btn ${ai === 0 ? 'is-primary' : ''}" href="${escHtml(act.href)}" data-inbox-link="1">${escHtml(isReplyAct && act.text === '查看回复' ? '定位到回复' : act.text)}</a>`;
+                      }).join('')}
+                    </div>
+                  ` : ''}
+                  <div class="yhn-ic-notice-tools-row">${msgTools}</div>
                 </div>
               `;
             }
@@ -5991,30 +6012,22 @@ ${parts.scriptsHtml || ''}
       const res = await fetch(absUrl, { credentials: 'same-origin' });
       const doc = parseHtmlToDoc(await res.text());
       const detail = parseInboxDetailDoc(doc, item.from, item.href);
-      // 若移动端/怀旧版 GET 只返回了单条经典页面，自动通过官方对话接口拉取完整双方聊天记录
+      // 若移动端/怀旧版 GET 只返回了单条经典页面，自动通过官方 loadLatest JSON 接口（含 CSRF 令牌）拉取完整双方聊天记录与新版通知卡
       if (detail.isClassicFallback && detail.partnerId) {
         try {
-          const histBody = new URLSearchParams({
-            action: 'loadMore',
-            direction: 'up',
-            lastMessageId: '2147483647',
-            partnerId: detail.partnerId,
-            format: 'html'
+          const histData = await inboxPostAction('/bbs/messagelist_view.aspx', {
+            action: 'loadLatest',
+            partnerId: detail.partnerId
           });
-          const histRes = await fetch(`${location.origin}/bbs/messagelist_view.aspx`, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-            body: histBody.toString()
-          });
-          const histHtml = await histRes.text();
-          if (histHtml && histHtml.includes('chat-msg')) {
-            const fragDoc = parseHtmlToDoc(`<div id="chatList">${histHtml}</div>`);
+          if (histData && histData.html) {
+            const fragDoc = parseHtmlToDoc(`<div id="chatList">${histData.html}</div>`);
             const fullParsed = parseInboxDetailDoc(fragDoc, detail.partnerName, detail.url);
             if (fullParsed.entries.length) {
               detail.entries = fullParsed.entries;
               detail.isClassicFallback = false;
-              detail.reachedStart = true;
+              detail.hasOlder = !!histData.hasOlder;
+              detail.hasNewer = false;
+              detail.reachedStart = !histData.hasOlder;
             }
           }
         } catch (_) {}
@@ -7559,30 +7572,28 @@ ${endNoticeStyle}</style>
         inboxState.busy = true;
         renderInboxModal();
         try {
-          const body = new URLSearchParams({
+          const data = await inboxPostAction('/bbs/messagelist_view.aspx', {
             action: 'loadMore',
             direction: isOlder ? 'up' : 'down',
             lastMessageId: edgeMsg.id,
             partnerId: d.partnerId,
             format: 'html'
           });
-          const res = await fetch(`${location.origin}/bbs/messagelist_view.aspx`, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-            body: body.toString()
-          });
-          const html = await res.text();
+          const html = (data && data.html) || '';
           const fragDoc = parseHtmlToDoc(`<div id="chatList">${html}</div>`);
           const parsed = parseInboxDetailDoc(fragDoc, d.partnerName, d.url);
           if (parsed.entries.length) {
             d.entries = isOlder ? parsed.entries.concat(d.entries) : d.entries.concat(parsed.entries);
+          }
+          const hasMore = !!(data && data.hasMore && Number(data.count) > 0);
+          if (isOlder) {
+            d.hasOlder = hasMore;
+            if (!hasMore) d.reachedStart = true;
           } else {
-            if (isOlder) { d.hasOlder = false; d.reachedStart = true; }
-            else d.hasNewer = false;
+            d.hasNewer = hasMore;
           }
         } catch (err) {
-          showToast('加载历史消息失败', 'error');
+          showToast(err.message || '加载历史消息失败', 'error');
         } finally {
           inboxState.busy = false;
           renderInboxModal();
@@ -7722,8 +7733,8 @@ ${endNoticeStyle}</style>
         openInboxConversation(item);
         return;
       }
-      const msgBubble = e.target.closest('.yhn-ic-bubble');
-      if (msgBubble && !e.target.closest('a, img.yhn-ic-pic')) {
+      const msgBubble = e.target.closest('.yhn-ic-bubble, .yhn-ic-notice-top, .yhn-ic-notice-quote');
+      if (msgBubble && !e.target.closest('a, button, img.yhn-ic-pic')) {
         const msgWrap = msgBubble.closest('[data-inbox-msg-idx]');
         if (msgWrap) {
           const idx = Number(msgWrap.dataset.inboxMsgIdx);
@@ -7744,12 +7755,24 @@ ${endNoticeStyle}</style>
         const rawHref = innerLink.getAttribute('href') || '';
         const topic = parseTopicLink(innerLink);
         const reMatch = rawHref.match(/\/bbs\/book_re\.aspx\?[^#]*\bid=(\d+)/i);
+        const floorMatch = rawHref.match(/[?&]tofloor=(\d+)/i);
         const targetId = topic ? topic.id : (reMatch ? reMatch[1] : '');
         if (targetId && state.config.openMode === 'modal') {
           stopEvent(e);
           inboxOverlay.style.display = 'none';
           const targetHref = topic ? topic.href : `${location.origin}/bbs-${targetId}.html`;
-          openPostDetail(targetId, targetHref, topic ? topic.title : '', false);
+          openPostDetail(targetId, targetHref, topic ? topic.title : '', false).then(() => {
+            if (floorMatch && state.post && String(state.post.id) === String(targetId)) {
+              const targetFloor = Number(floorMatch[1]) || 0;
+              if (targetFloor) {
+                state.post._userScrolled = true;
+                state.post._pendingScrollFloor = targetFloor;
+                state.post._pendingScrollTs = Date.now();
+                const el = modalOverlay && modalOverlay.querySelector(`.yhn-floor-${targetFloor}`);
+                if (el) jumpToFloor(targetFloor);
+              }
+            }
+          });
         } else {
           innerLink.setAttribute('target', '_blank');
         }
@@ -11002,76 +11025,124 @@ ${endNoticeStyle}</style>
     .yhn-ic-time { font-size: 11px; color: var(--yhn-text-muted); padding: 0 4px; }
     .yhn-ic-notice {
       width: 100%;
-      padding: 12px 14px;
-      border-radius: 14px;
-      background: var(--yhn-card-alt);
+      margin-top: 10px;
+      border-radius: 16px;
+      background: var(--yhn-card);
       border: 1px solid var(--yhn-border);
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.05);
+      overflow: hidden;
       display: flex;
       flex-direction: column;
-      gap: 8px;
     }
-    .yhn-ic-notice.is-anchor { border-color: rgba(0, 122, 255, 0.4); box-shadow: 0 2px 10px rgba(0, 122, 255, 0.08); }
-    .yhn-ic-notice-head { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 14px; font-weight: 600; color: var(--yhn-text); }
-    .yhn-ic-notice-name { color: #007aff; }
-    .yhn-ic-notice-act { font-weight: 500; color: var(--yhn-text); }
+    #yh-next-app.yhn-dark .yhn-ic-notice {
+      background: rgba(34, 40, 52, 0.92);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+    }
+    .yhn-ic-notice-top {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 11px 14px 9px;
+      border-bottom: 1px solid var(--yhn-border);
+      background: rgba(15, 23, 42, 0.02);
+      cursor: pointer;
+    }
+    #yh-next-app.yhn-dark .yhn-ic-notice-top { background: rgba(255, 255, 255, 0.03); }
+    .yhn-ic-notice-ava {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .yhn-ic-notice-ava.is-sys { background: rgba(0, 122, 255, 0.14); color: #007aff; font-size: 13px; }
+    .yhn-ic-notice-head-col { flex: 1; min-width: 0; }
+    .yhn-ic-notice-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--yhn-text); }
+    .yhn-ic-notice-name { color: var(--yhn-text); font-weight: 600; }
+    .yhn-ic-notice-pill {
+      font-size: 11px;
+      font-weight: 500;
+      color: #007aff;
+      background: rgba(0, 122, 255, 0.10);
+      padding: 1px 7px;
+      border-radius: 999px;
+    }
+    #yh-next-app.yhn-dark .yhn-ic-notice-pill { color: #60a5fa; background: rgba(10, 132, 255, 0.18); }
+    .yhn-ic-notice-title { font-size: 14px; font-weight: 600; color: var(--yhn-text); }
+    .yhn-ic-notice-inner { padding: 11px 14px 12px; display: flex; flex-direction: column; gap: 9px; }
     .yhn-ic-notice-post {
       display: flex;
       align-items: center;
       gap: 6px;
       font-size: 12.5px;
       color: var(--yhn-text-sub);
-      padding: 6px 10px;
-      border-radius: 9px;
-      background: rgba(15, 23, 42, 0.04);
-      line-height: 1.45;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: var(--yhn-card-alt);
+      text-decoration: none;
+      line-height: 1.4;
+      transition: background 0.14s ease, color 0.14s ease;
     }
-    #yh-next-app.yhn-dark .yhn-ic-notice-post { background: rgba(255, 255, 255, 0.06); }
-    .yhn-ic-post-tag {
-      font-size: 10.5px;
-      font-weight: 600;
-      color: #007aff;
-      background: rgba(0, 122, 255, 0.12);
-      padding: 1px 6px;
-      border-radius: 5px;
-      flex-shrink: 0;
-    }
+    .yhn-ic-notice-post.is-link:hover { background: rgba(0, 122, 255, 0.08); color: #007aff; }
+    .yhn-ic-post-ico { flex-shrink: 0; font-size: 13px; }
+    .yhn-ic-post-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+    .yhn-ic-post-arrow { flex-shrink: 0; font-size: 15px; opacity: 0.55; }
     .yhn-ic-notice-quote {
-      font-size: 13.5px;
+      font-size: 14px;
       line-height: 1.55;
       color: var(--yhn-text);
-      padding: 8px 11px;
-      border-radius: 9px;
+      padding: 8px 12px;
+      border-radius: 10px;
       border-left: 3px solid #007aff;
-      background: var(--yhn-card);
+      background: rgba(0, 122, 255, 0.045);
       word-break: break-word;
+      cursor: pointer;
     }
+    #yh-next-app.yhn-dark .yhn-ic-notice-quote { background: rgba(10, 132, 255, 0.10); border-left-color: #0a84ff; }
     .yhn-ic-notice-lead { font-size: 13.5px; font-weight: 500; color: var(--yhn-text); line-height: 1.5; }
     .yhn-ic-notice-sub { font-size: 12.5px; color: var(--yhn-text-sub); line-height: 1.5; }
-    .yhn-ic-notice-rows { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+    .yhn-ic-notice-rows { margin: 0; display: flex; flex-direction: column; gap: 5px; }
     .yhn-ic-notice-row { display: flex; gap: 8px; font-size: 13px; }
     .yhn-ic-notice-row dt { color: var(--yhn-text-muted); flex-shrink: 0; min-width: 48px; }
     .yhn-ic-notice-row dd { margin: 0; color: var(--yhn-text); word-break: break-word; }
-    .yhn-ic-notice-body { font-size: 13px; line-height: 1.55; color: var(--yhn-text); word-break: break-word; }
-    .yhn-ic-notice-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; flex-wrap: wrap; }
-    .yhn-ic-notice-acts { display: flex; gap: 6px; flex-wrap: wrap; }
-    .yhn-ic-act-btn {
+    .yhn-ic-notice-body { font-size: 13.5px; line-height: 1.55; color: var(--yhn-text); word-break: break-word; }
+    .yhn-ic-notice-bar {
+      display: flex;
+      border-top: 1px solid var(--yhn-border);
+      background: rgba(15, 23, 42, 0.015);
+    }
+    #yh-next-app.yhn-dark .yhn-ic-notice-bar { background: rgba(255, 255, 255, 0.02); }
+    .yhn-ic-bar-btn {
+      flex: 1;
+      height: 40px;
       display: inline-flex;
       align-items: center;
-      height: 28px;
-      padding: 0 12px;
-      border-radius: 999px;
-      background: #007aff;
-      color: #fff !important;
-      font-size: 12.5px;
+      justify-content: center;
+      font-size: 13.5px;
       font-weight: 500;
-      text-decoration: none;
-    }
-    .yhn-ic-act-btn:hover { background: #0066d6; }
-    .yhn-ic-act-btn.is-secondary {
-      background: rgba(0, 122, 255, 0.11);
       color: #007aff !important;
+      text-decoration: none;
+      transition: background 0.14s ease;
     }
-    .yhn-ic-act-btn.is-secondary:hover { background: rgba(0, 122, 255, 0.18); }
+    #yh-next-app.yhn-dark .yhn-ic-bar-btn { color: #60a5fa !important; }
+    .yhn-ic-bar-btn + .yhn-ic-bar-btn { border-left: 1px solid var(--yhn-border); }
+    .yhn-ic-bar-btn.is-primary { font-weight: 600; }
+    .yhn-ic-bar-btn:hover { background: rgba(0, 122, 255, 0.08); }
+    .yhn-ic-bar-btn:active { background: rgba(0, 122, 255, 0.15); }
+    .yhn-ic-notice-tools-row {
+      display: none;
+      justify-content: flex-end;
+      padding: 5px 12px;
+      border-top: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+    }
+    .yhn-ic-notice.is-selected .yhn-ic-notice-tools-row { display: flex; }
+    .yhn-ic-notice.is-selected .yhn-ic-tools { display: inline-flex; }
     .yhn-inbox-manage-right { display: flex; align-items: center; gap: 8px; }
     .yhn-inbox-foot-btn.is-danger-text { color: #ff3b30; border-color: rgba(255, 59, 48, 0.3); }
     .yhn-inbox-danger-btn {
