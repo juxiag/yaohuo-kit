@@ -5523,6 +5523,8 @@ ${parts.scriptsHtml || ''}
           lastDateKey = msgDateKey;
         }
         const msgId = el.getAttribute('data-message-id') || '';
+        const sender = el.getAttribute('data-sender') || '';
+        const minute = parseInt(el.getAttribute('data-minute') || '0', 10) || 0;
         const readonly = el.getAttribute('data-readonly') === '1';
         const time = el.querySelector('.chat-time')?.textContent.trim() || '';
         const isOut = el.classList.contains('chat-msg--out');
@@ -5559,16 +5561,29 @@ ${parts.scriptsHtml || ''}
           const bodyFallback = !hasStructured ? sanitizeInboxHtml(mainEl || noticeCard) : '';
           const plainText = noticeCard.textContent.replace(/\s+/g, ' ').trim();
           entries.push({
-            kind: 'notice', id: msgId, readonly, head, headName, headAction,
+            kind: 'notice', id: msgId, sender, dateKey: msgDateKey, minute, readonly, head, headName, headAction,
             postTitle, quoteHtml, leadHtml, subHtml, bodyHtml, opponentHtml,
             rows, actions, bodyFallback, plainText, time, isAnchor
           });
         } else {
           const bubble = el.querySelector('.chat-bubble') || el;
           const plainText = bubble.textContent.replace(/\s+/g, ' ').trim();
-          entries.push({ kind: 'bubble', id: msgId, readonly, isOut, isNoticePlain, html: sanitizeInboxHtml(bubble), plainText, time, isAnchor });
+          entries.push({ kind: 'bubble', id: msgId, sender, dateKey: msgDateKey, minute, readonly, isOut, isNoticePlain, html: sanitizeInboxHtml(bubble), plainText, time, isAnchor });
         }
       });
+      // 对齐原版 MessageView.js 的 5 分钟连续同发信人聚合（短信/iMessage 连发气泡分组）
+      const sameGroup = (a, b) => !!(
+        a && b && a.kind === 'bubble' && b.kind === 'bubble' &&
+        !a.isNoticePlain && !b.isNoticePlain &&
+        a.sender && a.sender === b.sender &&
+        a.dateKey && a.dateKey === b.dateKey &&
+        b.minute - a.minute >= 0 && b.minute - a.minute <= 5
+      );
+      for (let i = 0; i < entries.length; i++) {
+        if (entries[i].kind !== 'bubble') continue;
+        entries[i].runStart = !sameGroup(entries[i - 1], entries[i]);
+        entries[i].runEnd = !sameGroup(entries[i], entries[i + 1]);
+      }
     }
 
     // 经典版详情兜底
@@ -5719,10 +5734,12 @@ ${parts.scriptsHtml || ''}
                 </div>
               `;
             }
+            const isSelected = inboxState.activeMsgIdx === idx || isDelConfirm;
+            const runCls = `${e.runStart !== false ? 'is-run-start' : ''} ${e.runEnd !== false ? 'is-run-end' : ''}`;
             return `
-              <div class="yhn-ic-msg ${e.isNoticePlain ? 'is-sys-note' : (e.isOut ? 'is-out' : 'is-in')} ${e.isAnchor ? 'is-anchor' : ''}">
+              <div class="yhn-ic-msg ${e.isNoticePlain ? 'is-sys-note' : (e.isOut ? 'is-out' : 'is-in')} ${runCls} ${isSelected ? 'is-selected' : ''}" data-inbox-msg-idx="${idx}">
                 <div class="yhn-ic-bubble">${e.html}</div>
-                <div class="yhn-ic-meta-row"><span class="yhn-ic-time">${escHtml(e.time)}</span>${msgTools}</div>
+                ${(e.runEnd !== false || isSelected) ? `<div class="yhn-ic-meta-row"><span class="yhn-ic-time">${escHtml(e.time)}</span>${msgTools}</div>` : ''}
               </div>
             `;
           }).join('')}${newerBadgeHtml}</div>`;
@@ -7624,6 +7641,17 @@ ${endNoticeStyle}</style>
         }
         openInboxConversation(item);
         return;
+      }
+      const msgBubble = e.target.closest('.yhn-ic-bubble');
+      if (msgBubble && !e.target.closest('a, img.yhn-ic-pic')) {
+        const msgWrap = msgBubble.closest('[data-inbox-msg-idx]');
+        if (msgWrap) {
+          const idx = Number(msgWrap.dataset.inboxMsgIdx);
+          inboxState.activeMsgIdx = inboxState.activeMsgIdx === idx ? -1 : idx;
+          inboxState.confirmSingleDelId = '';
+          renderInboxModal();
+          return;
+        }
       }
       const picImg = e.target.closest('.yhn-ic-pic');
       if (picImg && picImg.src) {
@@ -10519,6 +10547,7 @@ ${endNoticeStyle}</style>
       backdrop-filter: blur(6px);
       -webkit-backdrop-filter: blur(6px);
       display: none; align-items: center; justify-content: center; padding: 16px;
+      overscroll-behavior: contain;
       animation: yhn-fade-in 0.14s ease-out;
     }
     .yhn-setting-box, .yhn-inbox-box {
@@ -10595,7 +10624,7 @@ ${endNoticeStyle}</style>
 
     .yhn-inbox-box.yhn-inbox-sheet {
       width: min(540px, 94vw);
-      min-height: 360px;
+      height: min(640px, 82dvh);
       max-height: min(760px, 86dvh);
       border-radius: 18px;
       background: rgba(255, 255, 255, 0.94);
@@ -10782,7 +10811,7 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-dark .yhn-inbox-pill { background: rgba(255, 255, 255, 0.07); }
     .yhn-inbox-pill.is-active { background: #007aff; color: #fff; font-weight: 600; }
     #yh-next-app.yhn-dark .yhn-inbox-pill.is-active { background: #0a84ff; }
-    .yhn-inbox-body { overflow-y: auto; flex: 1; min-height: 0; -webkit-overflow-scrolling: touch; }
+    .yhn-inbox-body { overflow-y: auto; flex: 1; min-height: 0; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; }
     .yhn-inbox-row {
       width: 100%;
       display: flex;
@@ -10795,6 +10824,7 @@ ${endNoticeStyle}</style>
       text-align: left;
       color: var(--yhn-text);
       cursor: pointer;
+      touch-action: pan-y;
       transition: background 0.14s ease;
     }
     .yhn-inbox-row:hover { background: var(--yhn-card-alt); }
@@ -10840,34 +10870,44 @@ ${endNoticeStyle}</style>
     .yhn-inbox-title-wrap { flex: 1; min-width: 0; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .yhn-inbox-title, .yhn-inbox-title-link { font-size: 14.5px; font-weight: 600; color: var(--yhn-text); text-decoration: none; }
     .yhn-inbox-title-link:hover { color: #007aff; }
-    .yhn-inbox-chat { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
-    .yhn-ic-date { text-align: center; margin: 4px 0; }
-    .yhn-ic-date span { font-size: 11.5px; color: var(--yhn-text-muted); background: rgba(15, 23, 42, 0.05); padding: 3px 10px; border-radius: 999px; }
+    .yhn-inbox-chat { padding: 14px 16px; display: flex; flex-direction: column; gap: 0; }
+    .yhn-ic-date { text-align: center; margin: 12px 0 6px; }
+    .yhn-ic-date span { font-size: 11.5px; color: var(--yhn-text-muted); background: rgba(15, 23, 42, 0.05); padding: 2px 10px; border-radius: 999px; }
     #yh-next-app.yhn-dark .yhn-ic-date span { background: rgba(255, 255, 255, 0.08); }
-    .yhn-ic-msg { display: flex; flex-direction: column; max-width: 84%; gap: 3px; }
+    .yhn-ic-msg { display: flex; flex-direction: column; max-width: 80%; gap: 3px; margin-top: 10px; }
+    .yhn-ic-msg:not(.is-run-start) { margin-top: 3px; }
     .yhn-ic-msg.is-in { align-self: flex-start; align-items: flex-start; }
     .yhn-ic-msg.is-out { align-self: flex-end; align-items: flex-end; }
     .yhn-ic-bubble {
-      padding: 9px 13px;
-      border-radius: 16px;
-      font-size: 13.5px;
-      line-height: 1.55;
+      padding: 9px 14px;
+      border-radius: 18px;
+      font-size: 14px;
+      line-height: 1.5;
       word-break: break-word;
-      background: var(--yhn-card-alt);
-      color: var(--yhn-text);
+      background: #f2f2f7;
+      color: #111827;
+      cursor: pointer;
     }
+    #yh-next-app.yhn-dark .yhn-ic-bubble { background: #2c2c2e; color: #f8fafc; }
     .yhn-ic-msg.is-in .yhn-ic-bubble { border-bottom-left-radius: 5px; }
+    .yhn-ic-msg.is-in:not(.is-run-start) .yhn-ic-bubble { border-top-left-radius: 6px; }
     .yhn-ic-msg.is-out .yhn-ic-bubble { background: #007aff; color: #fff; border-bottom-right-radius: 5px; }
+    #yh-next-app.yhn-dark .yhn-ic-msg.is-out .yhn-ic-bubble { background: #0a84ff; }
+    .yhn-ic-msg.is-out:not(.is-run-start) .yhn-ic-bubble { border-top-right-radius: 6px; }
     .yhn-ic-msg.is-out .yhn-ic-bubble a { color: #fff; text-decoration: underline; }
-    .yhn-ic-msg.is-anchor .yhn-ic-bubble { box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.28); }
     .yhn-ic-msg.is-sys-note { align-self: center; align-items: center; max-width: 92%; }
     .yhn-ic-msg.is-sys-note .yhn-ic-bubble { background: rgba(15, 23, 42, 0.05); color: var(--yhn-text-sub); font-size: 12.5px; border-radius: 12px; }
     #yh-next-app.yhn-dark .yhn-ic-msg.is-sys-note .yhn-ic-bubble { background: rgba(255, 255, 255, 0.08); }
     .yhn-ic-bubble a { color: #007aff; }
     .yhn-ic-bubble img.yhn-ic-inline-img { display: inline-block; width: 22px; height: 22px; vertical-align: -4px; margin: 0 2px; border-radius: 3px; }
     .yhn-ic-bubble img.yhn-ic-pic { display: block; max-width: min(220px, 100%); max-height: 220px; border-radius: 10px; margin: 6px 0; cursor: zoom-in; object-fit: cover; }
-    .yhn-ic-meta-row, .yhn-ic-meta-left { display: inline-flex; align-items: center; gap: 8px; }
-    .yhn-ic-tools { display: inline-flex; align-items: center; gap: 4px; opacity: 0.72; }
+    .yhn-ic-meta-row, .yhn-ic-meta-left { display: inline-flex; align-items: center; gap: 6px; }
+    .yhn-ic-tools { display: none; align-items: center; gap: 4px; }
+    .yhn-ic-msg.is-selected .yhn-ic-tools,
+    .yhn-ic-notice:hover .yhn-ic-tools { display: inline-flex; }
+    @media (hover: hover) {
+      .yhn-ic-msg:hover .yhn-ic-tools { display: inline-flex; }
+    }
     .yhn-ic-tool-btn {
       border: none;
       background: transparent;
@@ -11086,10 +11126,11 @@ ${endNoticeStyle}</style>
       pointer-events: none;
     }
     @media (max-width: 640px) {
-      .yhn-modal-mask:has(.yhn-inbox-sheet) { align-items: flex-end; }
-      .yhn-inbox-box.yhn-inbox-sheet {
-        width: 100vw;
-        max-height: 84dvh;
+      #yh-next-app .yhn-modal-mask:has(.yhn-inbox-sheet) { align-items: flex-end; padding: 0 !important; }
+      #yh-next-app .yhn-inbox-box.yhn-inbox-sheet {
+        width: 100vw !important;
+        height: 82dvh !important;
+        max-height: 84dvh !important;
         border-radius: 20px 20px 0 0;
         border-bottom: none;
       }
