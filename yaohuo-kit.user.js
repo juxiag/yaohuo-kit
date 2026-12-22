@@ -5568,6 +5568,14 @@ ${parts.scriptsHtml || ''}
     return { messageId, partnerName, partnerUid, partnerHref, url, entries };
   }
 
+  function getInboxAvatarColor(name) {
+    const palette = ['#007aff', '#34c759', '#ff9500', '#af52de', '#ff2d55', '#5856d6', '#00c7be'];
+    let hash = 0;
+    const s = String(name || '妖');
+    for (let i = 0; i < s.length; i++) hash = ((hash << 5) - hash + s.charCodeAt(i)) | 0;
+    return palette[Math.abs(hash) % palette.length];
+  }
+
   function renderInboxConfirmBar() {
     const c = inboxState.confirmAction;
     if (!c) return '';
@@ -5793,6 +5801,7 @@ ${parts.scriptsHtml || ''}
       inboxState.loading = false;
       renderInboxModal();
     } catch (e) {
+      console.error('[Yaohuo Kit] fetchInboxList error:', e);
       inboxState.loading = false;
       showToast('加载信箱失败', 'error');
       inboxOverlay.style.display = 'none';

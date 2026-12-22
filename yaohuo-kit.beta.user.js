@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.11-beta.3
+// @version      1.11.11-beta.4
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.3';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.4';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -5568,6 +5568,14 @@ ${parts.scriptsHtml || ''}
     return { messageId, partnerName, partnerUid, partnerHref, url, entries };
   }
 
+  function getInboxAvatarColor(name) {
+    const palette = ['#007aff', '#34c759', '#ff9500', '#af52de', '#ff2d55', '#5856d6', '#00c7be'];
+    let hash = 0;
+    const s = String(name || '妖');
+    for (let i = 0; i < s.length; i++) hash = ((hash << 5) - hash + s.charCodeAt(i)) | 0;
+    return palette[Math.abs(hash) % palette.length];
+  }
+
   function renderInboxConfirmBar() {
     const c = inboxState.confirmAction;
     if (!c) return '';
@@ -5793,6 +5801,7 @@ ${parts.scriptsHtml || ''}
       inboxState.loading = false;
       renderInboxModal();
     } catch (e) {
+      console.error('[Yaohuo Kit] fetchInboxList error:', e);
       inboxState.loading = false;
       showToast('加载信箱失败', 'error');
       inboxOverlay.style.display = 'none';
