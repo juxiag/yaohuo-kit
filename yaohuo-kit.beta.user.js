@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.6
+// @version      1.11.10-beta.7
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.6';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.7';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3256,16 +3256,19 @@
     if (!modalOverlay) return;
     const box = modalOverlay.querySelector('.yhn-reply-box');
     if (!box) return;
-    const behavior = smooth ? 'smooth' : 'auto';
     if (state.isStandalone) {
       const rect = box.getBoundingClientRect();
-      const targetTop = (window.scrollY || document.documentElement.scrollTop || 0) + rect.bottom - window.innerHeight + 32;
-      window.scrollTo({ top: Math.max(0, targetTop), behavior });
+      const curTop = window.scrollY || document.documentElement.scrollTop || 0;
+      const targetTop = Math.max(0, curTop + rect.bottom - window.innerHeight + 36);
+      const behavior = (smooth && Math.abs(targetTop - curTop) <= 1800) ? 'smooth' : 'auto';
+      window.scrollTo({ top: targetTop, behavior });
     } else {
       const overlayRect = modalOverlay.getBoundingClientRect();
       const boxRect = box.getBoundingClientRect();
-      const targetTop = modalOverlay.scrollTop + (boxRect.bottom - overlayRect.bottom) + 32;
-      modalOverlay.scrollTo({ top: Math.max(0, targetTop), behavior });
+      const curTop = modalOverlay.scrollTop;
+      const targetTop = Math.max(0, curTop + (boxRect.bottom - overlayRect.bottom) + 36);
+      const behavior = (smooth && Math.abs(targetTop - curTop) <= 1800) ? 'smooth' : 'auto';
+      modalOverlay.scrollTo({ top: targetTop, behavior });
     }
   }
 
@@ -3281,8 +3284,10 @@
       mountNativeReplyIframe();
     }
     scrollReplyBoxIntoFullView(true);
+    // 二次兜底对齐：等 iframe/图片布局稳定后若用户未手动滚走，确保完整回复框（含提交按钮）100% 在视口内
     setTimeout(() => {
-      if (!isCurrent(post)) return;
+      if (!isCurrent(post) || post._pendingScrollTarget !== 'reply') return;
+      scrollReplyBoxIntoFullView(false);
       const safeFocus = (el) => {
         if (!el) return;
         try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
@@ -3292,7 +3297,7 @@
       } else if (state.replyIframeEl && state.replyIframeEl.contentDocument) {
         safeFocus(state.replyIframeEl.contentDocument.querySelector('.ubb-wys, textarea'));
       }
-    }, 260);
+    }, 320);
   }
 
   function syncNativeReplyTargetInputs(sticky) {
@@ -3680,7 +3685,7 @@
     const floor = Number(node.dataset.floor) || (targetIdx + 1);
     const data = state.post.byFloor && state.post.byFloor.get(floor);
     const author = (data && data.username) || '';
-    const timeStr = (data && data.date) ? formatReplyTime(data.date) : '';
+    const timeStr = (data && data.date) ? formatReplyDate(data.date) : '';
     const total = state.post.replyList.length;
 
     if (pop) {
@@ -5578,15 +5583,15 @@ ${endNoticeStyle}</style>
       if (!track) return;
       stopEvent(e);
       progressRailDragging = true;
+      window.addEventListener('pointermove', onProgressDragMove, { passive: false });
+      window.addEventListener('pointerup', endProgressDrag);
+      window.addEventListener('pointercancel', endProgressDrag);
       const info = resolveProgressTrackClientY(e.clientY);
       if (info) {
         info.rail.classList.add('is-dragging');
         progressDragTargetIdx = info.targetIdx;
         showProgressPopover(info, true);
       }
-      window.addEventListener('pointermove', onProgressDragMove, { passive: false });
-      window.addEventListener('pointerup', endProgressDrag);
-      window.addEventListener('pointercancel', endProgressDrag);
     });
 
     // 手机端底部跳楼滑块：拖动/输入实时定位，结束后恢复滚动同步
@@ -7790,7 +7795,6 @@ ${endNoticeStyle}</style>
       display: block;
       background: transparent;
       overflow: hidden;
-      transition: height 0.15s ease;
     }
     .yhn-native-mounted {
       position: static !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important;
