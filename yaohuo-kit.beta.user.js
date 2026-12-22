@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.25
+// @version      1.11.10-beta.26
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.25';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.26';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3528,7 +3528,8 @@
         }
         .select_expand::after {
           top: 50% !important;
-          right: 6px !important;
+          right: 8px !important;
+          line-height: 1 !important;
           color: ${dark ? '#cbd5e1' : '#334155'} !important;
           opacity: 1 !important;
         }
@@ -3886,24 +3887,7 @@
 
   // ==================== 主页面顶层 Apple HIG 悬浮表情工作室（跳出 iframe 边界，100% 复用原版引擎） ====================
   let emojiStudioEl = null;
-  let emojiStudioCtx = null; // { doc, iframeEl, mode: 'ubb' | 'classic', nativeTabs, nativeItems, keepOpen }
-
-  function triggerNativeEl(el) {
-    if (!el) return;
-    const win = el.ownerDocument && el.ownerDocument.defaultView ? el.ownerDocument.defaultView : window;
-    try {
-      if (typeof win.PointerEvent === 'function') {
-        el.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, view: win }));
-      }
-    } catch (_) {}
-    try {
-      el.dispatchEvent(new win.MouseEvent('mousedown', { bubbles: true, cancelable: true, view: win }));
-      el.dispatchEvent(new win.MouseEvent('mouseup', { bubbles: true, cancelable: true, view: win }));
-      el.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, view: win }));
-    } catch (_) {
-      try { el.click(); } catch (__) {}
-    }
-  }
+  let emojiStudioCtx = null; // { doc, iframeEl, mode: 'ubb' | 'classic', nativeTabs, nativeItems, renderKey }
 
   function ensureEmojiStudioEl() {
     if (emojiStudioEl && emojiStudioEl.isConnected) return emojiStudioEl;
@@ -3932,13 +3916,18 @@
         </div>
       </div>
     `;
-    // 阻止点击卡片内部时抢走 iframe 编辑器焦点，避免触发原版 blur 自动关闭面板
+    // 阻断事件冒泡到 document，防止主文档挂载模式下触发 UbbToolbar.js(mousedown) / BookView/Emoji.js(click) 的外部点击自动关闭逻辑
+    el.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.yhn-es-card')) e.stopPropagation();
+    });
     el.addEventListener('mousedown', (e) => {
-      if (e.target.closest('.yhn-es-card') && !e.target.closest('.yhn-es-keep')) {
-        e.preventDefault();
+      if (e.target.closest('.yhn-es-card')) {
+        e.stopPropagation();
+        if (!e.target.closest('.yhn-es-keep')) e.preventDefault();
       }
     });
     el.addEventListener('click', (e) => {
+      if (e.target.closest('.yhn-es-card')) e.stopPropagation();
       if (e.target.closest('[data-es-close]')) {
         closeEmojiStudio(true);
         return;
@@ -3949,9 +3938,11 @@
         const { doc, iframeEl, nativeTabs } = emojiStudioCtx;
         const nativeTab = nativeTabs[idx];
         if (nativeTab) {
-          triggerNativeEl(nativeTab);
-          setTimeout(() => emojiStudioCtx && syncEmojiStudioFromDoc(doc, iframeEl), 30);
-          setTimeout(() => emojiStudioCtx && syncEmojiStudioFromDoc(doc, iframeEl), 140);
+          try { nativeTab.click(); } catch (_) {}
+          syncEmojiStudioFromDoc(doc, iframeEl);
+          setTimeout(() => emojiStudioCtx && syncEmojiStudioFromDoc(doc, iframeEl), 40);
+          setTimeout(() => emojiStudioCtx && syncEmojiStudioFromDoc(doc, iframeEl), 180);
+          setTimeout(() => emojiStudioCtx && syncEmojiStudioFromDoc(doc, iframeEl), 450);
         }
         return;
       }
@@ -3960,27 +3951,30 @@
         const idx = Number(itemBtn.dataset.esItem);
         const { doc, iframeEl, mode, nativeItems } = emojiStudioCtx;
         const nativeItem = nativeItems[idx];
-        const keepOpen = !!el.querySelector('[data-es-keep]')?.checked;
+        const keepOpen = mode === 'ubb' && !!el.querySelector('[data-es-keep]')?.checked;
         if (nativeItem) {
-          const imgEl = nativeItem.tagName === 'IMG' ? nativeItem : nativeItem.querySelector('img');
-          // 经典表情监听器挂在 td.emoji-grid-cell 或 img 上，从内层 img 冒泡触发可同时命中两层
-          triggerNativeEl(imgEl || nativeItem);
-          if (mode === 'classic' && imgEl && nativeItem !== imgEl && typeof nativeItem.onclick === 'function') {
-            try { nativeItem.click(); } catch (_) {}
+          if (mode === 'classic') {
+            // BookView/Emoji.js 把点击监听器绑在 td.emoji-grid-cell 内部全覆盖透明 div 上
+            const hitDiv = nativeItem.querySelector('div') || nativeItem;
+            try { hitDiv.click(); } catch (_) {}
+          } else {
+            // UbbToolbar.js 把点击监听器直接绑在 img[data-u] 上，触发后会同步调用 Q() 关闭 .ubb-pop.emoji
+            const imgEl = nativeItem.tagName === 'IMG' ? nativeItem : (nativeItem.querySelector('img') || nativeItem);
+            try { imgEl.click(); } catch (_) {}
+            if (keepOpen && doc && doc.body) {
+              // 必须在当前同步栈立刻恢复 .show，赶在下一帧 MutationObserver 触发关闭之前保活
+              const pop = doc.querySelector('.ubb-pop.emoji');
+              if (pop) pop.classList.add('show');
+              const btn = doc.querySelector('.ubb-btn[data-k="emoji"]');
+              if (btn) btn.classList.add('on');
+            }
           }
         }
         if (keepOpen) {
           setTimeout(() => {
-            if (!doc || !doc.body) return;
-            if (mode === 'ubb') {
-              const pop = doc.querySelector('.ubb-pop.emoji');
-              if (pop && !pop.classList.contains('show')) pop.classList.add('show');
-            } else {
-              const emo = doc.querySelector('#emoticon-container, .emoticon-popup');
-              if (emo && getComputedStyle(emo).display === 'none') emo.style.display = 'block';
-            }
+            if (!doc || !doc.body || !emojiStudioCtx) return;
             syncEmojiStudioFromDoc(doc, iframeEl);
-          }, 35);
+          }, 30);
         } else {
           closeEmojiStudio(true);
         }
@@ -4027,7 +4021,7 @@
     }
     const cardW = Math.min(580, vw - 32);
     const cardH = Math.min(400, vh - 40);
-    const box = modalOverlay && modalOverlay.querySelector('.yhn-reply-box');
+    const box = (modalOverlay && modalOverlay.querySelector('.yhn-reply-box')) || document.querySelector('.yhn-native-mounted .ubb-box.reply') || document.querySelector('.yhn-native-mounted');
     const rect = box ? box.getBoundingClientRect() : null;
     let left = rect ? rect.left : Math.round((vw - cardW) / 2);
     left = Math.max(16, Math.min(vw - cardW - 16, left));
@@ -4057,47 +4051,86 @@
     const card = studio.querySelector('.yhn-es-card');
     const tabsEl = studio.querySelector('.yhn-es-tabs');
     const gridEl = studio.querySelector('.yhn-es-grid');
+    const hintEl = studio.querySelector('.yhn-es-hint');
+    const keepWrap = studio.querySelector('.yhn-es-keep');
 
     const mode = ubbPop ? 'ubb' : 'classic';
     let nativeTabs = [];
     let nativeItems = [];
+    let activeTabIdx = -1;
+    let emptyText = '加载中...';
 
     if (mode === 'ubb') {
       nativeTabs = Array.from(ubbPop.querySelectorAll('.ubb-emoji-tab'));
-      const rawNodes = Array.from(ubbPop.querySelectorAll('.ubb-emoji-grid > *, .ubb-emoji-list > *'));
-      nativeItems = rawNodes.filter((n) => n.tagName === 'IMG' || n.querySelector('img'));
+      activeTabIdx = nativeTabs.findIndex((t) => t.classList.contains('on'));
+      // 仅读取当前未隐藏的 .ubb-emoji-pane，避免把 hidden 面板里的「最近」混入其它分类
+      const activePane = ubbPop.querySelector('.ubb-emoji-pane:not([hidden])') || ubbPop.querySelector('.ubb-emoji-body') || ubbPop;
+      nativeItems = Array.from(activePane.querySelectorAll('img'));
       if (!nativeItems.length) {
-        nativeItems = Array.from(ubbPop.querySelectorAll('.ubb-emoji-body img'));
+        const paneTxt = (activePane.textContent || '').trim();
+        emptyText = paneTxt || (activeTabIdx === 0 ? '暂无最近使用的表情' : '表情加载中...');
       }
-      tabsEl.innerHTML = nativeTabs.map((t, i) => `
-        <button type="button" class="yhn-es-tab ${t.classList.contains('on') ? 'is-active' : ''}" data-es-tab="${i}">${escHtml((t.textContent || '').trim())}</button>
-      `).join('');
-      gridEl.className = 'yhn-es-grid is-sticker';
+      if (hintEl) hintEl.textContent = '点击表情直接插入';
+      if (keepWrap) keepWrap.classList.remove('is-hidden');
     } else {
       const seen = new Set();
-      Array.from(emoBox.querySelectorAll('img')).forEach((img) => {
-        const holder = img.closest('td.emoji-grid-cell, td, a, button, li') || img;
-        if (!seen.has(holder)) {
-          seen.add(holder);
-          nativeItems.push(holder);
+      Array.from(emoBox.querySelectorAll('td.emoji-grid-cell')).forEach((td) => {
+        if (td.querySelector('img') && !seen.has(td)) {
+          seen.add(td);
+          nativeItems.push(td);
         }
       });
-      tabsEl.innerHTML = '<span class="yhn-es-title">经典表情</span>';
-      gridEl.className = 'yhn-es-grid is-classic';
+      if (!nativeItems.length) {
+        Array.from(emoBox.querySelectorAll('img')).forEach((img) => {
+          const holder = img.closest('td, a, button, li') || img;
+          if (!seen.has(holder)) {
+            seen.add(holder);
+            nativeItems.push(holder);
+          }
+        });
+      }
+      if (hintEl) hintEl.textContent = '点击选择本条回复的经典表情';
+      if (keepWrap) keepWrap.classList.add('is-hidden');
     }
 
-    gridEl.innerHTML = nativeItems.map((item, i) => {
+    const itemSig = nativeItems.map((item) => {
       const img = item.tagName === 'IMG' ? item : item.querySelector('img');
-      if (!img) return '';
-      const src = img.currentSrc || img.getAttribute('src') || '';
-      const alt = img.getAttribute('alt') || img.getAttribute('title') || '';
-      return `<button type="button" class="yhn-es-item" data-es-item="${i}" title="${escHtml(alt)}"><img src="${escHtml(src)}" alt="${escHtml(alt)}" loading="lazy" decoding="async"></button>`;
-    }).join('');
+      return img ? (img.getAttribute('src') || img.currentSrc || '') : '';
+    }).join('|');
+    const renderKey = `${mode}#${activeTabIdx}#${itemSig}#${emptyText}`;
+    const needRender = !emojiStudioCtx || emojiStudioCtx.doc !== doc || emojiStudioCtx.renderKey !== renderKey;
 
-    emojiStudioCtx = { doc, iframeEl, mode, nativeTabs, nativeItems };
+    if (needRender) {
+      if (mode === 'ubb') {
+        tabsEl.innerHTML = nativeTabs.map((t, i) => `
+          <button type="button" class="yhn-es-tab ${t.classList.contains('on') ? 'is-active' : ''}" data-es-tab="${i}">${escHtml((t.textContent || '').trim())}</button>
+        `).join('');
+        gridEl.className = 'yhn-es-grid is-sticker';
+      } else {
+        tabsEl.innerHTML = '<span class="yhn-es-title">经典表情</span>';
+        gridEl.className = 'yhn-es-grid is-classic';
+      }
+
+      if (nativeItems.length) {
+        gridEl.innerHTML = nativeItems.map((item, i) => {
+          const img = item.tagName === 'IMG' ? item : item.querySelector('img');
+          if (!img) return '';
+          const src = img.currentSrc || img.getAttribute('src') || '';
+          const alt = (item.querySelector('div')?.getAttribute('title')) || img.getAttribute('alt') || img.getAttribute('title') || '';
+          return `<button type="button" class="yhn-es-item" data-es-item="${i}" title="${escHtml(alt)}"><img src="${escHtml(src)}" alt="${escHtml(alt)}" loading="lazy" decoding="async"></button>`;
+        }).join('');
+      } else {
+        gridEl.innerHTML = `<div class="yhn-es-empty">${escHtml(emptyText)}</div>`;
+      }
+    }
+
+    const wasOpen = studio.style.display === 'block' && studio.classList.contains('is-open');
+    emojiStudioCtx = { doc, iframeEl, mode, nativeTabs, nativeItems, renderKey };
     studio.style.display = 'block';
-    positionEmojiStudioCard(card);
-    requestAnimationFrame(() => studio.classList.add('is-open'));
+    if (!wasOpen) {
+      positionEmojiStudioCard(card);
+      requestAnimationFrame(() => studio.classList.add('is-open'));
+    }
   }
 
   function watchNativeEmojiPopups(doc, iframeEl) {
@@ -4111,9 +4144,15 @@
         syncEmojiStudioFromDoc(doc, iframeEl);
       });
     };
-    const obs = new MutationObserver(triggerSync);
-    obs.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
-    doc.addEventListener('click', () => setTimeout(triggerSync, 35), true);
+    const obs = new MutationObserver((records) => {
+      if (records.every((r) => r.target && r.target.closest && r.target.closest('#yhn-emoji-studio'))) return;
+      triggerSync();
+    });
+    obs.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+    doc.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('#yhn-emoji-studio')) return;
+      setTimeout(triggerSync, 35);
+    }, true);
   }
 
   function buildReplyIframeSrcdoc(parts) {
@@ -8491,6 +8530,40 @@ ${endNoticeStyle}</style>
       gap: 14px !important;
       margin: 0 0 10px 0 !important;
     }
+    .yhn-native-mounted .ulselect {
+      position: relative !important;
+      margin: 0 !important;
+      width: 84px !important;
+      height: 28px !important;
+      flex-shrink: 0 !important;
+      background-color: var(--yhn-card-soft, #f8fafc) !important;
+      border-radius: 8px !important;
+    }
+    .yhn-native-mounted .select_items {
+      background-color: transparent !important;
+      border: 1px solid var(--yhn-border) !important;
+      border-radius: 8px !important;
+      padding-top: 28px !important;
+      box-sizing: border-box !important;
+    }
+    .yhn-native-mounted .select_label.select_label-placeholder {
+      height: 28px !important;
+      line-height: 28px !important;
+      padding: 0 24px 0 10px !important;
+      background-color: transparent !important;
+      font-size: 13.5px !important;
+      font-weight: 500 !important;
+    }
+    .yhn-native-mounted .select_expand,
+    .yhn-native-mounted .select_expandLabel {
+      height: 28px !important;
+    }
+    .yhn-native-mounted .select_expand::after {
+      top: 50% !important;
+      right: 8px !important;
+      line-height: 1 !important;
+      opacity: 1 !important;
+    }
     .yhn-native-mounted .tongzhi,
     .yhn-native-mounted .tongzhi .cbx { white-space: nowrap !important; flex-shrink: 0 !important; }
     .yhn-native-mounted .ubb-box.reply {
@@ -8505,7 +8578,20 @@ ${endNoticeStyle}</style>
       border-color: #007aff !important;
       box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.12) !important;
     }
-    .yhn-native-mounted .ubb-wys { pointer-events: auto !important; user-select: text !important; color: var(--yhn-text) !important; font-size: 14.5px !important; }
+    .yhn-native-mounted .ubb-wys {
+      pointer-events: auto !important;
+      user-select: text !important;
+      color: var(--yhn-text) !important;
+      font-size: 14.5px !important;
+      padding: 12px 14px !important;
+      line-height: 1.65 !important;
+    }
+    .yhn-native-mounted .ubb-wys.is-empty::before {
+      left: 14px !important;
+      top: 12px !important;
+      right: 14px !important;
+      opacity: 1 !important;
+    }
     .yhn-native-mounted input[type="submit"],
     .yhn-native-mounted button[type="submit"],
     .yhn-native-mounted .reply-submit-btn {
@@ -8710,6 +8796,13 @@ ${endNoticeStyle}</style>
       display: block;
       pointer-events: none;
     }
+    .yhn-es-empty {
+      grid-column: 1 / -1;
+      padding: 48px 16px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--yhn-text-muted);
+    }
     .yhn-es-foot {
       display: flex;
       align-items: center;
@@ -8728,6 +8821,7 @@ ${endNoticeStyle}</style>
       color: var(--yhn-text-sub);
       font-weight: 500;
     }
+    .yhn-es-keep.is-hidden { display: none; }
     .yhn-es-keep input { accent-color: #007aff; width: 14px; height: 14px; cursor: pointer; }
     @media (max-width: 640px) {
       .yhn-es-backdrop { background: rgba(15, 23, 42, 0.32); backdrop-filter: blur(2px); }
