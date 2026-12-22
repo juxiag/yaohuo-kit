@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.13
+// @version      1.11.10-beta.14
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.13';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.14';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3431,12 +3431,17 @@
 
   function getReplyIframeSkinCss(dark) {
     return `
+        html {
+          color-scheme: ${dark ? 'dark' : 'light'} !important;
+        }
         html, body {
           margin: 0 !important;
           padding: 2px !important;
           background: transparent !important;
+          color: ${dark ? '#e6edf3' : '#1e293b'} !important;
           overflow: hidden !important;
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif !important;
+          -webkit-font-smoothing: antialiased;
         }
         body > *:not(.viewContent):not(#emoticon-container),
         .viewContent > *:not(.sticky),
@@ -3460,6 +3465,22 @@
           box-shadow: none !important;
           border: none !important;
           overflow: visible !important;
+        }
+        .sticky select,
+        .sticky select[name="face"] {
+          background: ${dark ? '#21262d' : '#ffffff'} !important;
+          color: ${dark ? '#e6edf3' : '#1e293b'} !important;
+          border: 1px solid ${dark ? '#30363d' : '#cbd5e1'} !important;
+          border-radius: 6px !important;
+          padding: 3px 8px !important;
+          font-size: 13px !important;
+          outline: none !important;
+        }
+        .sticky label,
+        .sticky .reply-notify-label {
+          color: ${dark ? '#cbd5e1' : '#334155'} !important;
+          font-size: 13px !important;
+          opacity: 1 !important;
         }
         .ubb-box.reply {
           border-radius: 8px !important;
@@ -3504,11 +3525,18 @@
           max-height: none !important;
           margin: 6px 0 !important;
           box-sizing: border-box !important;
+          background: ${dark ? '#18202a' : '#ffffff'} !important;
+          border-color: ${dark ? '#2a3441' : '#e2e8f0'} !important;
           z-index: 99999 !important;
         }
         .ubb-pop .ubb-emoji-grid, .ubb-pop .ubb-emoji-list {
           max-height: 280px !important;
           overflow-y: auto !important;
+        }
+        .ubb-pop img, #emoticon-container img, .emoticon-popup img, .ubb-emoji-grid img, .ubb-emoji-list img {
+          filter: none !important;
+          opacity: 1 !important;
+          background: transparent !important;
         }
       `;
   }
@@ -3550,6 +3578,10 @@
       }
 
       const dark = isDarkMode(state.config.themeMode);
+      if (doc.documentElement) {
+        doc.documentElement.classList.toggle('yh-theme-dark', dark);
+        doc.documentElement.classList.toggle('yh-theme-light', !dark);
+      }
       let styleEl = doc.getElementById('yhn-iframe-skin');
       if (!styleEl) {
         styleEl = doc.createElement('style');
@@ -3606,7 +3638,7 @@
     if (!parts || !parts.stickyHtml) return '';
     const dark = isDarkMode(state.config.themeMode);
     return `<!DOCTYPE html>
-<html>
+<html class="${dark ? 'yh-theme-dark' : 'yh-theme-light'}">
 <head>
 <meta charset="utf-8">
 <base href="${escHtml(parts.baseHref || location.origin + '/')}">
