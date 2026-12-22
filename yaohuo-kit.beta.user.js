@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.24
+// @version      1.11.10-beta.25
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.24';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.25';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3522,9 +3522,13 @@
           font-weight: 500 !important;
           opacity: 1 !important;
         }
+        .select_expand,
+        .select_expandLabel {
+          height: 28px !important;
+        }
         .select_expand::after {
-          top: 5px !important;
-          right: 9px !important;
+          top: 50% !important;
+          right: 6px !important;
           color: ${dark ? '#cbd5e1' : '#334155'} !important;
           opacity: 1 !important;
         }
@@ -3612,6 +3616,13 @@
           font-size: 14.5px !important;
           line-height: 1.65 !important;
         }
+        .ubb-wys.is-empty::before {
+          left: 14px !important;
+          top: 12px !important;
+          right: 14px !important;
+          color: ${dark ? '#94a3b8' : '#64748b'} !important;
+          opacity: 1 !important;
+        }
         .ubb-wys:empty::before,
         .sticky textarea::placeholder {
           color: ${dark ? '#94a3b8' : '#64748b'} !important;
@@ -3686,7 +3697,6 @@
           width: 400px !important;
           height: 200px !important;
           opacity: 0 !important;
-          pointer-events: none !important;
           overflow: hidden !important;
         }
         @keyframes yhnPopIn {
@@ -3878,6 +3888,23 @@
   let emojiStudioEl = null;
   let emojiStudioCtx = null; // { doc, iframeEl, mode: 'ubb' | 'classic', nativeTabs, nativeItems, keepOpen }
 
+  function triggerNativeEl(el) {
+    if (!el) return;
+    const win = el.ownerDocument && el.ownerDocument.defaultView ? el.ownerDocument.defaultView : window;
+    try {
+      if (typeof win.PointerEvent === 'function') {
+        el.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, view: win }));
+      }
+    } catch (_) {}
+    try {
+      el.dispatchEvent(new win.MouseEvent('mousedown', { bubbles: true, cancelable: true, view: win }));
+      el.dispatchEvent(new win.MouseEvent('mouseup', { bubbles: true, cancelable: true, view: win }));
+      el.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, view: win }));
+    } catch (_) {
+      try { el.click(); } catch (__) {}
+    }
+  }
+
   function ensureEmojiStudioEl() {
     if (emojiStudioEl && emojiStudioEl.isConnected) return emojiStudioEl;
     if (!appRoot) return null;
@@ -3905,6 +3932,12 @@
         </div>
       </div>
     `;
+    // 阻止点击卡片内部时抢走 iframe 编辑器焦点，避免触发原版 blur 自动关闭面板
+    el.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.yhn-es-card') && !e.target.closest('.yhn-es-keep')) {
+        e.preventDefault();
+      }
+    });
     el.addEventListener('click', (e) => {
       if (e.target.closest('[data-es-close]')) {
         closeEmojiStudio(true);
@@ -3913,27 +3946,30 @@
       const tabBtn = e.target.closest('[data-es-tab]');
       if (tabBtn && emojiStudioCtx) {
         const idx = Number(tabBtn.dataset.esTab);
-        const nativeTab = emojiStudioCtx.nativeTabs[idx];
+        const { doc, iframeEl, nativeTabs } = emojiStudioCtx;
+        const nativeTab = nativeTabs[idx];
         if (nativeTab) {
-          try { nativeTab.click(); } catch (_) {}
-          setTimeout(() => emojiStudioCtx && syncEmojiStudioFromDoc(emojiStudioCtx.doc, emojiStudioCtx.iframeEl), 36);
+          triggerNativeEl(nativeTab);
+          setTimeout(() => emojiStudioCtx && syncEmojiStudioFromDoc(doc, iframeEl), 30);
+          setTimeout(() => emojiStudioCtx && syncEmojiStudioFromDoc(doc, iframeEl), 140);
         }
         return;
       }
       const itemBtn = e.target.closest('[data-es-item]');
       if (itemBtn && emojiStudioCtx) {
         const idx = Number(itemBtn.dataset.esItem);
-        const nativeItem = emojiStudioCtx.nativeItems[idx];
+        const { doc, iframeEl, mode, nativeItems } = emojiStudioCtx;
+        const nativeItem = nativeItems[idx];
         const keepOpen = !!el.querySelector('[data-es-keep]')?.checked;
-        const { doc, iframeEl, mode } = emojiStudioCtx;
         if (nativeItem) {
-          try {
-            const clickEl = nativeItem.querySelector('img') || nativeItem;
-            clickEl.click();
-          } catch (_) {}
+          const imgEl = nativeItem.tagName === 'IMG' ? nativeItem : nativeItem.querySelector('img');
+          // 经典表情监听器挂在 td.emoji-grid-cell 或 img 上，从内层 img 冒泡触发可同时命中两层
+          triggerNativeEl(imgEl || nativeItem);
+          if (mode === 'classic' && imgEl && nativeItem !== imgEl && typeof nativeItem.onclick === 'function') {
+            try { nativeItem.click(); } catch (_) {}
+          }
         }
         if (keepOpen) {
-          // 若原版脚本在插入后自动关闭了面板，立即静默重新打开保持连续选图体验
           setTimeout(() => {
             if (!doc || !doc.body) return;
             if (mode === 'ubb') {
@@ -3944,7 +3980,7 @@
               if (emo && getComputedStyle(emo).display === 'none') emo.style.display = 'block';
             }
             syncEmojiStudioFromDoc(doc, iframeEl);
-          }, 30);
+          }, 35);
         } else {
           closeEmojiStudio(true);
         }
@@ -3963,6 +3999,11 @@
         doc.querySelectorAll('.ubb-btn.on').forEach((b) => b.classList.remove('on'));
         const opener = doc.querySelector('#emotion-opener');
         if (opener && opener.checked) opener.checked = false;
+        const faceSel = doc.querySelector('#faceselect');
+        if (faceSel) {
+          faceSel.classList.remove('emoji-panel-open');
+          faceSel.classList.add('emoji-panel-closed');
+        }
         const emo = doc.querySelector('#emoticon-container, .emoticon-popup');
         if (emo) emo.style.display = 'none';
       } catch (_) {}
@@ -4035,7 +4076,7 @@
     } else {
       const seen = new Set();
       Array.from(emoBox.querySelectorAll('img')).forEach((img) => {
-        const holder = img.closest('a, button, li') || img;
+        const holder = img.closest('td.emoji-grid-cell, td, a, button, li') || img;
         if (!seen.has(holder)) {
           seen.add(holder);
           nativeItems.push(holder);
@@ -8493,7 +8534,6 @@ ${endNoticeStyle}</style>
       width: 400px !important;
       height: 200px !important;
       opacity: 0 !important;
-      pointer-events: none !important;
       overflow: hidden !important;
     }
     .yhn-native-mounted .ubb-pop:not(.emoji) {
