@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.31
+// @version      1.11.11-beta.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.31';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.1';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3018,6 +3018,8 @@
   function resetDetailJobs() {
     stopReplyBoxLock();
     closeEmojiStudio(false);
+    mobileKbEditorFocused = false;
+    setMobileKeyboardState(false);
     stopAutoReplyPolling();
     replyRefreshTimers.forEach(clearTimeout);
     replyRefreshTimers = [];
@@ -3851,6 +3853,60 @@
           width: min(260px, 100%) !important;
           border-radius: 14px !important;
         }
+        @media (max-width: 640px) {
+          .newselect { gap: 10px !important; margin-bottom: 8px !important; }
+          .ubb-bar,
+          .ubb-toolbar {
+            display: flex !important;
+            flex-wrap: nowrap !important;
+            overflow-x: auto !important;
+            -webkit-overflow-scrolling: touch !important;
+            scrollbar-width: none !important;
+            padding: 5px 8px !important;
+            gap: 4px !important;
+          }
+          .ubb-bar::-webkit-scrollbar,
+          .ubb-toolbar::-webkit-scrollbar { display: none !important; }
+          .ubb-bar button,
+          .ubb-toolbar button,
+          .ubb-btn {
+            min-width: 34px !important;
+            height: 34px !important;
+            flex-shrink: 0 !important;
+          }
+          .ubb-wys,
+          .sticky textarea {
+            min-height: 92px !important;
+            max-height: 34vh !important;
+            padding: 10px 12px !important;
+            font-size: 16px !important;
+            line-height: 1.55 !important;
+          }
+          .ubb-wys.is-empty::before {
+            left: 12px !important;
+            top: 10px !important;
+            right: 12px !important;
+            font-size: 15px !important;
+          }
+          #replyActions,
+          .kuaisuhuifu {
+            margin: 10px 0 2px 0 !important;
+            gap: 10px !important;
+          }
+          .reply-submit-btn,
+          .sticky input[type="submit"],
+          .sticky button[type="submit"] {
+            height: 38px !important;
+            padding: 0 22px !important;
+            font-size: 14.5px !important;
+          }
+          .reply-file-link,
+          .sticky a[href*="book_re_addfile"] {
+            height: 36px !important;
+            padding: 0 14px !important;
+            font-size: 13.5px !important;
+          }
+        }
       `;
   }
 
@@ -3953,11 +4009,138 @@
     } catch (e) {}
   }
 
-  // ==================== 主页面顶层 Apple HIG 悬浮表情工作室（跳出 iframe 边界，100% 复用原版引擎） ====================
+  // ==================== 主页面顶层 Apple HIG 悬浮表情工作室 & 移动端键盘协同 ====================
   let emojiStudioEl = null;
   let emojiStudioCtx = null; // { doc, iframeEl, mode: 'ubb' | 'classic', nativeTabs, nativeItems, renderKey }
   let emojiStudioKeepOpen = false;
   let emojiStudioHintTimer = 0;
+  let mobileKbBlurTimer = 0;
+  let mobileKbScrollTimer = 0;
+  let mobileKbInited = false;
+  let mobileKbEditorFocused = false;
+  let mobileKbBaseHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+
+  function isMobileViewport() {
+    return (window.innerWidth || document.documentElement.clientWidth || 1024) <= 640;
+  }
+
+  function isEditableEl(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.isContentEditable) return true;
+    const tag = el.tagName;
+    if (tag === 'TEXTAREA') return true;
+    if (tag === 'INPUT') {
+      const t = (el.type || 'text').toLowerCase();
+      return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'hidden', 'range', 'color'].includes(t);
+    }
+    return false;
+  }
+
+  function blurActiveEditor(doc) {
+    try {
+      if (doc && doc.activeElement && isEditableEl(doc.activeElement)) {
+        doc.activeElement.blur();
+      }
+    } catch (_) {}
+    try {
+      if (document.activeElement && (isEditableEl(document.activeElement) || document.activeElement.tagName === 'IFRAME')) {
+        document.activeElement.blur();
+      }
+    } catch (_) {}
+    mobileKbEditorFocused = false;
+    setMobileKeyboardState(false);
+  }
+
+  function setMobileKeyboardState(open) {
+    if (!appRoot) return;
+    const active = !!(open && isMobileViewport());
+    appRoot.classList.toggle('yhn-kb-open', active);
+  }
+
+  function scrollReplyBoxForMobileKeyboard() {
+    if (!isMobileViewport() || !state.showDetail || !modalOverlay) return;
+    const box = modalOverlay.querySelector('.yhn-reply-box');
+    if (!box) return;
+    const vv = window.visualViewport;
+    const viewH = vv ? vv.height : (window.innerHeight || document.documentElement.clientHeight || 640);
+    const viewTop = vv ? vv.offsetTop : 0;
+    const boxRect = box.getBoundingClientRect();
+    const visibleBottom = viewTop + viewH;
+    // 确保回复输入框与「快速回复」按钮完整露出在软键盘上方，不被键盘遮挡
+    const margin = 12;
+    if (boxRect.bottom > visibleBottom - margin) {
+      const delta = boxRect.bottom - (visibleBottom - margin);
+      if (state.isStandalone) {
+        window.scrollBy({ top: delta, behavior: 'auto' });
+      } else {
+        modalOverlay.scrollTop += delta;
+      }
+    } else if (boxRect.top < viewTop + 8) {
+      const delta = boxRect.top - (viewTop + 8);
+      if (state.isStandalone) {
+        window.scrollBy({ top: delta, behavior: 'auto' });
+      } else {
+        modalOverlay.scrollTop += delta;
+      }
+    }
+  }
+
+  function initMobileKeyboardManager() {
+    if (mobileKbInited) return;
+    mobileKbInited = true;
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const onVvChange = () => {
+      if (!isMobileViewport()) {
+        setMobileKeyboardState(false);
+        return;
+      }
+      const winH = window.innerHeight || document.documentElement.clientHeight || 0;
+      if (winH > mobileKbBaseHeight) mobileKbBaseHeight = winH;
+      const baseH = Math.max(mobileKbBaseHeight, winH);
+      const shrink = baseH - vv.height;
+      const kbLikelyOpen = shrink > 110 || (mobileKbEditorFocused && shrink > 40);
+      setMobileKeyboardState(kbLikelyOpen || mobileKbEditorFocused);
+      if (kbLikelyOpen && state.showDetail && !emojiStudioCtx) {
+        clearTimeout(mobileKbScrollTimer);
+        mobileKbScrollTimer = setTimeout(scrollReplyBoxForMobileKeyboard, 60);
+      }
+    };
+    vv.addEventListener('resize', onVvChange, { passive: true });
+    vv.addEventListener('scroll', onVvChange, { passive: true });
+  }
+
+  function bindReplyDocKeyboardEvents(doc) {
+    if (!doc || !doc.body || doc.__yhnMobileKbBound) return;
+    doc.__yhnMobileKbBound = true;
+    doc.addEventListener('focusin', (e) => {
+      if (!isMobileViewport() || !isEditableEl(e.target)) return;
+      clearTimeout(mobileKbBlurTimer);
+      // 移动端点击输入框唤起软键盘时，若表情抽屉开着则自动收起，避免键盘与表情面板互相打架
+      if (emojiStudioCtx) closeEmojiStudio(true);
+      mobileKbEditorFocused = true;
+      setMobileKeyboardState(true);
+      clearTimeout(mobileKbScrollTimer);
+      mobileKbScrollTimer = setTimeout(() => {
+        scrollReplyBoxForMobileKeyboard();
+        setTimeout(scrollReplyBoxForMobileKeyboard, 220);
+      }, 110);
+    }, true);
+    doc.addEventListener('focusout', (e) => {
+      if (!isMobileViewport() || !isEditableEl(e.target)) return;
+      clearTimeout(mobileKbBlurTimer);
+      mobileKbBlurTimer = setTimeout(() => {
+        const active = doc.activeElement;
+        if (isEditableEl(active)) return;
+        mobileKbEditorFocused = false;
+        const vv = window.visualViewport;
+        const baseH = Math.max(mobileKbBaseHeight, window.innerHeight || 0);
+        if (!vv || (baseH - vv.height) <= 110) {
+          setMobileKeyboardState(false);
+        }
+      }, 150);
+    }, true);
+  }
 
   function ensureEmojiStudioEl() {
     if (emojiStudioEl && emojiStudioEl.isConnected) return emojiStudioEl;
@@ -3972,7 +4155,10 @@
         <div class="yhn-es-handle" aria-hidden="true"></div>
         <div class="yhn-es-head">
           <div class="yhn-es-tabs"></div>
-          <button type="button" class="yhn-es-close" data-es-close="1" title="关闭 (Esc)">✕</button>
+          <div class="yhn-es-head-actions">
+            <button type="button" class="yhn-es-kb-btn" data-es-keyboard="1" title="切回键盘">⌨</button>
+            <button type="button" class="yhn-es-close" data-es-close="1" title="关闭 (Esc)">✕</button>
+          </div>
         </div>
         <div class="yhn-es-body">
           <div class="yhn-es-grid"></div>
@@ -3998,6 +4184,19 @@
     });
     el.addEventListener('click', (e) => {
       if (e.target.closest('.yhn-es-card')) e.stopPropagation();
+      if (e.target.closest('[data-es-keyboard]')) {
+        const targetDoc = emojiStudioCtx && emojiStudioCtx.doc;
+        closeEmojiStudio(true);
+        if (targetDoc) {
+          setTimeout(() => {
+            const ed = targetDoc.querySelector('.ubb-wys, textarea');
+            if (ed) {
+              try { ed.focus(); } catch (_) {}
+            }
+          }, 30);
+        }
+        return;
+      }
       if (e.target.closest('[data-es-close]')) {
         closeEmojiStudio(true);
         return;
@@ -4039,9 +4238,14 @@
             const hitDiv = nativeItem.querySelector('div') || nativeItem;
             try { hitDiv.click(); } catch (_) {}
           } else {
-            // UbbToolbar.js 把点击监听器直接绑在 img[data-u] 上，触发后会同步调用 Q() 关闭 .ubb-pop.emoji
+            // UbbToolbar.js 把点击监听器直接绑在 img[data-u] 上，触发后会同步调用 Q() 关闭 .ubb-pop.emoji 并调用 e.focus()
             const imgEl = nativeItem.tagName === 'IMG' ? nativeItem : (nativeItem.querySelector('img') || nativeItem);
             try { imgEl.click(); } catch (_) {}
+            if (isMobileViewport()) {
+              // 移动端插入表情后立刻 blur，阻止 UbbToolbar.js 内部的 e.focus() 把软键盘顶出来遮住表情面板或发送按钮
+              blurActiveEditor(doc);
+              requestAnimationFrame(() => blurActiveEditor(doc));
+            }
             if (keepOpen && doc && doc.body) {
               // 必须在当前同步栈立刻恢复 .show，赶在下一帧 MutationObserver 触发关闭之前保活
               const pop = doc.querySelector('.ubb-pop.emoji');
@@ -4240,6 +4444,10 @@
 
     const wasOpen = studio.style.display === 'block' && studio.classList.contains('is-open');
     emojiStudioCtx = { doc, iframeEl, mode, nativeTabs, nativeItems, renderKey };
+    if (!wasOpen && isMobileViewport()) {
+      // 移动端弹出表情抽屉前先收起软键盘，避免键盘与底部表情抽屉重叠挤压
+      blurActiveEditor(doc);
+    }
     studio.style.display = 'block';
     if (!wasOpen) {
       positionEmojiStudioCard(card);
@@ -4250,6 +4458,8 @@
   function watchNativeEmojiPopups(doc, iframeEl) {
     if (!doc || !doc.body || doc.__yhnEmojiStudioWatched) return;
     doc.__yhnEmojiStudioWatched = true;
+    initMobileKeyboardManager();
+    bindReplyDocKeyboardEvents(doc);
     let rafId = 0;
     const triggerSync = () => {
       if (rafId) return;
@@ -8847,6 +9057,28 @@ ${endNoticeStyle}</style>
       box-shadow: 0 2px 6px rgba(0, 122, 255, 0.28);
     }
     #yh-next-app.yhn-dark .yhn-es-tab.is-active { background: #0a84ff; }
+    .yhn-es-head-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .yhn-es-kb-btn {
+      display: none;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(0, 122, 255, 0.10);
+      color: #007aff;
+      font-size: 14px;
+      cursor: pointer;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.14s ease, transform 0.12s ease;
+    }
+    .yhn-es-kb-btn:active { transform: scale(0.94); background: rgba(0, 122, 255, 0.18); }
+    #yh-next-app.yhn-dark .yhn-es-kb-btn { background: rgba(10, 132, 255, 0.18); color: #60a5fa; }
     .yhn-es-close {
       width: 28px;
       height: 28px;
@@ -8897,13 +9129,15 @@ ${endNoticeStyle}</style>
       transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.14s ease, box-shadow 0.16s ease;
     }
     #yh-next-app.yhn-dark .yhn-es-item { background: rgba(255, 255, 255, 0.04); }
-    .yhn-es-item:hover {
-      background: rgba(0, 122, 255, 0.10);
-      transform: scale(1.12);
-      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.10);
-      z-index: 2;
+    @media (hover: hover) {
+      .yhn-es-item:hover {
+        background: rgba(0, 122, 255, 0.10);
+        transform: scale(1.12);
+        box-shadow: 0 6px 16px rgba(15, 23, 42, 0.10);
+        z-index: 2;
+      }
     }
-    .yhn-es-item:active { transform: scale(0.96); }
+    .yhn-es-item:active { transform: scale(0.92); background: rgba(0, 122, 255, 0.14); }
     .yhn-es-item img {
       width: 100%;
       height: 100%;
@@ -8976,13 +9210,55 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-dark .yhn-es-keep.is-on .yhn-es-switch { background: #0a84ff; }
     .yhn-es-keep.is-on .yhn-es-switch::after { transform: translateX(12px); }
     @media (max-width: 640px) {
-      .yhn-es-backdrop { background: rgba(15, 23, 42, 0.32); backdrop-filter: blur(2px); }
+      /* 移动端软键盘弹出时自动隐藏底部悬浮 Dock 与侧边浮钮，把 100% 空间留给回复框 */
+      #yh-next-app.yhn-kb-open .yhn-dock,
+      #yh-next-app.yhn-kb-open .yhn-side-actions,
+      #yh-next-app.yhn-kb-open .yhn-mb-progress-pill {
+        opacity: 0 !important;
+        pointer-events: none !important;
+        transform: translateY(20px) !important;
+      }
+      .yhn-reply-box .yhn-pad { padding: 10px 12px; }
+      .yhn-native-mounted .ubb-bar,
+      .yhn-native-mounted .ubb-toolbar {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+        scrollbar-width: none !important;
+        gap: 4px !important;
+      }
+      .yhn-native-mounted .ubb-bar::-webkit-scrollbar { display: none !important; }
+      .yhn-native-mounted .ubb-btn { min-width: 34px !important; height: 34px !important; flex-shrink: 0 !important; }
+      .yhn-native-mounted .ubb-wys {
+        min-height: 92px !important;
+        max-height: 34vh !important;
+        padding: 10px 12px !important;
+        font-size: 16px !important;
+        line-height: 1.55 !important;
+      }
+      .yhn-native-mounted .ubb-wys.is-empty::before {
+        left: 12px !important;
+        top: 10px !important;
+        right: 12px !important;
+        font-size: 15px !important;
+      }
+      .yhn-native-mounted .reply-submit-btn,
+      .yhn-native-mounted input[type="submit"],
+      .yhn-native-mounted button[type="submit"] {
+        height: 38px !important;
+        padding: 0 22px !important;
+        border-radius: 999px !important;
+        font-size: 14.5px !important;
+      }
+      .yhn-es-backdrop { background: rgba(15, 23, 42, 0.30); backdrop-filter: blur(2px); }
       .yhn-es-card {
         left: 0 !important;
         right: 0 !important;
         bottom: 0 !important;
         top: auto !important;
         width: 100% !important;
+        height: min(54dvh, 400px);
         max-height: 58vh;
         border-radius: 20px 20px 0 0;
         transform: translateY(24px);
@@ -8996,9 +9272,19 @@ ${endNoticeStyle}</style>
         background: rgba(148, 163, 184, 0.45);
         margin: 8px auto 0;
       }
+      .yhn-es-head { padding: 10px 12px 8px; }
+      .yhn-es-kb-btn { display: inline-flex; }
+      .yhn-es-body { padding: 10px 12px 14px; }
       .yhn-es-grid.is-sticker {
         grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
         gap: 8px;
+      }
+      .yhn-es-grid.is-classic {
+        grid-template-columns: repeat(6, 1fr);
+        gap: 6px;
+      }
+      .yhn-es-foot {
+        padding: 9px 14px calc(10px + env(safe-area-inset-bottom, 0px));
       }
     }
     #emoticon-container, .emoticon-popup { z-index: 100200 !important; }
