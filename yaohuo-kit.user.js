@@ -5436,7 +5436,8 @@ ${parts.scriptsHtml || ''}
         const timeMatch = rowTxt.match(/\d{4}[/-]\d{1,2}[/-]\d{1,2}\s+\d{1,2}:\d{2}|\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}|\d+(?:分钟|小时|天)前/);
         const time = timeMatch ? timeMatch[0] : '';
         const fromMatch = rowTxt.match(/(?:来自|发信人|收信人)[:：]?\s*([^\s(（]+)/);
-        const from = fromMatch ? fromMatch[1] : (/系统/.test(rowTxt) ? '系统' : (types === '2' ? '发件' : '站内信'));
+        const rawFrom = fromMatch ? fromMatch[1] : (/系统/.test(rowTxt) ? '系统' : (types === '2' ? '发件' : '站内信'));
+        const from = rawFrom.replace(/\d{4}[/-]\d{1,2}[/-]\d{1,2}.*$/, '').trim() || rawFrom;
         items.push({ id, href, text, from, uid: '', time, fullTime: time, unread, isSystem: from === '系统' });
       });
     }
@@ -5586,21 +5587,7 @@ ${parts.scriptsHtml || ''}
       }
     }
 
-    // 经典版详情兜底
-    if (!entries.length) {
-      const contentEl = doc.querySelector('.content, .msgview-page, .listdata, .bbscontent') || doc.body;
-      if (contentEl) {
-        entries.push({ kind: 'bubble', id: messageId, readonly: true, isOut: false, isNoticePlain: false, html: sanitizeInboxHtml(contentEl), plainText: contentEl.textContent.trim(), time: '', isAnchor: true });
-      }
-    }
-
-    const partnerId = pageEl?.getAttribute('data-partner-id') || '';
-    const startEl = doc.querySelector('#msgviewStart');
-    const olderEl = doc.querySelector('#msgviewOlder');
-    const newerEl = doc.querySelector('#msgviewNewer');
-    const hasOlder = !!(olderEl && !olderEl.hidden);
-    const hasNewer = !!(newerEl && !newerEl.hidden);
-    const reachedStart = !hasOlder && !!(startEl && !startEl.hidden);
+    const isClassicFallback = !chatList || !entries.length;
     const formEl = doc.querySelector('#msgviewForm, form[action*="messagelist_add"]');
     let composerAction = '';
     let composerFields = null;
@@ -5612,7 +5599,71 @@ ${parts.scriptsHtml || ''}
       });
     }
 
-    return { messageId, partnerId, partnerName, partnerUid, partnerHref, url, entries, reachedStart, hasOlder, hasNewer, composerAction, composerFields };
+    let partnerId = pageEl?.getAttribute('data-partner-id') || '';
+    let finalPartnerName = partnerName;
+    let finalPartnerUid = partnerUid;
+    let finalPartnerHref = partnerHref;
+
+    // 经典版详情兜底：提取干净的发件人/UID/时间/纯正文（剔除冗余“发件人/时间/内容”元信息）
+    if (isClassicFallback) {
+      const userLink = doc.querySelector('.content a[href*="touserid="], a[href*="userinfo.aspx?touserid="]');
+      if (userLink) {
+        const um = (userLink.getAttribute('href') || '').match(/touserid=(\d+)/i);
+        if (um && !partnerId) partnerId = um[1];
+        const linkName = (userLink.textContent || '').trim();
+        if (linkName) finalPartnerName = linkName;
+        if (!finalPartnerHref) finalPartnerHref = userLink.getAttribute('href') || '';
+      }
+      if (!partnerId && composerFields) {
+        partnerId = composerFields.toid || composerFields.touseridlist || '';
+      }
+      if (partnerId && !finalPartnerUid) finalPartnerUid = `(${partnerId})`;
+
+      const contentEl = doc.querySelector('.content, .msgview-page, .listdata, .bbscontent') || doc.body;
+      if (contentEl) {
+        const rawHtml = sanitizeInboxHtml(contentEl);
+        const rawTxt = contentEl.textContent || '';
+        const timeMatch = rawTxt.match(/时间[:：]\s*(\d{4}[/-]\d{1,2}[/-]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?)/);
+        const classicTime = timeMatch ? timeMatch[1].replace(/^\d{4}[/-]/, '') : '';
+        // 只保留「内容：」后面的纯对话正文，去掉顶部的标题/发件人/时间头
+        let cleanHtml = rawHtml;
+        const bodySplit = rawHtml.match(/内容[:：]\s*([\s\S]*)$/);
+        if (bodySplit && bodySplit[1].trim()) {
+          cleanHtml = bodySplit[1].trim();
+        }
+        const isOutClassic = /[?&]types=2\b/.test(String(url || ''));
+        const plainText = parseHtmlToDoc(`<div>${cleanHtml}</div>`).body.textContent.replace(/\s+/g, ' ').trim();
+        entries.push({
+          kind: 'bubble',
+          id: messageId,
+          readonly: true,
+          isOut: isOutClassic,
+          isNoticePlain: false,
+          runStart: true,
+          runEnd: true,
+          html: cleanHtml,
+          plainText,
+          time: classicTime,
+          isAnchor: true
+        });
+      }
+    }
+
+    const startEl = doc.querySelector('#msgviewStart');
+    const olderEl = doc.querySelector('#msgviewOlder');
+    const newerEl = doc.querySelector('#msgviewNewer');
+    const hasOlder = !!(olderEl && !olderEl.hidden);
+    const hasNewer = !!(newerEl && !newerEl.hidden);
+    const reachedStart = !hasOlder && !!(startEl && !startEl.hidden);
+
+    return {
+      messageId, partnerId,
+      partnerName: finalPartnerName,
+      partnerUid: finalPartnerUid,
+      partnerHref: finalPartnerHref,
+      url, entries, reachedStart, hasOlder, hasNewer,
+      isClassicFallback, composerAction, composerFields
+    };
   }
 
   async function sendInboxChatReply(content) {
@@ -5939,7 +5990,36 @@ ${parts.scriptsHtml || ''}
       const absUrl = item.href.startsWith('http') ? item.href : `${location.origin}${item.href.startsWith('/') ? '' : '/'}${item.href}`;
       const res = await fetch(absUrl, { credentials: 'same-origin' });
       const doc = parseHtmlToDoc(await res.text());
-      inboxState.detail = parseInboxDetailDoc(doc, item.from, item.href);
+      const detail = parseInboxDetailDoc(doc, item.from, item.href);
+      // 若移动端/怀旧版 GET 只返回了单条经典页面，自动通过官方对话接口拉取完整双方聊天记录
+      if (detail.isClassicFallback && detail.partnerId) {
+        try {
+          const histBody = new URLSearchParams({
+            action: 'loadMore',
+            direction: 'up',
+            lastMessageId: '2147483647',
+            partnerId: detail.partnerId,
+            format: 'html'
+          });
+          const histRes = await fetch(`${location.origin}/bbs/messagelist_view.aspx`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: histBody.toString()
+          });
+          const histHtml = await histRes.text();
+          if (histHtml && histHtml.includes('chat-msg')) {
+            const fragDoc = parseHtmlToDoc(`<div id="chatList">${histHtml}</div>`);
+            const fullParsed = parseInboxDetailDoc(fragDoc, detail.partnerName, detail.url);
+            if (fullParsed.entries.length) {
+              detail.entries = fullParsed.entries;
+              detail.isClassicFallback = false;
+              detail.reachedStart = true;
+            }
+          }
+        } catch (_) {}
+      }
+      inboxState.detail = detail;
       if (item.unread) {
         item.unread = false;
         if (inboxState.unreadCount > 0) {
