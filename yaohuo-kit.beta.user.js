@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.10-beta.19
+// @version      1.11.10-beta.20
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.19';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.10-beta.20';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3473,10 +3473,11 @@
           color: ${dark ? '#f1f5f9' : '#111827'} !important;
           opacity: 1 !important;
         }
-        /* 顶部「表情 + 通知楼主」左对齐行（禁止折行，表情面板悬浮覆盖不顶动回复框） */
+        /* 顶部「表情 + 通知楼主」撑满整行宽度，避免内部悬浮表情面板被 inline-flex 宽度挤成窄条 */
         .newselect {
           position: relative !important;
-          display: inline-flex !important;
+          display: flex !important;
+          width: 100% !important;
           flex-wrap: nowrap !important;
           align-items: center !important;
           gap: 14px !important;
@@ -3520,7 +3521,7 @@
           opacity: 1 !important;
         }
         .select_expand::after {
-          top: 50% !important;
+          top: 5px !important;
           right: 9px !important;
           color: ${dark ? '#cbd5e1' : '#334155'} !important;
           opacity: 1 !important;
@@ -3673,26 +3674,31 @@
           background: ${dark ? 'rgba(96, 165, 250, 0.20)' : 'rgba(0, 122, 255, 0.14)'} !important;
           text-decoration: none !important;
         }
-        /* 表情弹窗悬浮浮层：不撑高布局、不把回复框顶出视口，内部流畅滚动 */
+        /* 表情弹窗悬浮浮层：舒展宽度 + 清晰图标尺寸，不撑高回复框、内部流畅滚动 */
         #emoticon-container, .emoticon-popup {
           position: absolute !important;
           top: 34px !important;
           left: 0 !important;
-          right: 0 !important;
+          right: auto !important;
           bottom: auto !important;
           transform: none !important;
-          width: 100% !important;
+          width: min(540px, 100%) !important;
           max-width: 100% !important;
-          max-height: 196px !important;
+          max-height: 210px !important;
           overflow-y: auto !important;
           margin: 0 !important;
-          padding: 8px !important;
+          padding: 10px !important;
           box-sizing: border-box !important;
           border-radius: 12px !important;
           background: ${dark ? '#18202a' : '#ffffff'} !important;
           border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
           box-shadow: 0 12px 30px ${dark ? 'rgba(0, 0, 0, 0.50)' : 'rgba(15, 23, 42, 0.16)'} !important;
           z-index: 99999 !important;
+        }
+        #emoticon-container img, .emoticon-popup img {
+          width: 36px !important;
+          height: 36px !important;
+          object-fit: contain !important;
         }
         .ubb-pop {
           position: absolute !important;
