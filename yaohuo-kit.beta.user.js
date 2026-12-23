@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.11-beta.17
+// @version      1.11.11-beta.18
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.17';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.18';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3700,40 +3700,42 @@
           color: ${dark ? '#94a3b8' : '#64748b'} !important;
           opacity: 1 !important;
         }
-        /* 底部提交操作行：左对齐 + 主次胶囊按钮 */
+        /* 底部提交操作行：Apple HIG 左右对称布局（左：次要文件回帖，右：主操作快速回复） */
         #replyActions,
         .kuaisuhuifu {
           margin: 12px 0 2px 0 !important;
           padding: 0 !important;
           display: flex !important;
+          flex-direction: row-reverse !important;
           align-items: center !important;
+          justify-content: space-between !important;
           gap: 10px !important;
         }
         .reply-submit-btn,
         .sticky input[type="submit"],
         .sticky button[type="submit"] {
           margin: 0 !important;
-          height: 36px !important;
-          padding: 0 22px !important;
-          border-radius: 999px !important;
+          height: 34px !important;
+          padding: 0 20px !important;
+          border-radius: 9px !important;
           border: none !important;
           background: ${dark ? '#0a84ff' : '#007aff'} !important;
           color: #ffffff !important;
-          font-size: 14px !important;
+          font-size: 13.5px !important;
           font-weight: 600 !important;
           letter-spacing: 0.02em !important;
           text-shadow: none !important;
           background-image: none !important;
           transform: none !important;
           cursor: pointer !important;
-          box-shadow: 0 2px 8px ${dark ? 'rgba(10, 132, 255, 0.30)' : 'rgba(0, 122, 255, 0.24)'} !important;
+          box-shadow: 0 1px 3px ${dark ? 'rgba(10, 132, 255, 0.32)' : 'rgba(0, 122, 255, 0.24)'}, inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
           transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease !important;
         }
         .reply-submit-btn:hover,
         .sticky input[type="submit"]:hover,
         .sticky button[type="submit"]:hover {
           background: ${dark ? '#409cff' : '#0066d6'} !important;
-          box-shadow: 0 4px 12px ${dark ? 'rgba(10, 132, 255, 0.36)' : 'rgba(0, 122, 255, 0.30)'} !important;
+          box-shadow: 0 3px 10px ${dark ? 'rgba(10, 132, 255, 0.36)' : 'rgba(0, 122, 255, 0.28)'} !important;
         }
         .reply-submit-btn:active,
         .sticky input[type="submit"]:active,
@@ -3744,19 +3746,35 @@
         .sticky a[href*="book_re_addfile"] {
           display: inline-flex !important;
           align-items: center !important;
+          gap: 5px !important;
           height: 34px !important;
-          padding: 0 14px !important;
-          border-radius: 999px !important;
-          background: ${dark ? 'rgba(96, 165, 250, 0.12)' : 'rgba(0, 122, 255, 0.08)'} !important;
-          color: ${dark ? '#93c5fd' : '#007aff'} !important;
-          font-size: 13.5px !important;
+          padding: 0 13px !important;
+          border-radius: 9px !important;
+          border: 1px solid ${dark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(15, 23, 42, 0.10)'} !important;
+          background: ${dark ? 'rgba(255, 255, 255, 0.05)' : '#f8fafc'} !important;
+          color: ${dark ? '#cbd5e1' : '#334155'} !important;
+          font-size: 13px !important;
           font-weight: 500 !important;
           text-decoration: none !important;
-          transition: background 0.15s ease, color 0.15s ease !important;
+          box-sizing: border-box !important;
+          transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
+        }
+        .reply-file-link::before,
+        .sticky a[href*="book_re_addfile"]::before {
+          content: "" !important;
+          width: 14px !important;
+          height: 14px !important;
+          flex-shrink: 0 !important;
+          background: currentColor !important;
+          opacity: 0.78 !important;
+          -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E") no-repeat center / contain !important;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E") no-repeat center / contain !important;
         }
         .reply-file-link:hover,
         .sticky a[href*="book_re_addfile"]:hover {
-          background: ${dark ? 'rgba(96, 165, 250, 0.20)' : 'rgba(0, 122, 255, 0.14)'} !important;
+          background: ${dark ? 'rgba(96, 165, 250, 0.14)' : 'rgba(0, 122, 255, 0.08)'} !important;
+          border-color: ${dark ? 'rgba(96, 165, 250, 0.35)' : 'rgba(0, 122, 255, 0.25)'} !important;
+          color: ${dark ? '#93c5fd' : '#007aff'} !important;
           text-decoration: none !important;
         }
         /* 原版表情浮层移至屏外，由主页面顶层 Apple HIG 悬浮大视野表情工作室接管（零 iframe 裁切、不挡回复框） */
@@ -3898,12 +3916,14 @@
           .sticky button[type="submit"] {
             height: 38px !important;
             padding: 0 22px !important;
-            font-size: 14.5px !important;
+            border-radius: 10px !important;
+            font-size: 14px !important;
           }
           .reply-file-link,
           .sticky a[href*="book_re_addfile"] {
-            height: 36px !important;
+            height: 38px !important;
             padding: 0 14px !important;
+            border-radius: 10px !important;
             font-size: 13.5px !important;
           }
         }
@@ -10949,34 +10969,36 @@ ${endNoticeStyle}</style>
       margin: 12px 0 2px 0 !important;
       padding: 0 !important;
       display: flex !important;
+      flex-direction: row-reverse !important;
       align-items: center !important;
+      justify-content: space-between !important;
       gap: 10px !important;
     }
     .yhn-native-mounted input[type="submit"],
     .yhn-native-mounted button[type="submit"],
     .yhn-native-mounted .reply-submit-btn {
       margin: 0 !important;
-      height: 36px !important;
-      padding: 0 22px !important;
-      border-radius: 999px !important;
+      height: 34px !important;
+      padding: 0 20px !important;
+      border-radius: 9px !important;
       border: none !important;
       background: #007aff !important;
       color: #ffffff !important;
-      font-size: 14px !important;
+      font-size: 13.5px !important;
       font-weight: 600 !important;
       letter-spacing: 0.02em !important;
       text-shadow: none !important;
       background-image: none !important;
       transform: none !important;
       cursor: pointer !important;
-      box-shadow: 0 2px 8px rgba(0, 122, 255, 0.24) !important;
+      box-shadow: 0 1px 3px rgba(0, 122, 255, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
       transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease !important;
     }
     .yhn-native-mounted input[type="submit"]:hover,
     .yhn-native-mounted button[type="submit"]:hover,
     .yhn-native-mounted .reply-submit-btn:hover {
       background: #0066d6 !important;
-      box-shadow: 0 4px 12px rgba(0, 122, 255, 0.30) !important;
+      box-shadow: 0 3px 10px rgba(0, 122, 255, 0.28) !important;
     }
     .yhn-native-mounted input[type="submit"]:active,
     .yhn-native-mounted button[type="submit"]:active,
@@ -10987,35 +11009,54 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-dark .yhn-native-mounted button[type="submit"],
     #yh-next-app.yhn-dark .yhn-native-mounted .reply-submit-btn {
       background: #0a84ff !important;
-      box-shadow: 0 2px 8px rgba(10, 132, 255, 0.30) !important;
+      box-shadow: 0 1px 3px rgba(10, 132, 255, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
     }
     .yhn-native-mounted a[href*="book_re_addfile"],
     .yhn-native-mounted .reply-file-link {
       display: inline-flex !important;
       align-items: center !important;
+      gap: 5px !important;
       height: 34px !important;
-      padding: 0 14px !important;
-      border-radius: 999px !important;
-      background: rgba(0, 122, 255, 0.08) !important;
-      color: #007aff !important;
-      font-size: 13.5px !important;
+      padding: 0 13px !important;
+      border-radius: 9px !important;
+      border: 1px solid rgba(15, 23, 42, 0.10) !important;
+      background: #f8fafc !important;
+      color: #334155 !important;
+      font-size: 13px !important;
       font-weight: 500 !important;
       text-decoration: none !important;
-      transition: background 0.15s ease, color 0.15s ease !important;
+      box-sizing: border-box !important;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
+    }
+    .yhn-native-mounted a[href*="book_re_addfile"]::before,
+    .yhn-native-mounted .reply-file-link::before {
+      content: "" !important;
+      width: 14px !important;
+      height: 14px !important;
+      flex-shrink: 0 !important;
+      background: currentColor !important;
+      opacity: 0.78 !important;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E") no-repeat center / contain !important;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E") no-repeat center / contain !important;
     }
     .yhn-native-mounted a[href*="book_re_addfile"]:hover,
     .yhn-native-mounted .reply-file-link:hover {
-      background: rgba(0, 122, 255, 0.14) !important;
+      background: rgba(0, 122, 255, 0.08) !important;
+      border-color: rgba(0, 122, 255, 0.25) !important;
+      color: #007aff !important;
       text-decoration: none !important;
     }
     #yh-next-app.yhn-dark .yhn-native-mounted a[href*="book_re_addfile"],
     #yh-next-app.yhn-dark .yhn-native-mounted .reply-file-link {
-      background: rgba(96, 165, 250, 0.12) !important;
-      color: #93c5fd !important;
+      border-color: rgba(148, 163, 184, 0.22) !important;
+      background: rgba(255, 255, 255, 0.05) !important;
+      color: #cbd5e1 !important;
     }
     #yh-next-app.yhn-dark .yhn-native-mounted a[href*="book_re_addfile"]:hover,
     #yh-next-app.yhn-dark .yhn-native-mounted .reply-file-link:hover {
-      background: rgba(96, 165, 250, 0.20) !important;
+      background: rgba(96, 165, 250, 0.14) !important;
+      border-color: rgba(96, 165, 250, 0.35) !important;
+      color: #93c5fd !important;
     }
     .yhn-native-mounted #emoticon-container,
     .yhn-native-mounted .emoticon-popup,
@@ -11328,13 +11369,14 @@ ${endNoticeStyle}</style>
       .yhn-native-mounted button[type="submit"] {
         height: 38px !important;
         padding: 0 22px !important;
-        border-radius: 999px !important;
-        font-size: 14.5px !important;
+        border-radius: 10px !important;
+        font-size: 14px !important;
       }
       .yhn-native-mounted .reply-file-link,
       .yhn-native-mounted a[href*="book_re_addfile"] {
-        height: 36px !important;
+        height: 38px !important;
         padding: 0 14px !important;
+        border-radius: 10px !important;
         font-size: 13.5px !important;
       }
       .yhn-es-backdrop { background: rgba(15, 23, 42, 0.30); backdrop-filter: blur(2px); }
