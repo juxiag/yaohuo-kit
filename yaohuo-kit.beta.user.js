@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.11-beta.21
+// @version      1.11.12-beta.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.21';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.12-beta.1';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3538,8 +3538,14 @@
           color: ${dark ? '#f8fafc' : '#111827'} !important;
           text-shadow: none !important;
           overflow: hidden !important;
-          font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif !important;
+          font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif !important;
           -webkit-font-smoothing: auto;
+          -moz-osx-font-smoothing: auto;
+        }
+        @media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 2dppx) {
+          html, body {
+            -webkit-font-smoothing: antialiased;
+          }
         }
         button, input, select, textarea, .ubb-wys, .select_label {
           font-family: inherit !important;
@@ -7102,7 +7108,7 @@ ${parts.scriptsHtml || ''}
   @page { margin: 14mm; }
   body {
     max-width: 820px; margin: 0 auto; padding: 24px 18px 48px;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
     font-size: 14.5px; line-height: 1.75; color: #1e293b; background: #fff;
   }
   h1 { font-size: 22px; margin: 0 0 10px; line-height: 1.4; }
@@ -9305,9 +9311,10 @@ ${endNoticeStyle}</style>
       --yhn-bg: #f1f5f9;
       --yhn-card: #ffffff;
       --yhn-card-alt: #f8fafc;
-      --yhn-text: #1e293b;
-      --yhn-text-sub: #64748b;
-      --yhn-text-muted: #94a3b8;
+      --yhn-text: #1d1d1f;
+      --yhn-text-body: #2c2c2e;
+      --yhn-text-sub: #6e6e73;
+      --yhn-text-muted: #8e8e93;
       --yhn-nick: #2b6cb0;
       --yhn-nick-op: #1d4ed8;
       --yhn-border: #e2e8f0;
@@ -9318,14 +9325,26 @@ ${endNoticeStyle}</style>
       --yhn-quote-bg: #f8fafc;
       --yhn-shadow: 0 2px 12px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.03);
       --yhn-font-scale: 1;
-      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", Roboto, "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+      --yhn-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+      font-family: var(--yhn-font-sans);
       font-size: 14px;
       line-height: 1.65;
       color: var(--yhn-text);
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
+      -webkit-font-smoothing: auto;
+      -moz-osx-font-smoothing: auto;
       text-rendering: optimizeLegibility;
       font-kerning: normal;
+    }
+    @media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 2dppx) {
+      #yh-next-app {
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+    }
+    /* 全站温和统一原站字体（不改字号与布局，保留 code/pre 等宽字体） */
+    body, .listdata, .line1, .line2, .title {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+      line-height: 1.6;
     }
     #yh-next-app, #yh-next-app * { box-sizing: border-box; }
     #yh-next-app a { font-size: inherit; }
@@ -9333,9 +9352,10 @@ ${endNoticeStyle}</style>
       --yhn-bg: #0f141a;
       --yhn-card: #18202a;
       --yhn-card-alt: #1f2a37;
-      --yhn-text: #e6edf3;
-      --yhn-text-sub: #8b949e;
-      --yhn-text-muted: #6e7681;
+      --yhn-text: #f5f5f7;
+      --yhn-text-body: #e5e5ea;
+      --yhn-text-sub: #98989d;
+      --yhn-text-muted: #636366;
       --yhn-nick: #79c0ff;
       --yhn-nick-op: #58a6ff;
       --yhn-border: #2a3441;
@@ -9720,11 +9740,13 @@ ${endNoticeStyle}</style>
       margin-left: auto; cursor: pointer; color: var(--yhn-primary); font-size: 12px;
       padding: 2px 8px; border-radius: 4px; background: var(--yhn-card-alt);
     }
-    .yhn-post-title { margin: 10px 0 8px; font-size: calc(21px * var(--yhn-font-scale, 1)); font-weight: 700; line-height: 1.38; letter-spacing: -0.01em; color: var(--yhn-text); }
+    .yhn-post-title { margin: 10px 0 8px; font-size: calc(21px * var(--yhn-font-scale, 1)); font-weight: 600; line-height: 1.38; letter-spacing: -0.015em; color: var(--yhn-text); }
     .yhn-post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--yhn-text-sub); }
     .yhn-post-meta-stats { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
     .yhn-banner { margin-top: 10px; padding: 8px 12px; border-radius: 6px; background: var(--yhn-card-alt); font-size: 13px; }
-    .yhn-post-body { padding: 22px 24px; font-size: calc(15.5px * var(--yhn-font-scale, 1)); line-height: 1.82; word-break: break-word; color: var(--yhn-text); }
+    .yhn-post-body { padding: 22px 24px; font-size: calc(15.5px * var(--yhn-font-scale, 1)); line-height: 1.78; letter-spacing: 0.01em; word-break: break-word; color: var(--yhn-text); }
+    .yhn-post-content-body p { margin: 0 0 0.75em; }
+    .yhn-post-content-body p:last-child { margin-bottom: 0; }
     .yhn-end-notice {
       display: flex;
       align-items: center;
@@ -9833,7 +9855,7 @@ ${endNoticeStyle}</style>
       border-radius: 3px;
       cursor: default;
     }
-    .yhn-comment-main .retext { font-size: calc(14.5px * var(--yhn-font-scale, 1)) !important; line-height: 1.74 !important; }
+    .yhn-comment-main .retext { font-size: calc(14.5px * var(--yhn-font-scale, 1)) !important; line-height: 1.68 !important; }
     .yhn-html-body .replay-other { font-size: 12.5px !important; color: var(--yhn-primary); margin-right: 4px; }
     .yhn-html-body .replay-other a { font-size: 12.5px !important; color: var(--yhn-primary); text-decoration: none; font-weight: 500; }
     .yhn-html-body .recolon { font-size: 12.5px; color: var(--yhn-text-muted); margin-right: 4px; }
@@ -10384,6 +10406,7 @@ ${endNoticeStyle}</style>
       font-size: 14px;
       font-weight: 600;
       color: var(--yhn-text);
+      font-variant-numeric: tabular-nums;
     }
     .yhn-vote-res-row.is-leading .yhn-vote-pct {
       color: #007aff;
@@ -10397,6 +10420,7 @@ ${endNoticeStyle}</style>
       color: var(--yhn-text-muted);
       min-width: 34px;
       text-align: right;
+      font-variant-numeric: tabular-nums;
     }
     .yhn-vote-submit-btn {
       height: 30px;
@@ -10705,7 +10729,7 @@ ${endNoticeStyle}</style>
       background: var(--yhn-guide); transition: background 0.15s;
     }
     .yhn-expand-line:hover::after { background: var(--yhn-primary); }
-    .yhn-comment-main { flex: 1; min-width: 0; word-break: break-word; font-size: calc(14.5px * var(--yhn-font-scale, 1)); line-height: 1.74; color: var(--yhn-text); padding: 2px 0; }
+    .yhn-comment-main, .yhn-comment-text { flex: 1; min-width: 0; word-break: break-word; font-size: calc(14.5px * var(--yhn-font-scale, 1)); line-height: 1.68; letter-spacing: 0.005em; color: var(--yhn-text-body, var(--yhn-text)); padding: 2px 0; }
     .yhn-children { margin-top: 6px; padding-left: 4px; }
     .yhn-comment-main .reply-quote {
       background: var(--yhn-quote-bg) !important;
@@ -12034,6 +12058,7 @@ ${endNoticeStyle}</style>
       font-size: 11px;
       font-weight: 600;
       line-height: 1;
+      font-variant-numeric: tabular-nums;
     }
     .yhn-inbox-head-acts { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .yhn-inbox-icon-btn {
@@ -12488,7 +12513,7 @@ ${endNoticeStyle}</style>
       flex-shrink: 0;
     }
     .yhn-inbox-time-wrap svg { opacity: 0.45; }
-    .yhn-inbox-time { font-size: 12px; color: var(--yhn-text-muted); }
+    .yhn-inbox-time { font-size: 12px; color: var(--yhn-text-muted); font-variant-numeric: tabular-nums; }
     .yhn-inbox-preview { display: block; font-size: 13px; line-height: 1.42; color: var(--yhn-text-sub); min-width: 0; }
     .yhn-inbox-row.is-unread .yhn-inbox-preview { color: var(--yhn-text); font-weight: 450; }
     .yhn-inbox-text {
@@ -12584,16 +12609,17 @@ ${endNoticeStyle}</style>
     .yhn-ic-bubble {
       padding: 9px 14px;
       border-radius: 18px;
-      font-size: 14px;
-      line-height: 1.5;
+      font-size: calc(14.5px * var(--yhn-font-scale, 1));
+      line-height: 1.68;
+      letter-spacing: 0.005em;
       word-break: break-word;
       background: #e9e9eb;
-      color: #111827;
+      color: var(--yhn-text-body, var(--yhn-text));
       cursor: pointer;
       transition: filter 0.12s ease, transform 0.12s ease;
     }
     .yhn-ic-bubble:active { transform: scale(0.985); }
-    #yh-next-app.yhn-dark .yhn-ic-bubble { background: #2c2c2e; color: #f8fafc; }
+    #yh-next-app.yhn-dark .yhn-ic-bubble { background: #2c2c2e; color: var(--yhn-text-body, #f5f5f7); }
     .yhn-ic-msg.is-in .yhn-ic-bubble { border-bottom-left-radius: 5px; }
     .yhn-ic-msg.is-in:not(.is-run-start) .yhn-ic-bubble { border-top-left-radius: 6px; }
     .yhn-ic-msg.is-out .yhn-ic-bubble { background: #007aff; color: #fff; border-bottom-right-radius: 5px; }
@@ -12636,7 +12662,7 @@ ${endNoticeStyle}</style>
     }
     .yhn-ic-tool-btn:hover { background: rgba(118, 118, 128, 0.12); color: var(--yhn-text); }
     .yhn-ic-tool-btn.is-danger { background: rgba(255, 59, 48, 0.14); color: #ff3b30; font-weight: 600; }
-    .yhn-ic-time { font-size: 11px; color: var(--yhn-text-muted); padding: 0 4px; }
+    .yhn-ic-time { font-size: 11px; color: var(--yhn-text-muted); padding: 0 4px; font-variant-numeric: tabular-nums; }
     /* 系统通知卡（Apple Notification Card） */
     .yhn-ic-notice {
       width: 100%;
@@ -12938,6 +12964,7 @@ ${endNoticeStyle}</style>
       font-weight: 700;
       line-height: 15px;
       text-align: center;
+      font-variant-numeric: tabular-nums;
       box-shadow: 0 1px 3px rgba(255, 59, 48, 0.4);
       pointer-events: none;
     }
@@ -13172,7 +13199,7 @@ ${endNoticeStyle}</style>
       user-select: none;
     }
     #yh-next-app.yhn-style-reddit .yhn-author { margin-bottom: 0; }
-    #yh-next-app.yhn-style-reddit .yhn-username { font-size: 13px; font-weight: 700; color: var(--yhn-nick); }
+    #yh-next-app.yhn-style-reddit .yhn-username { font-size: 13px; font-weight: 600; color: var(--yhn-nick); }
     #yh-next-app.yhn-style-reddit .yhn-username.is-op { color: var(--yhn-nick-op); }
     #yh-next-app.yhn-style-reddit .yhn-date { color: var(--yhn-date-rd); font-size: 12px; }
     #yh-next-app.yhn-style-reddit .yhn-date::before { content: "• "; opacity: 0.7; }
@@ -13449,8 +13476,10 @@ ${endNoticeStyle}</style>
         gap: 10px;
       }
       .yhn-post-header { padding: 14px 14px 10px; }
-      .yhn-post-title { font-size: calc(18.5px * var(--yhn-font-scale, 1)); }
-      .yhn-post-body { padding: 14px; font-size: calc(15px * var(--yhn-font-scale, 1)); line-height: 1.78; }
+      .yhn-post-title { font-size: calc(19px * var(--yhn-font-scale, 1)); line-height: 1.36; }
+      .yhn-post-body { padding: 14px; font-size: calc(16px * var(--yhn-font-scale, 1)); line-height: 1.72; }
+      .yhn-comment-main, .yhn-comment-text, .yhn-ic-bubble { font-size: calc(15px * var(--yhn-font-scale, 1)); line-height: 1.65; }
+      .yhn-comment-main .retext { font-size: calc(15px * var(--yhn-font-scale, 1)) !important; line-height: 1.65 !important; }
       .yhn-post-meta { gap: 4px 6px; font-size: 12px; }
       .yhn-post-meta-stats { width: 100%; font-size: 11.5px; color: var(--yhn-text-muted); margin-top: 2px; }
       .yhn-end-notice { padding: 7px 10px; gap: 4px 8px; font-size: 12.5px; border-radius: 8px; }
@@ -13501,7 +13530,7 @@ ${endNoticeStyle}</style>
         line-height: 1.4;
         color: var(--yhn-text-muted);
       }
-      .yhn-mb-date { white-space: nowrap; }
+      .yhn-mb-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
       .yhn-mb-acts { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
       .yhn-mb-act { cursor: pointer; user-select: none; color: var(--yhn-text-sub); }
       .yhn-mb-act.primary { color: var(--yhn-primary); font-weight: 600; }
