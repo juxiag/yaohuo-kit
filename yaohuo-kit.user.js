@@ -1153,7 +1153,20 @@
       appRoot.classList.toggle(`yhn-style-${s}`, (state.config.uiStyle || 'default') === s);
     });
     const fontScaleMap = { compact: '0.93', normal: '1', comfort: '1.07', large: '1.15' };
+    const fontPxMap = {
+      compact: { title: '19px', body: '15px', comment: '14px', mbTitle: '18px', mbBody: '15px', mbComment: '14px' },
+      normal:  { title: '21px', body: '16px', comment: '15px', mbTitle: '19px', mbBody: '16px', mbComment: '15px' },
+      comfort: { title: '22px', body: '17px', comment: '16px', mbTitle: '20px', mbBody: '17px', mbComment: '16px' },
+      large:   { title: '24px', body: '18px', comment: '17px', mbTitle: '22px', mbBody: '18px', mbComment: '17px' }
+    };
+    const fp = fontPxMap[state.config.fontSize] || fontPxMap.normal;
     appRoot.style.setProperty('--yhn-font-scale', fontScaleMap[state.config.fontSize] || '1');
+    appRoot.style.setProperty('--yhn-fs-title', fp.title);
+    appRoot.style.setProperty('--yhn-fs-body', fp.body);
+    appRoot.style.setProperty('--yhn-fs-comment', fp.comment);
+    appRoot.style.setProperty('--yhn-fs-mb-title', fp.mbTitle);
+    appRoot.style.setProperty('--yhn-fs-mb-body', fp.mbBody);
+    appRoot.style.setProperty('--yhn-fs-mb-comment', fp.mbComment);
     if (state.config.customBgColor) {
       document.body.style.backgroundColor = state.config.customBgColor;
     }
@@ -9313,9 +9326,9 @@ ${endNoticeStyle}</style>
       --yhn-card: #ffffff;
       --yhn-card-alt: #f8fafc;
       --yhn-text: #1d1d1f;
-      --yhn-text-body: #2c2c2e;
-      --yhn-text-sub: #6e6e73;
-      --yhn-text-muted: #8e8e93;
+      --yhn-text-body: #1d1d1f;
+      --yhn-text-sub: #52525b;
+      --yhn-text-muted: #71717a;
       --yhn-nick: #2b6cb0;
       --yhn-nick-op: #1d4ed8;
       --yhn-border: #e2e8f0;
@@ -9326,6 +9339,12 @@ ${endNoticeStyle}</style>
       --yhn-quote-bg: #f8fafc;
       --yhn-shadow: 0 2px 12px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.03);
       --yhn-font-scale: 1;
+      --yhn-fs-title: 21px;
+      --yhn-fs-body: 16px;
+      --yhn-fs-comment: 15px;
+      --yhn-fs-mb-title: 19px;
+      --yhn-fs-mb-body: 16px;
+      --yhn-fs-mb-comment: 15px;
       --yhn-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif;
       font-family: var(--yhn-font-sans);
       font-size: 14px;
@@ -9752,9 +9771,8 @@ ${endNoticeStyle}</style>
       background: transparent;
       overflow-y: auto; overflow-anchor: none; display: none; justify-content: center; align-items: flex-start;
       padding: 24px 16px 80px; box-sizing: border-box;
-      animation: yhn-fade-in 0.16s ease-out;
     }
-    /* 将毛玻璃背景抽离到 ::before，采用亮色冰雾玻璃（仿 macOS 亮色磨砂），同时避免父容器建立 fixed 包含块 */
+    /* 将毛玻璃背景抽离到 ::before，采用亮色冰雾玻璃（仿 macOS 亮色磨砂），同时避免父容器建立 fixed 包含块与动画合成层 */
     .yhn-post-detail::before {
       content: '';
       position: fixed;
@@ -9764,6 +9782,7 @@ ${endNoticeStyle}</style>
       background: rgba(248, 250, 252, 0.52);
       backdrop-filter: blur(6px) saturate(170%);
       -webkit-backdrop-filter: blur(6px) saturate(170%);
+      animation: yhn-fade-in 0.16s ease-out;
     }
     #yh-next-app.yhn-dark .yhn-post-detail::before {
       background: rgba(9, 13, 20, 0.48);
@@ -9820,11 +9839,11 @@ ${endNoticeStyle}</style>
       margin-left: auto; cursor: pointer; color: var(--yhn-primary); font-size: 12px;
       padding: 2px 8px; border-radius: 4px; background: var(--yhn-card-alt);
     }
-    .yhn-post-title { margin: 10px 0 8px; font-size: calc(21px * var(--yhn-font-scale, 1)); font-weight: 600; line-height: 1.38; letter-spacing: 0; color: var(--yhn-text); }
+    .yhn-post-title { margin: 10px 0 8px; font-size: var(--yhn-fs-title, 21px); font-weight: 700; line-height: 1.38; letter-spacing: 0; color: var(--yhn-text); }
     .yhn-post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--yhn-text-sub); }
     .yhn-post-meta-stats { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
     .yhn-banner { margin-top: 10px; padding: 8px 12px; border-radius: 6px; background: var(--yhn-card-alt); font-size: 13px; }
-    .yhn-post-body { padding: 22px 24px; font-size: calc(16px * var(--yhn-font-scale, 1)); line-height: 1.78; letter-spacing: 0; word-break: break-word; color: var(--yhn-text); }
+    .yhn-post-body { padding: 22px 24px; font-size: var(--yhn-fs-body, 16px); line-height: 1.78; letter-spacing: 0; word-break: break-word; color: var(--yhn-text); background: var(--yhn-card); }
     .yhn-post-content-body p { margin: 0 0 0.75em; }
     .yhn-post-content-body p:last-child { margin-bottom: 0; }
     .yhn-end-notice {
@@ -9935,7 +9954,7 @@ ${endNoticeStyle}</style>
       border-radius: 3px;
       cursor: default;
     }
-    .yhn-comment-main .retext { font-size: calc(15px * var(--yhn-font-scale, 1)) !important; line-height: 1.68 !important; }
+    .yhn-comment-main .retext { font-size: var(--yhn-fs-comment, 15px) !important; line-height: 1.68 !important; }
     .yhn-html-body .replay-other { font-size: 13px !important; color: var(--yhn-primary); margin-right: 4px; }
     .yhn-html-body .replay-other a { font-size: 13px !important; color: var(--yhn-primary); text-decoration: none; font-weight: 500; }
     .yhn-html-body .recolon { font-size: 13px; color: var(--yhn-text-muted); margin-right: 4px; }
@@ -10809,7 +10828,7 @@ ${endNoticeStyle}</style>
       background: var(--yhn-guide); transition: background 0.15s;
     }
     .yhn-expand-line:hover::after { background: var(--yhn-primary); }
-    .yhn-comment-main, .yhn-comment-text { flex: 1; min-width: 0; word-break: break-word; font-size: calc(15px * var(--yhn-font-scale, 1)); line-height: 1.68; letter-spacing: 0; color: var(--yhn-text-body, var(--yhn-text)); padding: 2px 0; }
+    .yhn-comment-main, .yhn-comment-text { flex: 1; min-width: 0; word-break: break-word; font-size: var(--yhn-fs-comment, 15px); line-height: 1.68; letter-spacing: 0; color: var(--yhn-text-body, var(--yhn-text)); padding: 2px 0; }
     .yhn-children { margin-top: 6px; padding-left: 4px; }
     .yhn-comment-main .reply-quote {
       background: var(--yhn-quote-bg) !important;
@@ -12686,7 +12705,7 @@ ${endNoticeStyle}</style>
     .yhn-ic-bubble {
       padding: 9px 14px;
       border-radius: 18px;
-      font-size: calc(15px * var(--yhn-font-scale, 1));
+      font-size: var(--yhn-fs-comment, 15px);
       line-height: 1.68;
       letter-spacing: 0;
       word-break: break-word;
@@ -13553,10 +13572,10 @@ ${endNoticeStyle}</style>
         gap: 10px;
       }
       .yhn-post-header { padding: 14px 14px 10px; }
-      .yhn-post-title { font-size: calc(19px * var(--yhn-font-scale, 1)); line-height: 1.36; }
-      .yhn-post-body { padding: 14px; font-size: calc(16px * var(--yhn-font-scale, 1)); line-height: 1.72; }
-      .yhn-comment-main, .yhn-comment-text, .yhn-ic-bubble { font-size: calc(15px * var(--yhn-font-scale, 1)); line-height: 1.65; }
-      .yhn-comment-main .retext { font-size: calc(15px * var(--yhn-font-scale, 1)) !important; line-height: 1.65 !important; }
+      .yhn-post-title { font-size: var(--yhn-fs-mb-title, 19px); line-height: 1.36; }
+      .yhn-post-body { padding: 14px; font-size: var(--yhn-fs-mb-body, 16px); line-height: 1.72; }
+      .yhn-comment-main, .yhn-comment-text, .yhn-ic-bubble { font-size: var(--yhn-fs-mb-comment, 15px); line-height: 1.65; }
+      .yhn-comment-main .retext { font-size: var(--yhn-fs-mb-comment, 15px) !important; line-height: 1.65 !important; }
       .yhn-post-meta { gap: 4px 6px; font-size: 12px; }
       .yhn-post-meta-stats { width: 100%; font-size: 12px; color: var(--yhn-text-muted); margin-top: 2px; }
       .yhn-end-notice { padding: 7px 10px; gap: 4px 8px; font-size: 13px; border-radius: 8px; }
