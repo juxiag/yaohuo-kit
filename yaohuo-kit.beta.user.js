@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.11-beta.18
+// @version      1.11.11-beta.19
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.18';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.19';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -9288,8 +9288,8 @@ ${endNoticeStyle}</style>
       padding: 0 !important;
     }
     body.yhn-hide-origin-post > *:not(#yh-next-app):not(#emoticon-container):not(.emoticon-popup) { display: none !important; }
-    /* 已处于独立楼中楼视图时隐藏冗余的“楼中楼视图”按钮，避免与悬浮工具栏重叠 */
-    body.yhn-hide-origin-post .yhn-fab.primary { display: none !important; }
+    /* 独立楼中楼视图隐藏悬浮设置胶囊，底部按钮与弹窗打开保持 100% 一致 */
+    body.yhn-hide-origin-post .yhn-fab-group { display: none !important; }
 
     /* 底部居中悬浮毛玻璃胶囊快捷导航 */
     body.yhn-has-bottomnav {
@@ -10940,7 +10940,7 @@ ${endNoticeStyle}</style>
     .yhn-native-mounted .tongzhi .cbx { white-space: nowrap !important; flex-shrink: 0 !important; }
     .yhn-native-mounted .ubb-box.reply {
       position: relative !important;
-      margin-top: 0 !important;
+      margin: 0 !important;
       border-radius: 12px !important;
       border: 1px solid var(--yhn-border) !important;
       background: var(--yhn-card) !important;
@@ -13506,11 +13506,6 @@ ${endNoticeStyle}</style>
       .yhn-post-content-body img.yhn-article-img {
         max-width: 100% !important;
         margin: 8px 0 18px !important;
-      }
-      /* 独立页刷新进入楼中楼时，将设置按钮上移避开底部悬浮工具条，彻底消除重叠 */
-      body.yhn-hide-origin-post .yhn-fab-group {
-        right: 12px;
-        bottom: calc(64px + env(safe-area-inset-bottom, 0px));
       }
       /* 保留与桌面端一致的悬浮工具栏，小屏自动收拢为右下角紧凑浮条 */
       .yhn-side-actions {
