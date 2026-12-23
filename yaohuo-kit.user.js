@@ -5310,6 +5310,7 @@ ${parts.scriptsHtml || ''}
     confirmAction: null, // { kind: 'delSome'|'clearList'|'clearChat', label: string, payload?: any }
     confirmSingleDelId: '',
     activeMsgIdx: -1,
+    detailFilter: 'all', // 'all' | 'chat' | 'notice'（管理员 Clover(1000) 等混合会话分流）
     draftText: '',
     listScrollTop: 0,
     scrollMode: 'keep', // 'keep' | 'anchor' | 'bottom' | 'prepend'
@@ -5390,6 +5391,62 @@ ${parts.scriptsHtml || ''}
       if (!map.has(it.uidNum)) map.set(it.uidNum, { uid: it.uidNum, name: it.from });
     });
     inboxState.recentPartners = Array.from(map.values()).slice(0, 10);
+  }
+
+  function isInboxAdminAccount(uidNum, name) {
+    return String(uidNum || '') === '1000' || String(name || '').trim().toLowerCase() === 'clover';
+  }
+
+  // 非管理态下按真实联系人聚合重复消息（1 个妖友 = 1 条会话，系统通知保持独立条目）
+  function groupInboxConversationRows(items) {
+    const result = [];
+    const byPartner = new Map();
+    items.forEach((m, origIdx) => {
+      if (m.isSystem) {
+        result.push({ ...m, _origIdx: origIdx, _groupedCount: m.msgCount || 1 });
+        return;
+      }
+      const pKey = m.uidNum
+        ? `uid:${m.uidNum}`
+        : (m.from ? `name:${m.from.trim().toLowerCase()}` : `id:${m.id || origIdx}`);
+      const prev = byPartner.get(pKey);
+      if (!prev) {
+        const entry = { ...m, _origIdx: origIdx, _groupedCount: Math.max(1, m.msgCount || 1) };
+        byPartner.set(pKey, entry);
+        result.push(entry);
+      } else {
+        prev._groupedCount += Math.max(1, m.msgCount || 1);
+        if (m.unread) prev.unread = true;
+        if (m.uidNum && !prev.uidNum) {
+          prev.uidNum = m.uidNum;
+          prev.uid = m.uid || `(${m.uidNum})`;
+        }
+      }
+    });
+    return result;
+  }
+
+  function filterInboxDetailEntries(entries, mode) {
+    if (!Array.isArray(entries)) return [];
+    if (!mode || mode === 'all') return entries.map((e, origIdx) => ({ e, origIdx }));
+    const kept = [];
+    let pendingDate = null;
+    entries.forEach((e, origIdx) => {
+      if (e.kind === 'date') {
+        pendingDate = { e, origIdx };
+        return;
+      }
+      const isNoticeEntry = e.kind === 'notice' || !!e.isNoticePlain;
+      const match = mode === 'notice' ? isNoticeEntry : !isNoticeEntry;
+      if (match) {
+        if (pendingDate) {
+          kept.push(pendingDate);
+          pendingDate = null;
+        }
+        kept.push({ e, origIdx });
+      }
+    });
+    return kept;
   }
 
   async function inboxPostAction(url, params = {}) {
@@ -6135,8 +6192,25 @@ ${parts.scriptsHtml || ''}
     if (inboxState.view === 'detail') {
       const d = inboxState.detail;
       const isSysPartner = !d || d.partnerName === '系统' || (!d.partnerUid && !d.composerFields && d.entries.every((en) => en.kind === 'notice' || en.kind === 'date' || en.isNoticePlain));
+      const isAdminPartner = !!(d && !isSysPartner && isInboxAdminAccount(d.partnerId, d.partnerName));
       const partnerAvaBg = d && !isSysPartner ? getInboxAvatarColor(d.partnerName) : '';
       const partnerAvaInner = isSysPartner ? INBOX_ICONS.bellSm : escHtml((d?.partnerName || '妖').slice(0, 1));
+      const chatCount = d ? d.entries.filter((en) => en.kind === 'bubble' && !en.isNoticePlain).length : 0;
+      const noticeCount = d ? d.entries.filter((en) => en.kind === 'notice' || en.isNoticePlain).length : 0;
+      const isMixedThread = chatCount > 0 && noticeCount > 0;
+      const activeDetailFilter = isMixedThread ? (inboxState.detailFilter || 'all') : 'all';
+      const visibleEntries = d ? filterInboxDetailEntries(d.entries, activeDetailFilter) : [];
+      const detailFilterBarHtml = isMixedThread
+        ? `
+          <div class="yhn-ic-detail-bar">
+            <div class="yhn-inbox-seg yhn-inbox-seg-3" role="tablist">
+              <button type="button" class="yhn-inbox-seg-btn ${activeDetailFilter === 'chat' ? 'is-active' : ''}" data-inbox-detail-filter="chat">私信 (${chatCount})</button>
+              <button type="button" class="yhn-inbox-seg-btn ${activeDetailFilter === 'notice' ? 'is-active' : ''}" data-inbox-detail-filter="notice">系统通知 (${noticeCount})</button>
+              <button type="button" class="yhn-inbox-seg-btn ${activeDetailFilter === 'all' ? 'is-active' : ''}" data-inbox-detail-filter="all">全部</button>
+            </div>
+          </div>
+        `
+        : '';
       const startBadgeHtml = d
         ? (d.hasOlder && d.partnerId && d.entries.some((en) => en.id)
           ? `<div class="yhn-ic-start"><button type="button" class="yhn-ic-load-more" data-inbox-load-older="1" ${inboxState.busy ? 'disabled' : ''}>${inboxState.busy ? '加载中...' : '加载更早消息'}</button></div>`
@@ -6147,7 +6221,7 @@ ${parts.scriptsHtml || ''}
         : '';
       const bodyHtml = inboxState.loading || !d
         ? renderInboxChatSkeleton()
-        : `<div class="yhn-inbox-chat ${viewAnimCls}">${startBadgeHtml}${d.entries.map((e, idx) => {
+        : `<div class="yhn-inbox-chat ${viewAnimCls}">${startBadgeHtml}${visibleEntries.map(({ e, origIdx: idx }) => {
             if (e.kind === 'date') return `<div class="yhn-ic-date"><span>${escHtml(e.text)}</span></div>`;
             const isDelConfirm = e.id && inboxState.confirmSingleDelId === e.id;
             const msgTools = `
@@ -6211,11 +6285,13 @@ ${parts.scriptsHtml || ''}
           }).join('')}${newerBadgeHtml}</div>`;
 
       const hasDraft = !!String(inboxState.draftText || '').trim();
-      const detailFootHtml = renderInboxConfirmBar() || (d && d.composerFields
+      // 浏览「系统通知」子视图时不展示私信框，避免把回复系统通知误发给管理员 Clover(1000)
+      const showComposer = !!(d && d.composerFields && activeDetailFilter !== 'notice');
+      const detailFootHtml = renderInboxConfirmBar() || (showComposer
         ? `
           <form class="yhn-ic-composer" data-inbox-send-form="1">
             <div class="yhn-ic-composer-pill">
-              <textarea class="yhn-ic-input" rows="1" placeholder="发消息..." maxlength="2000" ${inboxState.busy ? 'disabled' : ''}></textarea>
+              <textarea class="yhn-ic-input" rows="1" placeholder="发消息给 ${escHtml(d.partnerName || '对方')}..." maxlength="2000" ${inboxState.busy ? 'disabled' : ''}></textarea>
               <button type="submit" class="yhn-ic-send-btn ${hasDraft ? 'is-ready' : ''}" aria-label="发送" title="发送消息" ${inboxState.busy || !hasDraft ? 'disabled' : ''}>${inboxState.busy ? '<span class="yhn-ic-send-spin"></span>' : INBOX_ICONS.send}</button>
             </div>
           </form>
@@ -6223,10 +6299,14 @@ ${parts.scriptsHtml || ''}
         : `
           <div class="yhn-inbox-foot">
             <button type="button" class="yhn-inbox-foot-btn" data-inbox-back="1">${INBOX_ICONS.back}<span>消息列表</span></button>
-            ${d && d.url ? `<a class="yhn-inbox-foot-primary" href="${escHtml(d.url)}" target="_blank"><span>原页查看</span>${INBOX_ICONS.external}</a>` : ''}
+            <div class="yhn-inbox-manage-right">
+              ${isMixedThread && d && d.composerFields ? `<button type="button" class="yhn-inbox-foot-btn" data-inbox-detail-filter="chat">给 ${escHtml(d.partnerName)} 发私信</button>` : ''}
+              ${d && d.url ? `<a class="yhn-inbox-foot-primary" href="${escHtml(d.url)}" target="_blank"><span>原页查看</span>${INBOX_ICONS.external}</a>` : ''}
+            </div>
           </div>
         `);
 
+      const adminHeadBadge = isAdminPartner ? '<span class="yhn-inbox-admin-tag">管理员</span>' : '';
       inboxOverlay.innerHTML = `
         <div class="yhn-inbox-box yhn-inbox-sheet">
           <div class="yhn-inbox-handle" aria-hidden="true"></div>
@@ -6234,8 +6314,8 @@ ${parts.scriptsHtml || ''}
             <button type="button" class="yhn-inbox-back" data-inbox-back="1">${INBOX_ICONS.back}<span>返回</span></button>
             <div class="yhn-inbox-title-wrap">
               ${d && d.partnerHref
-                ? `<a class="yhn-inbox-identity is-link" href="${escHtml(d.partnerHref)}" target="_blank"><span class="yhn-inbox-head-ava ${isSysPartner ? 'is-sys' : ''}" ${partnerAvaBg ? `style="background:${partnerAvaBg}"` : ''}>${partnerAvaInner}</span><span class="yhn-inbox-identity-txt"><span class="yhn-inbox-title">${escHtml(d.partnerName)}</span>${d.partnerUid ? `<span class="yhn-inbox-uid-sub">${escHtml(d.partnerUid)}</span>` : ''}</span></a>`
-                : `<span class="yhn-inbox-identity"><span class="yhn-inbox-head-ava ${isSysPartner ? 'is-sys' : ''}" ${partnerAvaBg ? `style="background:${partnerAvaBg}"` : ''}>${partnerAvaInner}</span><span class="yhn-inbox-identity-txt"><span class="yhn-inbox-title">${escHtml(d ? d.partnerName : '消息详情')}</span>${d && d.partnerUid ? `<span class="yhn-inbox-uid-sub">${escHtml(d.partnerUid)}</span>` : ''}</span></span>`}
+                ? `<a class="yhn-inbox-identity is-link" href="${escHtml(d.partnerHref)}" target="_blank"><span class="yhn-inbox-head-ava ${isSysPartner ? 'is-sys' : ''}" ${partnerAvaBg ? `style="background:${partnerAvaBg}"` : ''}>${partnerAvaInner}</span><span class="yhn-inbox-identity-txt"><span class="yhn-inbox-title">${escHtml(d.partnerName)}${adminHeadBadge}</span>${d.partnerUid ? `<span class="yhn-inbox-uid-sub">${escHtml(d.partnerUid)}</span>` : ''}</span></a>`
+                : `<span class="yhn-inbox-identity"><span class="yhn-inbox-head-ava ${isSysPartner ? 'is-sys' : ''}" ${partnerAvaBg ? `style="background:${partnerAvaBg}"` : ''}>${partnerAvaInner}</span><span class="yhn-inbox-identity-txt"><span class="yhn-inbox-title">${escHtml(d ? d.partnerName : '消息详情')}${adminHeadBadge}</span>${d && d.partnerUid ? `<span class="yhn-inbox-uid-sub">${escHtml(d.partnerUid)}</span>` : ''}</span></span>`}
             </div>
             <div class="yhn-inbox-head-acts">
               ${d && d.url ? `<a class="yhn-inbox-icon-btn" href="${escHtml(d.url)}" target="_blank" title="在原页打开（支持传图）">${INBOX_ICONS.external}</a>` : ''}
@@ -6243,6 +6323,7 @@ ${parts.scriptsHtml || ''}
               <button type="button" class="yhn-inbox-icon-btn" data-close-inbox="1" title="关闭">${INBOX_ICONS.close}</button>
             </div>
           </div>
+          ${detailFilterBarHtml}
           <div class="yhn-inbox-body">${bodyHtml}</div>
           ${detailFootHtml}
         </div>
@@ -6287,10 +6368,15 @@ ${parts.scriptsHtml || ''}
     const allSelected = selectableIds.length > 0 && selectableIds.every((id) => inboxState.selectedIds.has(id));
     const selectedCount = inboxState.selectedIds.size;
 
+    const displayItems = inboxState.managing
+      ? inboxState.items.map((m, i) => ({ ...m, _origIdx: i, _groupedCount: m.msgCount || 1 }))
+      : groupInboxConversationRows(inboxState.items);
+
     const listHtml = inboxState.loading
       ? renderInboxListSkeleton()
-      : (inboxState.items.length
-        ? `<div class="yhn-inbox-list ${viewAnimCls}">${inboxState.items.map((m, idx) => {
+      : (displayItems.length
+        ? `<div class="yhn-inbox-list ${viewAnimCls}">${displayItems.map((m) => {
+            const idx = m._origIdx;
             const checked = m.id && inboxState.selectedIds.has(m.id);
             const isSentRow = !!m.isSentLatest;
             const sysActor = m.isSystem && m.sysParsed ? m.sysParsed : null;
@@ -6298,6 +6384,7 @@ ${parts.scriptsHtml || ''}
               ? sysActor.actor
               : (m.from || (m.isSystem ? '系统通知' : (isSentRow ? '已发送消息' : '站内信')));
             const useMonogram = !!(sysActor || (!m.isSystem && m.from));
+            const isAdminRow = !m.isSystem && isInboxAdminAccount(m.uidNum, m.from);
             const avatarBg = useMonogram ? getInboxAvatarColor(displayName) : '';
             const avatarInner = useMonogram
               ? escHtml(displayName.slice(0, 1))
@@ -6306,6 +6393,7 @@ ${parts.scriptsHtml || ''}
               ? `<span class="yhn-inbox-ava-sub is-sent" title="我发出的消息">${INBOX_ICONS.outArrow}</span>`
               : (sysActor ? `<span class="yhn-inbox-ava-sub is-sys" title="系统通知">${INBOX_ICONS.bellSm}</span>` : '');
             const previewStr = sysActor ? sysActor.action : m.text;
+            const badgeCnt = m._groupedCount || m.msgCount || 1;
             return `
               <button type="button" class="yhn-inbox-row ${m.unread ? 'is-unread' : ''} ${checked ? 'is-selected' : ''}" data-inbox-open="${idx}">
                 <span class="yhn-inbox-lead-slot">
@@ -6320,7 +6408,7 @@ ${parts.scriptsHtml || ''}
                 <span class="yhn-inbox-row-main">
                   <span class="yhn-inbox-row-top">
                     <span class="yhn-inbox-from">
-                      ${escHtml(displayName)}${!sysActor && m.uid ? `<span class="yhn-inbox-uid">${escHtml(m.uid)}</span>` : ''}${sysActor ? `<span class="yhn-inbox-row-tag ${sysActor.tone}">${escHtml(sysActor.tag)}</span>` : ''}${m.msgCount > 1 ? `<span class="yhn-inbox-msgcnt">${m.msgCount}</span>` : ''}
+                      ${escHtml(displayName)}${!sysActor && m.uid ? `<span class="yhn-inbox-uid">${escHtml(m.uid)}</span>` : ''}${isAdminRow ? '<span class="yhn-inbox-admin-tag">管理员</span>' : ''}${sysActor ? `<span class="yhn-inbox-row-tag ${sysActor.tone}">${escHtml(sysActor.tag)}</span>` : ''}${badgeCnt > 1 ? `<span class="yhn-inbox-msgcnt">${badgeCnt}</span>` : ''}
                     </span>
                     <span class="yhn-inbox-time-wrap" title="${escHtml(m.fullTime)}"><span class="yhn-inbox-time">${escHtml(m.time)}</span>${INBOX_ICONS.chevronRight}</span>
                   </span>
@@ -6554,6 +6642,17 @@ ${parts.scriptsHtml || ''}
         } catch (_) {}
       }
       inboxState.detail = detail;
+      const hasChatBbl = detail.entries.some((en) => en.kind === 'bubble' && !en.isNoticePlain);
+      const hasNoticeEn = detail.entries.some((en) => en.kind === 'notice' || en.isNoticePlain);
+      if (!scrollToBottom) {
+        if (hasChatBbl && hasNoticeEn) {
+          inboxState.detailFilter = item.isSystem ? 'notice' : 'chat';
+        } else {
+          inboxState.detailFilter = 'all';
+        }
+      } else if (hasChatBbl && hasNoticeEn) {
+        inboxState.detailFilter = 'chat';
+      }
       if (item.unread) {
         item.unread = false;
         if (inboxState.unreadCount > 0) {
@@ -8322,6 +8421,15 @@ ${endNoticeStyle}</style>
           inboxState.busy = false;
           renderInboxModal();
         }
+        return;
+      }
+      const detailFilterBtn = e.target.closest('[data-inbox-detail-filter]');
+      if (detailFilterBtn && inboxState.view === 'detail') {
+        inboxState.detailFilter = detailFilterBtn.dataset.inboxDetailFilter || 'all';
+        inboxState.activeMsgIdx = -1;
+        inboxState.confirmSingleDelId = '';
+        inboxState.scrollMode = inboxState.detailFilter === 'chat' ? 'bottom' : 'anchor';
+        renderInboxModal();
         return;
       }
       const tabBtn = e.target.closest('[data-inbox-tab]');
@@ -11438,6 +11546,28 @@ ${endNoticeStyle}</style>
       background: rgba(118, 118, 128, 0.12);
     }
     .yhn-inbox-seg-4 .yhn-inbox-seg-btn { padding: 4px 10px; font-size: 12.5px; }
+    .yhn-inbox-seg-3 .yhn-inbox-seg-btn { padding: 4px 11px; font-size: 12px; }
+    .yhn-ic-detail-bar {
+      display: flex;
+      justify-content: center;
+      padding: 7px 14px;
+      border-bottom: 1px solid var(--yhn-border);
+      background: rgba(118, 118, 128, 0.03);
+      flex-shrink: 0;
+    }
+    .yhn-inbox-admin-tag {
+      display: inline-flex;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 0.5px 6px;
+      border-radius: 999px;
+      margin-left: 5px;
+      vertical-align: 1px;
+      color: #7c3aed;
+      background: rgba(124, 58, 237, 0.12);
+    }
+    #yh-next-app.yhn-dark .yhn-inbox-admin-tag { color: #c4b5fd; background: rgba(139, 92, 246, 0.24); }
     @media (max-width: 400px) {
       .yhn-inbox-seg-4 .yhn-inbox-seg-btn { padding: 4px 8px; font-size: 12px; }
     }
