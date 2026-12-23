@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.11-beta.14
+// @version      1.11.11-beta.15
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.14';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.15';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -5506,6 +5506,102 @@ ${parts.scriptsHtml || ''}
     return kept;
   }
 
+  // 组合 API 标题缓存：用列表页(messagelist.aspx)里的真实标题补全 #chatList 中缺失标题的旧版「原因：」系统气泡
+  const inboxTitleCache = new Map();
+
+  function upgradePlainNoticeWithTitle(entry, title) {
+    const t = String(title || '').trim();
+    if (!t) return entry;
+    const rawBody = String(entry.plainText || '').trim();
+    const reasonMatch = rawBody.match(/^原因[:：]\s*([\s\S]*)$/);
+    const reason = reasonMatch ? reasonMatch[1].trim() : rawBody;
+    let headName = '';
+    let headAction = '';
+    let head = t;
+    const rewardM = t.match(/^(?:恭喜[，,]?\s*)?([^\s，,]+?)\s*奖励(?:了您)?\s*(\d+)\s*个?妖晶/);
+    const rmbM = t.match(/系统向您入款\s*RMB[:：]?\s*([0-9.]+)/i);
+    if (rewardM) {
+      headName = rewardM[1];
+      headAction = `奖励了您 ${rewardM[2]} 妖晶`;
+      head = `${headName} ${headAction}`;
+    } else if (rmbM) {
+      headName = '系统';
+      headAction = `入款 RMB ${rmbM[1]}`;
+      head = `系统入款 RMB ${rmbM[1]}`;
+    } else {
+      const sp = parseSystemRowSummary(t);
+      if (sp) {
+        headName = sp.actor;
+        headAction = sp.action;
+      }
+    }
+    const rows = [];
+    if (reason) rows.push({ k: '说明', vHtml: escHtml(reason) });
+    return {
+      kind: 'notice',
+      id: entry.id,
+      sender: entry.sender,
+      dateKey: entry.dateKey,
+      minute: entry.minute,
+      readonly: entry.readonly,
+      head,
+      headName,
+      headAction,
+      postTitle: '',
+      quoteHtml: '',
+      leadHtml: '',
+      subHtml: '',
+      bodyHtml: !reason && !reasonMatch && rawBody && rawBody !== t ? entry.html : '',
+      opponentHtml: '',
+      rows,
+      actions: [],
+      bodyFallback: '',
+      plainText: reason ? `${head}（${reason}）` : head,
+      time: entry.time,
+      isAnchor: entry.isAnchor
+    };
+  }
+
+  function applyCachedTitlesToDetail(detail) {
+    if (!detail || !Array.isArray(detail.entries)) return false;
+    let changed = false;
+    detail.entries = detail.entries.map((en) => {
+      if (en.kind === 'bubble' && en.isNoticePlain && en.id) {
+        const cached = inboxTitleCache.get(String(en.id));
+        if (cached) {
+          changed = true;
+          return upgradePlainNoticeWithTitle(en, cached);
+        }
+      }
+      return en;
+    });
+    return changed;
+  }
+
+  async function hydrateInboxNoticeEntries(detail) {
+    if (!detail || !Array.isArray(detail.entries) || !detail.partnerId) return;
+    const missing = detail.entries.filter((en) => en.kind === 'bubble' && en.isNoticePlain && en.id && !inboxTitleCache.has(String(en.id)));
+    if (!missing.length) return;
+    const missingSet = new Set(missing.map((en) => String(en.id)));
+    const keyParam = isInboxAdminAccount(detail.partnerId, detail.partnerName) ? '1000' : detail.partnerId;
+    try {
+      // 并行最多查前 3 页带 key 的收件箱列表，为裸露的「原因：」系统消息补齐真实标题
+      for (let p = 1; p <= 3 && missingSet.size > 0; p++) {
+        const parsed = await fetchInboxPageRaw('0', '', p, keyParam);
+        parsed.items.forEach((it) => {
+          if (it.id && it.text) {
+            inboxTitleCache.set(String(it.id), it.text);
+            missingSet.delete(String(it.id));
+          }
+        });
+        if (p >= parsed.totalPages) break;
+      }
+      if (inboxState.detail === detail && applyCachedTitlesToDetail(detail)) {
+        renderInboxModal();
+      }
+    } catch (_) {}
+  }
+
   async function inboxPostAction(url, params = {}) {
     const tokenRes = await fetch(`${location.origin}/bbs/messagelist_del.aspx?action=csrftoken`, {
       credentials: 'same-origin',
@@ -5609,6 +5705,7 @@ ${parts.scriptsHtml || ''}
       const sysParsed = isSystem ? parseSystemRowSummary(text) : null;
       const msgCount = parseInt(a.getAttribute('data-message-count') || '1', 10) || 1;
       if (text) {
+        if (id && isSystem) inboxTitleCache.set(String(id), text);
         items.push({
           id, href, text,
           from: from || (isSystem ? '系统' : ''),
@@ -6335,7 +6432,7 @@ ${parts.scriptsHtml || ''}
             const isSelected = inboxState.activeMsgIdx === idx || isDelConfirm;
             const runCls = `${e.runStart !== false ? 'is-run-start' : ''} ${e.runEnd !== false ? 'is-run-end' : ''}`;
             return `
-              <div class="yhn-ic-msg ${e.isNoticePlain ? 'is-sys-note' : (e.isOut ? 'is-out' : 'is-in')} ${runCls} ${isSelected ? 'is-selected' : ''}" data-inbox-msg-idx="${idx}">
+              <div class="yhn-ic-msg ${e.isNoticePlain ? 'is-sys-note' : (e.isOut ? 'is-out' : 'is-in')} ${runCls} ${e.isAnchor ? 'is-anchor' : ''} ${isSelected ? 'is-selected' : ''}" data-inbox-msg-idx="${idx}">
                 <div class="yhn-ic-bubble">${e.html}</div>
                 ${(e.runEnd !== false || isSelected) ? `<div class="yhn-ic-meta-row"><span class="yhn-ic-time">${escHtml(e.time)}</span>${msgTools}</div>` : ''}
               </div>
@@ -6406,8 +6503,13 @@ ${parts.scriptsHtml || ''}
         if (mode === 'anchor') {
           const anchor = bodyEl.querySelector('.is-anchor');
           requestAnimationFrame(() => {
-            if (anchor) anchor.scrollIntoView({ block: 'center', behavior: 'auto' });
-            else bodyEl.scrollTop = bodyEl.scrollHeight;
+            if (anchor) {
+              anchor.scrollIntoView({ block: 'center', behavior: 'auto' });
+              anchor.classList.add('yhn-ic-anchor-pulse');
+              setTimeout(() => anchor.classList.remove('yhn-ic-anchor-pulse'), 1400);
+            } else {
+              bodyEl.scrollTop = bodyEl.scrollHeight;
+            }
           });
         } else if (mode === 'bottom') {
           requestAnimationFrame(() => { bodyEl.scrollTop = bodyEl.scrollHeight; });
@@ -6456,7 +6558,7 @@ ${parts.scriptsHtml || ''}
               : (m.isSystem ? INBOX_ICONS.bell : INBOX_ICONS.paperPlane);
             const cornerBadge = isSentRow && useMonogram
               ? `<span class="yhn-inbox-ava-sub is-sent" title="我发出的消息">${INBOX_ICONS.outArrow}</span>`
-              : (sysActor ? `<span class="yhn-inbox-ava-sub is-sys" title="系统通知">${INBOX_ICONS.bellSm}</span>` : '');
+              : '';
             const previewStr = sysActor ? sysActor.action : m.text;
             const badgeCnt = m._groupedCount || m.msgCount || 1;
             return `
@@ -6699,13 +6801,14 @@ ${parts.scriptsHtml || ''}
             const fragDoc = parseHtmlToDoc(`<div id="chatList">${histData.html}</div>`);
             const fullParsed = parseInboxDetailDoc(fragDoc, detail.partnerName, detail.url);
             if (fullParsed.entries.length) {
-              const targetId = String(detail.messageId || '');
+              const targetId = String(item.id || detail.messageId || '');
               const matched = targetId && fullParsed.entries.find((en) => String(en.id) === targetId);
               if (matched) {
-                matched.isAnchor = true;
+                fullParsed.entries.forEach((en) => { en.isAnchor = String(en.id) === targetId; });
                 detail.entries = fullParsed.entries;
               } else if (classicAnchor) {
                 // 防止管理员 Clover(1000) 等高频账号的新近系统通知把点击的历史私信顶出首屏：保留当前锚点消息置顶展示
+                fullParsed.entries.forEach((en) => { en.isAnchor = false; });
                 detail.entries = [{ ...classicAnchor, isAnchor: true }, ...fullParsed.entries];
               } else {
                 detail.entries = fullParsed.entries;
@@ -6717,6 +6820,13 @@ ${parts.scriptsHtml || ''}
             }
           }
         } catch (_) {}
+      }
+      // 同步命中已有缓存标题（秒级将「原因：感谢支持 / 原因：」升级为完整通知卡）
+      applyCachedTitlesToDetail(detail);
+      // 精准锚定用户点击的该条消息
+      const clickedId = String(item.id || detail.messageId || '');
+      if (clickedId && detail.entries.some((en) => String(en.id) === clickedId)) {
+        detail.entries.forEach((en) => { en.isAnchor = String(en.id) === clickedId; });
       }
       inboxState.detail = detail;
       const hasChatBbl = detail.entries.some((en) => en.kind === 'bubble' && !en.isNoticePlain);
@@ -6740,6 +6850,8 @@ ${parts.scriptsHtml || ''}
       inboxState.loading = false;
       inboxState.scrollMode = scrollToBottom ? 'bottom' : 'anchor';
       renderInboxModal();
+      // 后台静默组合查询列表标题接口，补全尚未命中的旧版系统通知卡片
+      hydrateInboxNoticeEntries(detail);
     } catch (e) {
       console.error('[Yaohuo Kit] openInboxConversation error:', e);
       inboxState.loading = false;
@@ -8522,7 +8634,8 @@ ${endNoticeStyle}</style>
         inboxState.detailFilter = detailFilterBtn.dataset.inboxDetailFilter || 'all';
         inboxState.activeMsgIdx = -1;
         inboxState.confirmSingleDelId = '';
-        inboxState.scrollMode = inboxState.detailFilter === 'chat' ? 'bottom' : 'anchor';
+        // 切换子视图时，若目标视图包含当前锚点消息则居中定位，否则自动定位到最新一条（底部）
+        inboxState.scrollMode = 'anchor';
         renderInboxModal();
         return;
       }
@@ -12260,6 +12373,15 @@ ${endNoticeStyle}</style>
     .yhn-ic-date { text-align: center; margin: 14px 0 6px; }
     .yhn-ic-date span { font-size: 11px; font-weight: 500; color: var(--yhn-text-muted); background: rgba(118, 118, 128, 0.10); padding: 2px 10px; border-radius: 999px; }
     #yh-next-app.yhn-dark .yhn-ic-date span { background: rgba(255, 255, 255, 0.08); }
+    @keyframes yhnInboxAnchorPulse {
+      0% { box-shadow: 0 0 0 0 rgba(0, 122, 255, 0.42); }
+      60% { box-shadow: 0 0 0 6px rgba(0, 122, 255, 0.14); }
+      100% { box-shadow: 0 0 0 0 rgba(0, 122, 255, 0); }
+    }
+    .yhn-ic-msg.yhn-ic-anchor-pulse .yhn-ic-bubble,
+    .yhn-ic-notice.yhn-ic-anchor-pulse {
+      animation: yhnInboxAnchorPulse 1.2s ease-out;
+    }
     .yhn-ic-msg { display: flex; flex-direction: column; max-width: 80%; gap: 3px; margin-top: 10px; }
     .yhn-ic-msg:not(.is-run-start) { margin-top: 3px; }
     .yhn-ic-msg.is-in { align-self: flex-start; align-items: flex-start; }
