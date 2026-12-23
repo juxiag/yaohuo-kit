@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.11-beta.21
+// @version      1.11.12-beta.7
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.21';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.12-beta.7';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1153,7 +1153,20 @@
       appRoot.classList.toggle(`yhn-style-${s}`, (state.config.uiStyle || 'default') === s);
     });
     const fontScaleMap = { compact: '0.93', normal: '1', comfort: '1.07', large: '1.15' };
+    const fontPxMap = {
+      compact: { title: '19px', body: '15px', comment: '14px', mbTitle: '18px', mbBody: '15px', mbComment: '14px' },
+      normal:  { title: '21px', body: '16px', comment: '15px', mbTitle: '19px', mbBody: '16px', mbComment: '15px' },
+      comfort: { title: '22px', body: '17px', comment: '16px', mbTitle: '20px', mbBody: '17px', mbComment: '16px' },
+      large:   { title: '24px', body: '18px', comment: '17px', mbTitle: '22px', mbBody: '18px', mbComment: '17px' }
+    };
+    const fp = fontPxMap[state.config.fontSize] || fontPxMap.normal;
     appRoot.style.setProperty('--yhn-font-scale', fontScaleMap[state.config.fontSize] || '1');
+    appRoot.style.setProperty('--yhn-fs-title', fp.title);
+    appRoot.style.setProperty('--yhn-fs-body', fp.body);
+    appRoot.style.setProperty('--yhn-fs-comment', fp.comment);
+    appRoot.style.setProperty('--yhn-fs-mb-title', fp.mbTitle);
+    appRoot.style.setProperty('--yhn-fs-mb-body', fp.mbBody);
+    appRoot.style.setProperty('--yhn-fs-mb-comment', fp.mbComment);
     if (state.config.customBgColor) {
       document.body.style.backgroundColor = state.config.customBgColor;
     }
@@ -3538,8 +3551,15 @@
           color: ${dark ? '#f8fafc' : '#111827'} !important;
           text-shadow: none !important;
           overflow: hidden !important;
-          font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif !important;
+          font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif !important;
           -webkit-font-smoothing: auto;
+          -moz-osx-font-smoothing: auto;
+          text-rendering: auto;
+        }
+        @supports (-webkit-touch-callout: none) {
+          html, body {
+            -webkit-font-smoothing: antialiased;
+          }
         }
         button, input, select, textarea, .ubb-wys, .select_label {
           font-family: inherit !important;
@@ -3602,7 +3622,7 @@
         .select_label {
           background-color: ${dark ? '#1e2530' : '#ffffff'} !important;
           color: ${dark ? '#f1f5f9' : '#111827'} !important;
-          font-size: 13.5px !important;
+          font-size: 13px !important;
           opacity: 1 !important;
         }
         .select_label.select_label-placeholder {
@@ -3611,7 +3631,7 @@
           padding: 0 24px 0 10px !important;
           background-color: transparent !important;
           color: ${dark ? '#f1f5f9' : '#111827'} !important;
-          font-size: 13.5px !important;
+          font-size: 13px !important;
           font-weight: 500 !important;
           opacity: 1 !important;
         }
@@ -3638,7 +3658,7 @@
           align-items: center !important;
           gap: 6px !important;
           white-space: nowrap !important;
-          font-size: 13.5px !important;
+          font-size: 14px !important;
           font-weight: 500 !important;
           color: ${dark ? '#f1f5f9' : '#111827'} !important;
           cursor: pointer !important;
@@ -3651,7 +3671,7 @@
           border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
           border-radius: 8px !important;
           padding: 0 10px !important;
-          font-size: 13.5px !important;
+          font-size: 14px !important;
           font-weight: 500 !important;
           opacity: 1 !important;
           vertical-align: middle !important;
@@ -3707,7 +3727,7 @@
           padding: 12px 14px !important;
           color: ${dark ? '#f8fafc' : '#111827'} !important;
           background: transparent !important;
-          font-size: 14.5px !important;
+          font-size: 15px !important;
           line-height: 1.65 !important;
         }
         .ubb-wys.is-empty::before {
@@ -3743,9 +3763,9 @@
           border: none !important;
           background: ${dark ? '#0a84ff' : '#007aff'} !important;
           color: #ffffff !important;
-          font-size: 13.5px !important;
+          font-size: 14px !important;
           font-weight: 600 !important;
-          letter-spacing: 0.02em !important;
+          letter-spacing: 0 !important;
           text-shadow: none !important;
           background-image: none !important;
           transform: none !important;
@@ -3869,7 +3889,7 @@
           border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
           background: ${dark ? '#11161d' : '#f8fafc'} !important;
           color: ${dark ? '#f8fafc' : '#111827'} !important;
-          font-size: 13.5px !important;
+          font-size: 14px !important;
           outline: none !important;
         }
         .ubb-pop.dlg input:focus {
@@ -3946,7 +3966,7 @@
             height: 38px !important;
             padding: 0 14px !important;
             border-radius: 10px !important;
-            font-size: 13.5px !important;
+            font-size: 14px !important;
           }
         }
       `;
@@ -7079,7 +7099,7 @@ ${parts.scriptsHtml || ''}
   .yhn-end-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 9px 14px; margin-bottom: 14px; border-radius: 10px; font-size: 13px; line-height: 1.5; border: 1px solid #e2e8f0; background: #f8fafc; color: #1e293b; }
   .yhn-end-notice.is-ended { align-items: flex-start; background: linear-gradient(90deg, rgba(245,158,11,0.11), rgba(245,158,11,0.04)); border-color: rgba(217,119,6,0.24); color: #78350f; }
   .yhn-end-notice.is-edited { background: linear-gradient(90deg, rgba(37,99,235,0.065), rgba(37,99,235,0.02)); border-color: rgba(37,99,235,0.18); color: #1e293b; }
-  .yhn-end-badge { flex-shrink: 0; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; letter-spacing: 0.02em; white-space: nowrap; background: #f1f5f9; color: #64748b; }
+  .yhn-end-badge { flex-shrink: 0; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; letter-spacing: 0; white-space: nowrap; background: #f1f5f9; color: #64748b; }
   .yhn-end-notice.is-ended .yhn-end-badge { background: #d97706; color: #fff; margin-top: 1px; }
   .yhn-end-notice.is-edited .yhn-end-badge { background: rgba(37,99,235,0.12); color: #2563eb; }
   .yhn-end-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -7102,8 +7122,8 @@ ${parts.scriptsHtml || ''}
   @page { margin: 14mm; }
   body {
     max-width: 820px; margin: 0 auto; padding: 24px 18px 48px;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    font-size: 14.5px; line-height: 1.75; color: #1e293b; background: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif;
+    font-size: 15px; line-height: 1.75; color: #1e293b; background: #fff;
   }
   h1 { font-size: 22px; margin: 0 0 10px; line-height: 1.4; }
   .post-meta { font-size: 13px; color: #64748b; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0; margin-bottom: 18px; }
@@ -7112,7 +7132,7 @@ ${parts.scriptsHtml || ''}
   .post-body img.ubbemoji, .reply-body img.ubbemoji { display: inline; vertical-align: middle; }
   pre.CodeContainer, pre {
     background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 12px;
-    overflow-x: auto; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-all;
+    overflow-x: auto; font-size: 13px; line-height: 1.55; white-space: pre-wrap; word-break: break-all;
     break-inside: avoid;
   }
   .CopyButton, .reply-quote-chat { display: none !important; }
@@ -7125,7 +7145,7 @@ ${parts.scriptsHtml || ''}
   .meta { font-size: 12px; color: #94a3b8; }
   .badge { font-size: 11px; padding: 0 5px; border-radius: 4px; background: rgba(37,99,235,0.12); color: #2563eb; font-weight: 600; }
   .floor { margin-left: auto; font-size: 12px; color: #64748b; background: #f1f5f9; padding: 1px 7px; border-radius: 10px; }
-  .reply-quote { background: #f8fafc; border-left: 3px solid #2563eb; padding: 5px 10px; margin: 0 0 6px; font-size: 12.5px; color: #64748b; }
+  .reply-quote { background: #f8fafc; border-left: 3px solid #2563eb; padding: 5px 10px; margin: 0 0 6px; font-size: 13px; color: #64748b; }
   .rq-ph { font-style: normal; font-size: 11px; padding: 0 4px; margin-right: 4px; border-radius: 3px; background: rgba(37,99,235,0.1); color: #2563eb; }
 ${endNoticeStyle}</style>
 </head>
@@ -9305,9 +9325,10 @@ ${endNoticeStyle}</style>
       --yhn-bg: #f1f5f9;
       --yhn-card: #ffffff;
       --yhn-card-alt: #f8fafc;
-      --yhn-text: #1e293b;
-      --yhn-text-sub: #64748b;
-      --yhn-text-muted: #94a3b8;
+      --yhn-text: #1d1d1f;
+      --yhn-text-body: #1d1d1f;
+      --yhn-text-sub: #52525b;
+      --yhn-text-muted: #71717a;
       --yhn-nick: #2b6cb0;
       --yhn-nick-op: #1d4ed8;
       --yhn-border: #e2e8f0;
@@ -9318,24 +9339,120 @@ ${endNoticeStyle}</style>
       --yhn-quote-bg: #f8fafc;
       --yhn-shadow: 0 2px 12px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.03);
       --yhn-font-scale: 1;
-      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", Roboto, "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+      --yhn-fs-title: 21px;
+      --yhn-fs-body: 16px;
+      --yhn-fs-comment: 15px;
+      --yhn-fs-mb-title: 19px;
+      --yhn-fs-mb-body: 16px;
+      --yhn-fs-mb-comment: 15px;
+      --yhn-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-family: var(--yhn-font-sans);
       font-size: 14px;
       line-height: 1.65;
       color: var(--yhn-text);
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: auto;
+      -moz-osx-font-smoothing: auto;
+      text-rendering: auto;
       font-kerning: normal;
     }
+    @supports (-webkit-touch-callout: none) {
+      #yh-next-app {
+        -webkit-font-smoothing: antialiased;
+      }
+    }
+    /* 全站统一原站与 Modern 页字体及清晰度（覆盖首页/新帖/板块/收藏/我的地盘/信箱，不触碰图标字体与 code/pre） */
+    :root {
+      --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif;
+      --c-text-3: #6e6e73;
+    }
+    @media (prefers-color-scheme: dark) {
+      html.yh-theme-system { --c-text-3: #98989d; }
+    }
+    html.yh-theme-dark { --c-text-3: #98989d; }
+    html body,
+    html .list,
+    html .listdata,
+    html .line1,
+    html .line2,
+    html .title,
+    html .top,
+    html .top2,
+    html input,
+    html textarea,
+    html select,
+    html button {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif !important;
+      -webkit-font-smoothing: auto;
+      text-rendering: auto;
+      text-shadow: none !important;
+    }
+    html body a {
+      text-shadow: none !important;
+    }
+    html .list,
+    html .listdata,
+    html .line1,
+    html .line2,
+    html .favlist-page .vh-group {
+      letter-spacing: 0 !important;
+    }
+    html .list,
+    html .listdata,
+    html .line1,
+    html .line2 {
+      color: #1d1d1f;
+    }
+    html .list a,
+    html .listdata a,
+    html .line1 a.topic-link,
+    html .line2 a.topic-link {
+      color: #1d4ed8;
+    }
+    html .list a:hover,
+    html .listdata a:hover,
+    html .line1 a.topic-link:hover,
+    html .line2 a.topic-link:hover {
+      color: #1e40af;
+    }
+    html a.topic-link:visited,
+    html div.list a:visited,
+    html .listdata a:visited {
+      color: #6e6e73 !important;
+    }
+    @media (prefers-color-scheme: dark) {
+      html.yh-theme-system .list,
+      html.yh-theme-system .listdata,
+      html.yh-theme-system .line1,
+      html.yh-theme-system .line2 { color: #e5e5ea; }
+      html.yh-theme-system .list a,
+      html.yh-theme-system .listdata a,
+      html.yh-theme-system .line1 a.topic-link,
+      html.yh-theme-system .line2 a.topic-link { color: #60a5fa; }
+      html.yh-theme-system a.topic-link:visited,
+      html.yh-theme-system div.list a:visited,
+      html.yh-theme-system .listdata a:visited { color: #8e8e93 !important; }
+    }
+    html.yh-theme-dark .list,
+    html.yh-theme-dark .listdata,
+    html.yh-theme-dark .line1,
+    html.yh-theme-dark .line2 { color: #e5e5ea; }
+    html.yh-theme-dark .list a,
+    html.yh-theme-dark .listdata a,
+    html.yh-theme-dark .line1 a.topic-link,
+    html.yh-theme-dark .line2 a.topic-link { color: #60a5fa; }
+    html.yh-theme-dark a.topic-link:visited,
+    html.yh-theme-dark div.list a:visited,
+    html.yh-theme-dark .listdata a:visited { color: #8e8e93 !important; }
     #yh-next-app, #yh-next-app * { box-sizing: border-box; }
     #yh-next-app a { font-size: inherit; }
     #yh-next-app.yhn-dark {
       --yhn-bg: #0f141a;
       --yhn-card: #18202a;
       --yhn-card-alt: #1f2a37;
-      --yhn-text: #e6edf3;
-      --yhn-text-sub: #8b949e;
-      --yhn-text-muted: #6e7681;
+      --yhn-text: #f5f5f7;
+      --yhn-text-body: #e5e5ea;
+      --yhn-text-sub: #98989d;
+      --yhn-text-muted: #636366;
       --yhn-nick: #79c0ff;
       --yhn-nick-op: #58a6ff;
       --yhn-border: #2a3441;
@@ -9364,8 +9481,10 @@ ${endNoticeStyle}</style>
     }
     .yhn-dock {
       position: fixed;
-      left: 50%;
-      transform: translateX(-50%);
+      left: 0;
+      right: 0;
+      margin: 0 auto;
+      width: max-content;
       bottom: calc(12px + env(safe-area-inset-bottom, 0px));
       z-index: 99980;
       display: none;
@@ -9374,7 +9493,7 @@ ${endNoticeStyle}</style>
       padding: 5px 8px;
       max-width: calc(100vw - 16px);
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.88);
+      background: rgba(255, 255, 255, 0.94);
       backdrop-filter: blur(14px) saturate(160%);
       -webkit-backdrop-filter: blur(14px) saturate(160%);
       border: 1px solid rgba(15, 23, 42, 0.09);
@@ -9489,7 +9608,7 @@ ${endNoticeStyle}</style>
       border-radius: 7px;
       color: var(--yhn-text);
       text-decoration: none !important;
-      font-size: 12.5px !important;
+      font-size: 13px !important;
       line-height: 1.5;
       white-space: nowrap;
       outline: none;
@@ -9517,7 +9636,7 @@ ${endNoticeStyle}</style>
       background: var(--yhn-card-alt);
       color: var(--yhn-text);
       font-family: inherit;
-      font-size: 12.5px;
+      font-size: 13px;
       outline: none;
       box-sizing: border-box;
     }
@@ -9540,9 +9659,9 @@ ${endNoticeStyle}</style>
     .yhn-dock-search button:hover { background: rgba(37, 99, 235, 0.18); }
     .yhn-dock-search-pop {
       position: fixed;
-      left: 50%;
-      right: auto;
-      transform: translateX(-50%);
+      left: 0;
+      right: 0;
+      margin: 0 auto;
       bottom: calc(62px + env(safe-area-inset-bottom, 0px));
       width: min(360px, calc(100vw - 24px));
       padding: 10px;
@@ -9552,10 +9671,10 @@ ${endNoticeStyle}</style>
     .yhn-dock-search-pop input[type="search"] { width: auto; flex: 1; min-width: 0; }
     .yhn-dock-more-pop {
       position: fixed;
-      left: 50%;
-      transform: translateX(-50%);
+      left: 0;
+      right: 0;
+      margin: 0 auto;
       bottom: calc(62px + env(safe-area-inset-bottom, 0px));
-      right: auto;
       width: min(320px, calc(100vw - 24px));
       min-width: 0;
       padding: 12px;
@@ -9568,7 +9687,7 @@ ${endNoticeStyle}</style>
       font-size: 11px;
       font-weight: 600;
       color: var(--yhn-text-muted);
-      letter-spacing: 0.04em;
+      letter-spacing: 0;
       padding: 0 2px;
     }
     .yhn-dock-more-grid {
@@ -9603,9 +9722,9 @@ ${endNoticeStyle}</style>
     @media (min-width: 769px) {
       .yhn-dock-search-pop {
       position: fixed;
-      left: 50%;
-      right: auto;
-      transform: translateX(-50%);
+      left: 0;
+      right: 0;
+      margin: 0 auto;
       bottom: calc(62px + env(safe-area-inset-bottom, 0px));
       width: min(360px, calc(100vw - 24px));
       padding: 10px;
@@ -9623,7 +9742,7 @@ ${endNoticeStyle}</style>
         height: 30px !important;
         min-height: 30px !important;
         padding: 0 8px !important;
-        font-size: 12.5px !important;
+        font-size: 13px !important;
       }
       .yhn-dock-drop { height: 30px; }
       /* 手机端搜索框浮在屏幕顶部居中，彻底避开软键盘与左右边缘裁切 */
@@ -9652,9 +9771,8 @@ ${endNoticeStyle}</style>
       background: transparent;
       overflow-y: auto; overflow-anchor: none; display: none; justify-content: center; align-items: flex-start;
       padding: 24px 16px 80px; box-sizing: border-box;
-      animation: yhn-fade-in 0.16s ease-out;
     }
-    /* 将毛玻璃背景抽离到 ::before，采用亮色冰雾玻璃（仿 macOS 亮色磨砂），同时避免父容器建立 fixed 包含块 */
+    /* 将毛玻璃背景抽离到 ::before，采用亮色冰雾玻璃（仿 macOS 亮色磨砂），同时避免父容器建立 fixed 包含块与动画合成层 */
     .yhn-post-detail::before {
       content: '';
       position: fixed;
@@ -9664,6 +9782,7 @@ ${endNoticeStyle}</style>
       background: rgba(248, 250, 252, 0.52);
       backdrop-filter: blur(6px) saturate(170%);
       -webkit-backdrop-filter: blur(6px) saturate(170%);
+      animation: yhn-fade-in 0.16s ease-out;
     }
     #yh-next-app.yhn-dark .yhn-post-detail::before {
       background: rgba(9, 13, 20, 0.48);
@@ -9720,11 +9839,13 @@ ${endNoticeStyle}</style>
       margin-left: auto; cursor: pointer; color: var(--yhn-primary); font-size: 12px;
       padding: 2px 8px; border-radius: 4px; background: var(--yhn-card-alt);
     }
-    .yhn-post-title { margin: 10px 0 8px; font-size: calc(21px * var(--yhn-font-scale, 1)); font-weight: 700; line-height: 1.38; letter-spacing: -0.01em; color: var(--yhn-text); }
+    .yhn-post-title { margin: 10px 0 8px; font-size: var(--yhn-fs-title, 21px); font-weight: 700; line-height: 1.38; letter-spacing: 0; color: var(--yhn-text); }
     .yhn-post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--yhn-text-sub); }
     .yhn-post-meta-stats { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
     .yhn-banner { margin-top: 10px; padding: 8px 12px; border-radius: 6px; background: var(--yhn-card-alt); font-size: 13px; }
-    .yhn-post-body { padding: 22px 24px; font-size: calc(15.5px * var(--yhn-font-scale, 1)); line-height: 1.82; word-break: break-word; color: var(--yhn-text); }
+    .yhn-post-body { padding: 22px 24px; font-size: var(--yhn-fs-body, 16px); line-height: 1.78; letter-spacing: 0; word-break: break-word; color: var(--yhn-text); background: var(--yhn-card); }
+    .yhn-post-content-body p { margin: 0 0 0.75em; }
+    .yhn-post-content-body p:last-child { margin-bottom: 0; }
     .yhn-end-notice {
       display: flex;
       align-items: center;
@@ -9765,7 +9886,7 @@ ${endNoticeStyle}</style>
       font-weight: 600;
       padding: 2px 8px;
       border-radius: 6px;
-      letter-spacing: 0.02em;
+      letter-spacing: 0;
       white-space: nowrap;
       background: var(--yhn-floor-bg);
       color: var(--yhn-text-sub);
@@ -9833,10 +9954,10 @@ ${endNoticeStyle}</style>
       border-radius: 3px;
       cursor: default;
     }
-    .yhn-comment-main .retext { font-size: calc(14.5px * var(--yhn-font-scale, 1)) !important; line-height: 1.74 !important; }
-    .yhn-html-body .replay-other { font-size: 12.5px !important; color: var(--yhn-primary); margin-right: 4px; }
-    .yhn-html-body .replay-other a { font-size: 12.5px !important; color: var(--yhn-primary); text-decoration: none; font-weight: 500; }
-    .yhn-html-body .recolon { font-size: 12.5px; color: var(--yhn-text-muted); margin-right: 4px; }
+    .yhn-comment-main .retext { font-size: var(--yhn-fs-comment, 15px) !important; line-height: 1.68 !important; }
+    .yhn-html-body .replay-other { font-size: 13px !important; color: var(--yhn-primary); margin-right: 4px; }
+    .yhn-html-body .replay-other a { font-size: 13px !important; color: var(--yhn-primary); text-decoration: none; font-weight: 500; }
+    .yhn-html-body .recolon { font-size: 13px; color: var(--yhn-text-muted); margin-right: 4px; }
 
     /* 妖火代码块与复制按钮样式（兼容列表页弹框无 ALL.css 场景） */
     .yhn-html-body pre.CodeContainer {
@@ -9920,7 +10041,7 @@ ${endNoticeStyle}</style>
       font-size: 12px;
       font-weight: 600;
       color: var(--yhn-text-sub);
-      letter-spacing: 0.01em;
+      letter-spacing: 0;
       user-select: none;
     }
     .yhn-attach-group-head svg {
@@ -10060,7 +10181,7 @@ ${endNoticeStyle}</style>
       align-items: center;
       padding: 1px 6px;
       border-radius: 5px;
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 700;
       letter-spacing: 0.03em;
       color: #475569;
@@ -10105,7 +10226,7 @@ ${endNoticeStyle}</style>
       margin-top: 2px;
       padding: 3px 8px;
       border-radius: 7px;
-      font-size: 11.5px;
+      font-size: 12px;
       line-height: 1.45;
       color: var(--yhn-text-sub);
       background: var(--yhn-card-alt);
@@ -10155,7 +10276,7 @@ ${endNoticeStyle}</style>
       background: rgba(37, 99, 235, 0.08) !important;
       border: 1px solid rgba(37, 99, 235, 0.18) !important;
       color: #1d4ed8 !important;
-      font-size: 12.5px !important;
+      font-size: 13px !important;
       font-weight: 600;
       text-decoration: none !important;
       white-space: nowrap;
@@ -10214,7 +10335,7 @@ ${endNoticeStyle}</style>
     .yhn-vote-title {
       font-size: 15px;
       font-weight: 600;
-      letter-spacing: -0.01em;
+      letter-spacing: 0;
       color: var(--yhn-text);
       line-height: 1.3;
     }
@@ -10348,7 +10469,7 @@ ${endNoticeStyle}</style>
       flex: 1;
     }
     .yhn-vote-idx {
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 500;
       color: var(--yhn-text-muted);
       font-variant-numeric: tabular-nums;
@@ -10384,6 +10505,7 @@ ${endNoticeStyle}</style>
       font-size: 14px;
       font-weight: 600;
       color: var(--yhn-text);
+      font-variant-numeric: tabular-nums;
     }
     .yhn-vote-res-row.is-leading .yhn-vote-pct {
       color: #007aff;
@@ -10397,6 +10519,7 @@ ${endNoticeStyle}</style>
       color: var(--yhn-text-muted);
       min-width: 34px;
       text-align: right;
+      font-variant-numeric: tabular-nums;
     }
     .yhn-vote-submit-btn {
       height: 30px;
@@ -10405,7 +10528,7 @@ ${endNoticeStyle}</style>
       border: none;
       background: #007aff;
       color: #fff;
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
@@ -10517,13 +10640,13 @@ ${endNoticeStyle}</style>
       font-weight: 600;
       line-height: 1.5;
       pointer-events: none;
-      letter-spacing: 0.02em;
+      letter-spacing: 0;
     }
     .yhn-tg-cap {
       position: absolute;
       left: 0; right: 0; bottom: 0;
       padding: 4px 8px;
-      font-size: 11.5px;
+      font-size: 12px;
       color: #fff;
       background: linear-gradient(transparent, rgba(0, 0, 0, 0.65));
       pointer-events: none;
@@ -10544,7 +10667,7 @@ ${endNoticeStyle}</style>
       justify-content: center;
       cursor: pointer;
       user-select: none;
-      letter-spacing: 0.5px;
+      letter-spacing: 0;
     }
     .yhn-tg-more-mask:hover { background: rgba(15, 23, 42, 0.68); }
     .yhn-tg-footer {
@@ -10552,7 +10675,7 @@ ${endNoticeStyle}</style>
       align-items: center;
       justify-content: space-between;
       padding: 7px 12px;
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--yhn-text-sub);
       background: var(--yhn-card-alt);
     }
@@ -10642,10 +10765,10 @@ ${endNoticeStyle}</style>
     .yhn-author-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .yhn-author-tools { display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
     .yhn-comment:hover > .yhn-author .yhn-author-tools { opacity: 1; }
-    .yhn-username { font-size: 13px; font-weight: 600; color: var(--yhn-nick); text-decoration: none; letter-spacing: 0.01em; }
+    .yhn-username { font-size: 13px; font-weight: 600; color: var(--yhn-nick); text-decoration: none; letter-spacing: 0; }
     .yhn-username.is-op { color: var(--yhn-nick-op); }
     .yhn-username:hover { text-decoration: underline; }
-    .yhn-uid, .yhn-date { font-size: 11.5px; color: var(--yhn-text-muted); font-variant-numeric: tabular-nums; }
+    .yhn-uid, .yhn-date { font-size: 12px; color: var(--yhn-text-muted); font-variant-numeric: tabular-nums; }
     .yhn-badge { font-size: 11px; padding: 1px 6px; border-radius: 4px; font-weight: 600; line-height: 1.3; white-space: nowrap; flex-shrink: 0; }
     .yhn-badge.op { color: var(--yhn-primary); background: rgba(37, 99, 235, 0.12); }
     .yhn-badge.dup { color: #ef4444; background: rgba(239, 68, 68, 0.12); }
@@ -10705,7 +10828,7 @@ ${endNoticeStyle}</style>
       background: var(--yhn-guide); transition: background 0.15s;
     }
     .yhn-expand-line:hover::after { background: var(--yhn-primary); }
-    .yhn-comment-main { flex: 1; min-width: 0; word-break: break-word; font-size: calc(14.5px * var(--yhn-font-scale, 1)); line-height: 1.74; color: var(--yhn-text); padding: 2px 0; }
+    .yhn-comment-main, .yhn-comment-text { flex: 1; min-width: 0; word-break: break-word; font-size: var(--yhn-fs-comment, 15px); line-height: 1.68; letter-spacing: 0; color: var(--yhn-text-body, var(--yhn-text)); padding: 2px 0; }
     .yhn-children { margin-top: 6px; padding-left: 4px; }
     .yhn-comment-main .reply-quote {
       background: var(--yhn-quote-bg) !important;
@@ -10714,7 +10837,7 @@ ${endNoticeStyle}</style>
       padding: 6px 10px !important;
       margin: 0 0 8px 0 !important;
       border-radius: 4px !important;
-      font-size: 12.5px !important;
+      font-size: 13px !important;
       line-height: 1.6 !important;
       color: var(--yhn-text-sub) !important;
     }
@@ -10760,7 +10883,7 @@ ${endNoticeStyle}</style>
     /* 相同/复读回复智能聚合胶囊 */
     .yhn-reply-header-left { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     .yhn-dup-summary {
-      font-size: 11.5px; padding: 2px 8px; border-radius: 12px;
+      font-size: 12px; padding: 2px 8px; border-radius: 12px;
       background: rgba(37, 99, 235, 0.1); color: var(--yhn-primary);
       cursor: pointer; user-select: none; font-weight: 500;
     }
@@ -10789,11 +10912,11 @@ ${endNoticeStyle}</style>
     }
     .yhn-dup-row {
       display: flex; align-items: center; gap: 8px; padding: 4px 2px;
-      font-size: 12.5px; border-bottom: 1px dashed var(--yhn-border);
+      font-size: 13px; border-bottom: 1px dashed var(--yhn-border);
     }
     .yhn-dup-row:last-child { border-bottom: none; }
     .yhn-dup-row .yhn-floor { margin-left: auto; }
-    .yhn-dup-reply { font-size: 11.5px; padding: 1px 6px; }
+    .yhn-dup-reply { font-size: 12px; padding: 1px 6px; }
     .yhn-eat-summary {
       font-size: 12px;
       padding: 2px 9px;
@@ -10843,7 +10966,7 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-dark .yhn-eat-bar:hover { background: rgba(255, 255, 255, 0.06); }
     .yhn-eat-badge {
       flex-shrink: 0;
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 600;
       padding: 2px 9px;
       border-radius: 999px;
@@ -10861,12 +10984,12 @@ ${endNoticeStyle}</style>
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--yhn-text-muted);
     }
     .yhn-eat-toggle {
       flex-shrink: 0;
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 500;
       color: var(--yhn-primary);
       white-space: nowrap;
@@ -10883,7 +11006,7 @@ ${endNoticeStyle}</style>
       gap: 8px;
       padding: 7px 14px;
       border-bottom: 1px solid var(--yhn-border);
-      font-size: 12.5px;
+      font-size: 13px;
     }
     .yhn-eat-row:last-child { border-bottom: none; }
     .yhn-eat-word {
@@ -10899,7 +11022,7 @@ ${endNoticeStyle}</style>
     }
     .yhn-eat-row .yhn-date { margin-left: auto; }
     .yhn-expand-btn {
-      position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+      position: absolute; left: 0; right: 0; margin: 0 auto; width: max-content; bottom: 12px;
       padding: 4px 16px; border-radius: 16px; background: var(--yhn-card);
       border: 1px solid var(--yhn-primary); color: var(--yhn-primary); cursor: pointer; font-size: 13px;
       box-shadow: var(--yhn-shadow);
@@ -11003,7 +11126,7 @@ ${endNoticeStyle}</style>
       line-height: 28px !important;
       padding: 0 24px 0 10px !important;
       background-color: transparent !important;
-      font-size: 13.5px !important;
+      font-size: 14px !important;
       font-weight: 500 !important;
     }
     .yhn-native-mounted .select_expand,
@@ -11034,7 +11157,7 @@ ${endNoticeStyle}</style>
       pointer-events: auto !important;
       user-select: text !important;
       color: var(--yhn-text) !important;
-      font-size: 14.5px !important;
+      font-size: 15px !important;
       padding: 12px 14px !important;
       line-height: 1.65 !important;
     }
@@ -11064,9 +11187,9 @@ ${endNoticeStyle}</style>
       border: none !important;
       background: #007aff !important;
       color: #ffffff !important;
-      font-size: 13.5px !important;
+      font-size: 14px !important;
       font-weight: 600 !important;
-      letter-spacing: 0.02em !important;
+      letter-spacing: 0 !important;
       text-shadow: none !important;
       background-image: none !important;
       transform: none !important;
@@ -11202,7 +11325,7 @@ ${endNoticeStyle}</style>
     }
     .yhn-emoji-studio.is-open .yhn-es-card {
       opacity: 1;
-      transform: translateY(0) scale(1);
+      transform: none;
     }
     #yh-next-app.yhn-dark .yhn-es-card {
       background: rgba(24, 28, 36, 0.92);
@@ -11233,7 +11356,7 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-dark .yhn-es-tabs { background: rgba(255, 255, 255, 0.07); }
     .yhn-es-title {
       padding: 4px 10px;
-      font-size: 13.5px;
+      font-size: 14px;
       font-weight: 600;
       color: var(--yhn-text);
     }
@@ -11457,7 +11580,7 @@ ${endNoticeStyle}</style>
         height: 38px !important;
         padding: 0 14px !important;
         border-radius: 10px !important;
-        font-size: 13.5px !important;
+        font-size: 14px !important;
       }
       .yhn-es-backdrop { background: rgba(15, 23, 42, 0.30); backdrop-filter: blur(2px); }
       .yhn-es-card {
@@ -11572,7 +11695,7 @@ ${endNoticeStyle}</style>
     }
     .yhn-pr-popover.is-visible {
       opacity: 1;
-      transform: translateY(-50%) translateX(0);
+      transform: translateY(-50%);
     }
     #yh-next-app.yhn-dark .yhn-pr-popover {
       background: rgba(28, 32, 42, 0.92);
@@ -11583,7 +11706,7 @@ ${endNoticeStyle}</style>
       display: flex;
       align-items: center;
       gap: 6px;
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--yhn-text);
       white-space: nowrap;
       overflow: hidden;
@@ -11654,7 +11777,7 @@ ${endNoticeStyle}</style>
     }
     .yhn-pr-count,
     .yhn-pr-floor {
-      font-size: 10.5px;
+      font-size: 11px;
       line-height: 1.2;
       color: var(--yhn-text-sub);
       font-variant-numeric: tabular-nums;
@@ -11702,7 +11825,7 @@ ${endNoticeStyle}</style>
       display: flex;
       align-items: center;
       gap: 8px;
-      font-size: 13.5px;
+      font-size: 14px;
     }
     .yhn-mb-scrubber-title { font-weight: 700; }
     .yhn-mb-scrubber-info {
@@ -11760,8 +11883,7 @@ ${endNoticeStyle}</style>
       will-change: transform, opacity;
     }
     .yhn-preview-toolbar {
-      position: fixed; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); left: 50%;
-      transform: translateX(-50%); z-index: 100065;
+      position: fixed; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); left: 0; right: 0; margin: 0 auto; width: max-content; z-index: 100065;
       display: inline-flex; align-items: center; gap: 6px;
       padding: 5px 10px; border-radius: 999px;
       background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(8px);
@@ -11919,9 +12041,7 @@ ${endNoticeStyle}</style>
       height: min(650px, 82dvh);
       max-height: min(760px, 86dvh);
       border-radius: 20px;
-      background: rgba(255, 255, 255, 0.95);
-      backdrop-filter: blur(28px) saturate(190%);
-      -webkit-backdrop-filter: blur(28px) saturate(190%);
+      background: var(--yhn-card);
       border: 1px solid rgba(15, 23, 42, 0.08);
       box-shadow: 0 28px 68px rgba(15, 23, 42, 0.22), 0 2px 8px rgba(15, 23, 42, 0.06);
       display: flex;
@@ -11933,10 +12053,10 @@ ${endNoticeStyle}</style>
     }
     .yhn-modal-mask.is-open .yhn-inbox-box.yhn-inbox-sheet {
       opacity: 1;
-      transform: translateY(0) scale(1);
+      transform: none;
     }
     #yh-next-app.yhn-dark .yhn-inbox-box.yhn-inbox-sheet {
-      background: rgba(28, 28, 30, 0.95);
+      background: #1c1c1e;
       border-color: rgba(255, 255, 255, 0.11);
       box-shadow: 0 28px 68px rgba(0, 0, 0, 0.65);
     }
@@ -11957,9 +12077,9 @@ ${endNoticeStyle}</style>
       padding-left: 2px;
     }
     .yhn-inbox-brand-title {
-      font-size: 16.5px;
+      font-size: 17px;
       font-weight: 700;
-      letter-spacing: -0.01em;
+      letter-spacing: 0;
       color: var(--yhn-text);
     }
     .yhn-inbox-seg {
@@ -11970,7 +12090,7 @@ ${endNoticeStyle}</style>
       border-radius: 10px;
       background: rgba(118, 118, 128, 0.12);
     }
-    .yhn-inbox-seg-4 .yhn-inbox-seg-btn { padding: 4px 10px; font-size: 12.5px; }
+    .yhn-inbox-seg-4 .yhn-inbox-seg-btn { padding: 4px 10px; font-size: 13px; }
     .yhn-inbox-seg-3 .yhn-inbox-seg-btn { padding: 4px 11px; font-size: 12px; }
     .yhn-ic-detail-bar {
       display: flex;
@@ -12004,7 +12124,7 @@ ${endNoticeStyle}</style>
       border: none;
       background: transparent;
       color: var(--yhn-text-sub);
-      font-size: 13.5px;
+      font-size: 14px;
       font-weight: 500;
       padding: 5px 12px;
       border-radius: 8px;
@@ -12034,6 +12154,7 @@ ${endNoticeStyle}</style>
       font-size: 11px;
       font-weight: 600;
       line-height: 1;
+      font-variant-numeric: tabular-nums;
     }
     .yhn-inbox-head-acts { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .yhn-inbox-icon-btn {
@@ -12095,7 +12216,7 @@ ${endNoticeStyle}</style>
       border: none;
       background: transparent;
       color: var(--yhn-text);
-      font-size: 13.5px;
+      font-size: 14px;
       outline: none;
     }
     .yhn-inbox-search-clear {
@@ -12117,7 +12238,7 @@ ${endNoticeStyle}</style>
       border: none;
       background: transparent;
       color: #007aff;
-      font-size: 13.5px;
+      font-size: 14px;
       font-weight: 600;
       cursor: pointer;
       padding: 4px 6px;
@@ -12135,7 +12256,7 @@ ${endNoticeStyle}</style>
     }
     .yhn-inbox-manage-tip {
       padding: 6px 14px;
-      font-size: 11.5px;
+      font-size: 12px;
       color: var(--yhn-text-muted);
       background: rgba(0, 122, 255, 0.05);
       border-bottom: 1px solid var(--yhn-border);
@@ -12143,7 +12264,7 @@ ${endNoticeStyle}</style>
     }
     #yh-next-app.yhn-dark .yhn-inbox-manage-tip { background: rgba(10, 132, 255, 0.10); }
     .yhn-inbox-filters { display: flex; align-items: center; gap: 6px; }
-    .yhn-inbox-sublabel { font-size: 12.5px; color: var(--yhn-text-muted); font-weight: 500; }
+    .yhn-inbox-sublabel { font-size: 13px; color: var(--yhn-text-muted); font-weight: 500; }
     .yhn-inbox-subacts { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
     .yhn-inbox-text-btn {
       border: none;
@@ -12176,7 +12297,7 @@ ${endNoticeStyle}</style>
       border: none;
       background: rgba(118, 118, 128, 0.10);
       color: var(--yhn-text-sub);
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 500;
       padding: 4px 12px;
       border-radius: 999px;
@@ -12295,7 +12416,7 @@ ${endNoticeStyle}</style>
     .yhn-inbox-row-tag {
       display: inline-flex;
       align-items: center;
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 600;
       padding: 0.5px 6px;
       border-radius: 999px;
@@ -12331,7 +12452,7 @@ ${endNoticeStyle}</style>
       flex-shrink: 0;
     }
     .yhn-ic-compose-lbl {
-      font-size: 13.5px;
+      font-size: 14px;
       font-weight: 500;
       color: var(--yhn-text-muted);
       flex-shrink: 0;
@@ -12354,7 +12475,7 @@ ${endNoticeStyle}</style>
       flex-shrink: 0;
     }
     .yhn-ic-compose-chips-lbl {
-      font-size: 11.5px;
+      font-size: 12px;
       color: var(--yhn-text-muted);
       flex-shrink: 0;
     }
@@ -12413,7 +12534,7 @@ ${endNoticeStyle}</style>
       border: none;
       background: transparent;
       color: var(--yhn-text);
-      font-size: 14.5px;
+      font-size: 15px;
       line-height: 1.6;
       resize: none;
       outline: none;
@@ -12425,7 +12546,7 @@ ${endNoticeStyle}</style>
       border: none;
       background: #007aff;
       color: #fff;
-      font-size: 13.5px;
+      font-size: 14px;
       font-weight: 600;
       padding: 7px 18px;
       border-radius: 999px;
@@ -12463,14 +12584,14 @@ ${endNoticeStyle}</style>
     .yhn-inbox-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
     .yhn-inbox-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .yhn-inbox-from { font-size: 14px; font-weight: 600; color: var(--yhn-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .yhn-inbox-uid { font-size: 11.5px; font-weight: 400; color: var(--yhn-text-muted); margin-left: 4px; }
+    .yhn-inbox-uid { font-size: 12px; font-weight: 400; color: var(--yhn-text-muted); margin-left: 4px; }
     .yhn-inbox-msgcnt {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       min-width: 18px;
       height: 16px;
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 600;
       color: #007aff;
       background: rgba(0, 122, 255, 0.11);
@@ -12488,7 +12609,7 @@ ${endNoticeStyle}</style>
       flex-shrink: 0;
     }
     .yhn-inbox-time-wrap svg { opacity: 0.45; }
-    .yhn-inbox-time { font-size: 12px; color: var(--yhn-text-muted); }
+    .yhn-inbox-time { font-size: 12px; color: var(--yhn-text-muted); font-variant-numeric: tabular-nums; }
     .yhn-inbox-preview { display: block; font-size: 13px; line-height: 1.42; color: var(--yhn-text-sub); min-width: 0; }
     .yhn-inbox-row.is-unread .yhn-inbox-preview { color: var(--yhn-text); font-weight: 450; }
     .yhn-inbox-text {
@@ -12509,7 +12630,7 @@ ${endNoticeStyle}</style>
     }
     .yhn-inbox-empty-ico { color: var(--yhn-text-muted); opacity: 0.45; margin-bottom: 4px; }
     .yhn-inbox-empty-title { font-size: 15px; font-weight: 600; color: var(--yhn-text); }
-    .yhn-inbox-empty-sub { font-size: 12.5px; color: var(--yhn-text-muted); max-width: 240px; line-height: 1.5; }
+    .yhn-inbox-empty-sub { font-size: 13px; color: var(--yhn-text-muted); max-width: 240px; line-height: 1.5; }
     /* 详情页顶栏（iOS Messages 居中身份胶囊） */
     .yhn-inbox-back {
       display: inline-flex;
@@ -12562,7 +12683,7 @@ ${endNoticeStyle}</style>
       line-height: 1.15;
     }
     .yhn-inbox-title { font-size: 14px; font-weight: 600; color: var(--yhn-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .yhn-inbox-uid-sub { font-size: 10.5px; color: var(--yhn-text-muted); margin-top: 1px; }
+    .yhn-inbox-uid-sub { font-size: 11px; color: var(--yhn-text-muted); margin-top: 1px; }
     /* 聊天流与 iMessage 气泡 */
     .yhn-inbox-chat { padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 0; }
     .yhn-ic-date { text-align: center; margin: 14px 0 6px; }
@@ -12584,16 +12705,17 @@ ${endNoticeStyle}</style>
     .yhn-ic-bubble {
       padding: 9px 14px;
       border-radius: 18px;
-      font-size: 14px;
-      line-height: 1.5;
+      font-size: var(--yhn-fs-comment, 15px);
+      line-height: 1.68;
+      letter-spacing: 0;
       word-break: break-word;
       background: #e9e9eb;
-      color: #111827;
+      color: var(--yhn-text-body, var(--yhn-text));
       cursor: pointer;
       transition: filter 0.12s ease, transform 0.12s ease;
     }
     .yhn-ic-bubble:active { transform: scale(0.985); }
-    #yh-next-app.yhn-dark .yhn-ic-bubble { background: #2c2c2e; color: #f8fafc; }
+    #yh-next-app.yhn-dark .yhn-ic-bubble { background: #2c2c2e; color: var(--yhn-text-body, #f5f5f7); }
     .yhn-ic-msg.is-in .yhn-ic-bubble { border-bottom-left-radius: 5px; }
     .yhn-ic-msg.is-in:not(.is-run-start) .yhn-ic-bubble { border-top-left-radius: 6px; }
     .yhn-ic-msg.is-out .yhn-ic-bubble { background: #007aff; color: #fff; border-bottom-right-radius: 5px; }
@@ -12601,7 +12723,7 @@ ${endNoticeStyle}</style>
     .yhn-ic-msg.is-out:not(.is-run-start) .yhn-ic-bubble { border-top-right-radius: 6px; }
     .yhn-ic-msg.is-out .yhn-ic-bubble a { color: #fff; text-decoration: underline; }
     .yhn-ic-msg.is-sys-note { align-self: center; align-items: center; max-width: 92%; }
-    .yhn-ic-msg.is-sys-note .yhn-ic-bubble { background: rgba(118, 118, 128, 0.10); color: var(--yhn-text-sub); font-size: 12.5px; border-radius: 12px; }
+    .yhn-ic-msg.is-sys-note .yhn-ic-bubble { background: rgba(118, 118, 128, 0.10); color: var(--yhn-text-sub); font-size: 13px; border-radius: 12px; }
     #yh-next-app.yhn-dark .yhn-ic-msg.is-sys-note .yhn-ic-bubble { background: rgba(255, 255, 255, 0.08); }
     .yhn-ic-bubble a { color: #007aff; }
     .yhn-ic-bubble img.yhn-ic-inline-img { display: inline-block; width: 22px; height: 22px; vertical-align: -4px; margin: 0 2px; border-radius: 3px; }
@@ -12636,7 +12758,7 @@ ${endNoticeStyle}</style>
     }
     .yhn-ic-tool-btn:hover { background: rgba(118, 118, 128, 0.12); color: var(--yhn-text); }
     .yhn-ic-tool-btn.is-danger { background: rgba(255, 59, 48, 0.14); color: #ff3b30; font-weight: 600; }
-    .yhn-ic-time { font-size: 11px; color: var(--yhn-text-muted); padding: 0 4px; }
+    .yhn-ic-time { font-size: 11px; color: var(--yhn-text-muted); padding: 0 4px; font-variant-numeric: tabular-nums; }
     /* 系统通知卡（Apple Notification Card） */
     .yhn-ic-notice {
       width: 100%;
@@ -12678,7 +12800,7 @@ ${endNoticeStyle}</style>
     .yhn-ic-notice-ava.is-sys { background: rgba(0, 122, 255, 0.14); color: #007aff; }
     #yh-next-app.yhn-dark .yhn-ic-notice-ava.is-sys { background: rgba(10, 132, 255, 0.22); color: #60a5fa; }
     .yhn-ic-notice-head-col { flex: 1; min-width: 0; }
-    .yhn-ic-notice-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--yhn-text); }
+    .yhn-ic-notice-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 14px; font-weight: 600; color: var(--yhn-text); }
     .yhn-ic-notice-name { color: var(--yhn-text); font-weight: 600; }
     .yhn-ic-notice-pill {
       font-size: 11px;
@@ -12701,7 +12823,7 @@ ${endNoticeStyle}</style>
       display: flex;
       align-items: center;
       gap: 7px;
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--yhn-text-sub);
       padding: 7px 10px;
       border-radius: 10px;
@@ -12727,13 +12849,13 @@ ${endNoticeStyle}</style>
       cursor: pointer;
     }
     #yh-next-app.yhn-dark .yhn-ic-notice-quote { background: rgba(10, 132, 255, 0.12); border-left-color: #0a84ff; }
-    .yhn-ic-notice-lead { font-size: 13.5px; font-weight: 500; color: var(--yhn-text); line-height: 1.5; }
-    .yhn-ic-notice-sub { font-size: 12.5px; color: var(--yhn-text-sub); line-height: 1.5; }
+    .yhn-ic-notice-lead { font-size: 14px; font-weight: 500; color: var(--yhn-text); line-height: 1.5; }
+    .yhn-ic-notice-sub { font-size: 13px; color: var(--yhn-text-sub); line-height: 1.5; }
     .yhn-ic-notice-rows { margin: 0; display: flex; flex-direction: column; gap: 5px; }
     .yhn-ic-notice-row { display: flex; gap: 8px; font-size: 13px; }
     .yhn-ic-notice-row dt { color: var(--yhn-text-muted); flex-shrink: 0; min-width: 48px; }
     .yhn-ic-notice-row dd { margin: 0; color: var(--yhn-text); word-break: break-word; }
-    .yhn-ic-notice-body { font-size: 13.5px; line-height: 1.55; color: var(--yhn-text); word-break: break-word; }
+    .yhn-ic-notice-body { font-size: 14px; line-height: 1.55; color: var(--yhn-text); word-break: break-word; }
     .yhn-ic-notice-bar {
       display: flex;
       border-top: 1px solid var(--yhn-border);
@@ -12746,7 +12868,7 @@ ${endNoticeStyle}</style>
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 13.5px;
+      font-size: 14px;
       font-weight: 500;
       color: #007aff !important;
       text-decoration: none;
@@ -12772,7 +12894,7 @@ ${endNoticeStyle}</style>
       border: none;
       background: #ff3b30;
       color: #fff;
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 600;
       padding: 6px 14px;
       border-radius: 999px;
@@ -12791,9 +12913,9 @@ ${endNoticeStyle}</style>
       background: rgba(255, 59, 48, 0.07);
       flex-shrink: 0;
     }
-    .yhn-inbox-confirm-txt { font-size: 12.5px; font-weight: 500; color: #ff3b30; }
+    .yhn-inbox-confirm-txt { font-size: 13px; font-weight: 500; color: #ff3b30; }
     .yhn-inbox-confirm-acts { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-    .yhn-ic-start { text-align: center; padding: 2px 0 8px; font-size: 11.5px; color: var(--yhn-text-muted); }
+    .yhn-ic-start { text-align: center; padding: 2px 0 8px; font-size: 12px; color: var(--yhn-text-muted); }
     .yhn-ic-load-more {
       border: 1px solid var(--yhn-border);
       background: var(--yhn-card);
@@ -12899,7 +13021,7 @@ ${endNoticeStyle}</style>
       border: 1px solid var(--yhn-border);
       background: var(--yhn-card);
       color: var(--yhn-text);
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 500;
       padding: 6px 12px;
       border-radius: 999px;
@@ -12921,7 +13043,7 @@ ${endNoticeStyle}</style>
       font-weight: 600;
       text-decoration: none;
     }
-    .yhn-inbox-page-info { font-size: 12.5px; font-weight: 500; color: var(--yhn-text-muted); }
+    .yhn-inbox-page-info { font-size: 13px; font-weight: 500; color: var(--yhn-text-muted); }
     /* 底部导航栏飞鸽未读小红点 */
     .yhn-dock-inbox-item { position: relative; }
     .yhn-dock-badge {
@@ -12938,6 +13060,7 @@ ${endNoticeStyle}</style>
       font-weight: 700;
       line-height: 15px;
       text-align: center;
+      font-variant-numeric: tabular-nums;
       box-shadow: 0 1px 3px rgba(255, 59, 48, 0.4);
       pointer-events: none;
     }
@@ -12964,7 +13087,7 @@ ${endNoticeStyle}</style>
         flex-shrink: 0;
       }
       .yhn-inbox-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
-      #yh-next-app .yhn-dock .yhn-dock-item { padding: 0 7px; font-size: 12.5px; }
+      #yh-next-app .yhn-dock .yhn-dock-item { padding: 0 7px; font-size: 13px; }
     }
 
     .yhn-b64-tip {
@@ -12975,7 +13098,7 @@ ${endNoticeStyle}</style>
     .yhn-b64-res { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 
     .yhn-msgs {
-      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 100100;
+      position: fixed; left: 0; right: 0; margin: 0 auto; width: max-content; bottom: 24px; z-index: 100100;
       display: flex; flex-direction: column; gap: 8px; pointer-events: none; max-width: 90vw;
     }
     .yhn-msg { padding: 9px 18px; border-radius: 8px; color: #fff; font-size: 13px; box-shadow: var(--yhn-shadow); background: #3370ff; text-align: center; word-break: break-word; }
@@ -13033,7 +13156,7 @@ ${endNoticeStyle}</style>
     }
     .yhn-reward-title {
       font-weight: 600;
-      letter-spacing: -0.01em;
+      letter-spacing: 0;
     }
     .yhn-reward-floor {
       font-size: 12px;
@@ -13172,12 +13295,12 @@ ${endNoticeStyle}</style>
       user-select: none;
     }
     #yh-next-app.yhn-style-reddit .yhn-author { margin-bottom: 0; }
-    #yh-next-app.yhn-style-reddit .yhn-username { font-size: 13px; font-weight: 700; color: var(--yhn-nick); }
+    #yh-next-app.yhn-style-reddit .yhn-username { font-size: 13px; font-weight: 600; color: var(--yhn-nick); }
     #yh-next-app.yhn-style-reddit .yhn-username.is-op { color: var(--yhn-nick-op); }
     #yh-next-app.yhn-style-reddit .yhn-date { color: var(--yhn-date-rd); font-size: 12px; }
     #yh-next-app.yhn-style-reddit .yhn-date::before { content: "• "; opacity: 0.7; }
     #yh-next-app.yhn-style-reddit .yhn-badge.op {
-      background: rgba(0, 122, 255, 0.12); color: #007aff; border-radius: 999px; padding: 1px 7px; font-size: 10.5px; font-weight: 600;
+      background: rgba(0, 122, 255, 0.12); color: #007aff; border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600;
     }
     #yh-next-app.yhn-style-reddit.yhn-dark .yhn-badge.op {
       background: rgba(10, 132, 255, 0.22); color: #60a5fa;
@@ -13186,7 +13309,7 @@ ${endNoticeStyle}</style>
       background: var(--yhn-floor-bg);
       color: var(--yhn-text-sub);
       border: 1px solid var(--yhn-border);
-      font-size: 10.5px;
+      font-size: 11px;
       padding: 1px 7px;
     }
     /* 左侧主干竖线：仅当有子回复（.has-children）时绘制，单条无子回复不画线，且不可折叠 */
@@ -13252,7 +13375,7 @@ ${endNoticeStyle}</style>
       background: transparent;
       color: var(--yhn-primary);
       padding: 0 4px;
-      font-size: 12.5px;
+      font-size: 13px;
     }
     #yh-next-app.yhn-style-reddit .yhn-display-type {
       background: rgba(118, 118, 128, 0.12);
@@ -13338,7 +13461,7 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-style-minimal .yhn-comment-main {
       font-size: 15px;
       line-height: 1.85;
-      letter-spacing: 0.02em;
+      letter-spacing: 0;
     }
     #yh-next-app.yhn-style-minimal .yhn-expand-line::after {
       width: 0;
@@ -13353,7 +13476,7 @@ ${endNoticeStyle}</style>
       color: var(--yhn-text-sub);
       border: 1px solid var(--yhn-border);
       padding: 1px 7px;
-      font-size: 10.5px;
+      font-size: 11px;
     }
     #yh-next-app.yhn-style-minimal .yhn-comment.yhn-level-0:hover {
       background: transparent;
@@ -13421,8 +13544,8 @@ ${endNoticeStyle}</style>
       transition: border-color 0.15s, background 0.15s;
     }
     .yhn-save-item:hover { border-color: var(--yhn-primary); background: var(--yhn-card); }
-    .yhn-save-item b { font-size: 13.5px; color: var(--yhn-text); }
-    .yhn-save-item span { font-size: 11.5px; color: var(--yhn-text-sub); line-height: 1.4; }
+    .yhn-save-item b { font-size: 14px; color: var(--yhn-text); }
+    .yhn-save-item span { font-size: 12px; color: var(--yhn-text-sub); line-height: 1.4; }
 
     /* 移动端正文下方元数据与操作栏（桌面端隐藏，手机端常显时间 + 回复/上下文/隐藏） */
     .yhn-mb-meta-bar { display: none; }
@@ -13449,12 +13572,14 @@ ${endNoticeStyle}</style>
         gap: 10px;
       }
       .yhn-post-header { padding: 14px 14px 10px; }
-      .yhn-post-title { font-size: calc(18.5px * var(--yhn-font-scale, 1)); }
-      .yhn-post-body { padding: 14px; font-size: calc(15px * var(--yhn-font-scale, 1)); line-height: 1.78; }
+      .yhn-post-title { font-size: var(--yhn-fs-mb-title, 19px); line-height: 1.36; }
+      .yhn-post-body { padding: 14px; font-size: var(--yhn-fs-mb-body, 16px); line-height: 1.72; }
+      .yhn-comment-main, .yhn-comment-text, .yhn-ic-bubble { font-size: var(--yhn-fs-mb-comment, 15px); line-height: 1.65; }
+      .yhn-comment-main .retext { font-size: var(--yhn-fs-mb-comment, 15px) !important; line-height: 1.65 !important; }
       .yhn-post-meta { gap: 4px 6px; font-size: 12px; }
-      .yhn-post-meta-stats { width: 100%; font-size: 11.5px; color: var(--yhn-text-muted); margin-top: 2px; }
-      .yhn-end-notice { padding: 7px 10px; gap: 4px 8px; font-size: 12.5px; border-radius: 8px; }
-      .yhn-end-time { margin-left: 0; font-size: 11.5px; width: 100%; }
+      .yhn-post-meta-stats { width: 100%; font-size: 12px; color: var(--yhn-text-muted); margin-top: 2px; }
+      .yhn-end-notice { padding: 7px 10px; gap: 4px 8px; font-size: 13px; border-radius: 8px; }
+      .yhn-end-time { margin-left: 0; font-size: 12px; width: 100%; }
       .yhn-end-notice.is-edited {
         display: grid;
         grid-template-columns: auto minmax(0, 1fr);
@@ -13474,7 +13599,7 @@ ${endNoticeStyle}</style>
         grid-column: 1 / -1;
         width: auto;
         margin-left: 0;
-        font-size: 11.5px;
+        font-size: 12px;
         line-height: 1.4;
       }
       .yhn-end-notice.is-edited .yhn-end-time::before { content: '· '; }
@@ -13497,11 +13622,11 @@ ${endNoticeStyle}</style>
         flex-wrap: wrap;
         gap: 6px 10px;
         margin-top: 4px;
-        font-size: 11.5px;
+        font-size: 12px;
         line-height: 1.4;
         color: var(--yhn-text-muted);
       }
-      .yhn-mb-date { white-space: nowrap; }
+      .yhn-mb-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
       .yhn-mb-acts { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
       .yhn-mb-act { cursor: pointer; user-select: none; color: var(--yhn-text-sub); }
       .yhn-mb-act.primary { color: var(--yhn-primary); font-weight: 600; }
@@ -13616,7 +13741,7 @@ ${endNoticeStyle}</style>
         width: auto;
         min-width: 50px;
         padding: 0 9px;
-        font-size: 11.5px;
+        font-size: 12px;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
       }
@@ -13627,7 +13752,7 @@ ${endNoticeStyle}</style>
       .yhn-tab { padding: 7px 8px; font-size: 13px; }
       .yhn-setting-content { padding: 10px 12px; }
       .yhn-row { flex-wrap: wrap; gap: 8px; }
-      .yhn-radio-group span { padding: 4px 7px; font-size: 12.5px; }
+      .yhn-radio-group span { padding: 4px 7px; font-size: 13px; }
       .yhn-save-grid { grid-template-columns: 1fr; }
       .yhn-preview-nav { width: 38px; height: 54px; font-size: 28px; }
       .yhn-preview-nav.prev { left: 8px; }
