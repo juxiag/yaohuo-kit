@@ -10640,7 +10640,8 @@ ${endNoticeStyle}</style>
 
     .yhn-user-tag { font-size: 12px; padding: 0 6px; border-radius: 4px; background: rgba(245, 74, 69, 0.12); color: var(--yhn-danger); }
     .yhn-tag-del { margin-left: 4px; cursor: pointer; font-weight: bold; }
-    .yhn-add-tag { font-size: 12px; color: var(--yhn-primary); cursor: pointer; opacity: 0; transition: opacity 0.15s; }
+    .yhn-add-tag { font-size: 12px; color: var(--yhn-text-muted); cursor: pointer; opacity: 0; transition: opacity 0.15s, color 0.15s; }
+    .yhn-add-tag:hover { color: var(--yhn-primary); }
     .yhn-add-tag.visible, .yhn-author:hover .yhn-add-tag, .yhn-post-meta:hover .yhn-add-tag { opacity: 1; }
     .yhn-member-tags {
       margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: rgba(127, 127, 127, 0.08);
@@ -10689,57 +10690,64 @@ ${endNoticeStyle}</style>
     .yhn-dup-reply { font-size: 11.5px; padding: 1px 6px; }
     .yhn-eat-summary {
       font-size: 12px;
-      padding: 2px 8px;
+      padding: 2px 9px;
       border-radius: 999px;
-      background: rgba(249, 115, 22, 0.12);
-      color: #c2410c;
+      background: rgba(118, 118, 128, 0.11);
+      color: var(--yhn-text-sub);
       cursor: pointer;
       user-select: none;
-      font-weight: 600;
+      font-weight: 500;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .yhn-eat-summary:hover {
+      background: rgba(0, 122, 255, 0.10);
+      color: var(--yhn-primary);
     }
     #yh-next-app.yhn-dark .yhn-eat-summary {
-      background: rgba(251, 146, 60, 0.18);
-      color: #fdba74;
+      background: rgba(255, 255, 255, 0.09);
+      color: var(--yhn-text-sub);
     }
     .yhn-eat-summary.muted {
       background: var(--yhn-card-alt);
-      color: var(--yhn-text-sub);
+      color: var(--yhn-text-muted);
       font-weight: 500;
     }
     .yhn-eat-box {
       margin: 12px 16px 14px;
-      border-radius: 10px;
-      border: 1px solid rgba(234, 88, 12, 0.20);
-      background: linear-gradient(90deg, rgba(249, 115, 22, 0.08), rgba(249, 115, 22, 0.02));
+      border-radius: 12px;
+      border: 1px solid var(--yhn-border);
+      background: rgba(118, 118, 128, 0.06);
       overflow: hidden;
     }
     #yh-next-app.yhn-dark .yhn-eat-box {
-      border-color: rgba(251, 146, 60, 0.24);
-      background: linear-gradient(90deg, rgba(251, 146, 60, 0.12), rgba(251, 146, 60, 0.04));
+      border-color: rgba(255, 255, 255, 0.10);
+      background: rgba(255, 255, 255, 0.045);
     }
     .yhn-eat-bar {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 10px 14px;
+      padding: 9px 14px;
       cursor: pointer;
       user-select: none;
       font-size: 13px;
+      transition: background 0.14s ease;
     }
-    .yhn-eat-bar:hover { background: rgba(249, 115, 22, 0.06); }
+    .yhn-eat-bar:hover { background: rgba(118, 118, 128, 0.08); }
+    #yh-next-app.yhn-dark .yhn-eat-bar:hover { background: rgba(255, 255, 255, 0.06); }
     .yhn-eat-badge {
       flex-shrink: 0;
       font-size: 11.5px;
       font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 6px;
-      background: rgba(234, 88, 12, 0.14);
-      color: #c2410c;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: rgba(118, 118, 128, 0.12);
+      color: var(--yhn-text-sub);
       white-space: nowrap;
     }
     #yh-next-app.yhn-dark .yhn-eat-badge {
-      background: rgba(251, 146, 60, 0.22);
-      color: #fdba74;
+      background: rgba(255, 255, 255, 0.10);
+      color: var(--yhn-text-sub);
     }
     .yhn-eat-names {
       flex: 1;
@@ -10748,18 +10756,17 @@ ${endNoticeStyle}</style>
       text-overflow: ellipsis;
       white-space: nowrap;
       font-size: 12.5px;
-      color: var(--yhn-text-sub);
+      color: var(--yhn-text-muted);
     }
     .yhn-eat-toggle {
       flex-shrink: 0;
-      font-size: 12px;
-      font-weight: 600;
-      color: #ea580c;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--yhn-primary);
       white-space: nowrap;
     }
-    #yh-next-app.yhn-dark .yhn-eat-toggle { color: #fb923c; }
     .yhn-eat-list {
-      border-top: 1px solid rgba(234, 88, 12, 0.14);
+      border-top: 1px solid var(--yhn-border);
       background: var(--yhn-card);
       max-height: 360px;
       overflow-y: auto;
@@ -12930,24 +12937,24 @@ ${endNoticeStyle}</style>
     /* Reddit 专属元素默认隐藏（仅在 Reddit 风格显示，零额外网络请求） */
     .yhn-rd-dot, .yhn-rd-plus { display: none; }
 
-    /* ==================== 风格 2：新版 Reddit (Shreddit) 圆弧支线对话树风格 ==================== */
+    /* ==================== 风格 2：新版 Reddit (Shreddit) 圆弧支线对话树风格（Apple HIG 协调色板） ==================== */
     #yh-next-app.yhn-style-reddit {
-      --yhn-primary: #d93a00;
-      --yhn-nick: #1c1917;
-      --yhn-nick-op: #0079d3;
-      --yhn-date-rd: #b45309;
-      --yhn-rd-line: #cbd5e1;
+      --yhn-primary: #007aff;
+      --yhn-nick: #1d1d1f;
+      --yhn-nick-op: #007aff;
+      --yhn-date-rd: #86868b;
+      --yhn-rd-line: rgba(15, 23, 42, 0.14);
     }
     #yh-next-app.yhn-style-reddit.yhn-dark {
       --yhn-bg: #0b1416;
       --yhn-card: #131c21;
       --yhn-card-alt: #1a262d;
       --yhn-border: #25333b;
-      --yhn-primary: #ff5414;
-      --yhn-nick: #e6edf3;
-      --yhn-nick-op: #4fbcff;
-      --yhn-date-rd: #d99b66;
-      --yhn-rd-line: #3b4b54;
+      --yhn-primary: #0a84ff;
+      --yhn-nick: #f5f5f7;
+      --yhn-nick-op: #60a5fa;
+      --yhn-date-rd: #8e8e93;
+      --yhn-rd-line: rgba(255, 255, 255, 0.16);
     }
     #yh-next-app.yhn-style-reddit .yhn-box { border-radius: 14px; }
     #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-0 {
@@ -12982,7 +12989,10 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-style-reddit .yhn-date { color: var(--yhn-date-rd); font-size: 12px; }
     #yh-next-app.yhn-style-reddit .yhn-date::before { content: "• "; opacity: 0.7; }
     #yh-next-app.yhn-style-reddit .yhn-badge.op {
-      background: #0079d3; color: #fff; border-radius: 10px; padding: 1px 7px; font-size: 10.5px;
+      background: rgba(0, 122, 255, 0.12); color: #007aff; border-radius: 999px; padding: 1px 7px; font-size: 10.5px; font-weight: 600;
+    }
+    #yh-next-app.yhn-style-reddit.yhn-dark .yhn-badge.op {
+      background: rgba(10, 132, 255, 0.22); color: #60a5fa;
     }
     #yh-next-app.yhn-style-reddit .yhn-floor {
       background: var(--yhn-floor-bg);
@@ -13051,13 +13061,32 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-style-reddit .yhn-rd-plus { display: inline; font-weight: 700; }
     #yh-next-app.yhn-style-reddit .yhn-expand-tag {
       background: transparent;
-      color: var(--yhn-date-rd);
+      color: var(--yhn-primary);
       padding: 0 4px;
       font-size: 12.5px;
     }
+    #yh-next-app.yhn-style-reddit .yhn-display-type {
+      background: rgba(118, 118, 128, 0.12);
+      border-radius: 10px;
+      padding: 2.5px;
+    }
+    #yh-next-app.yhn-style-reddit.yhn-dark .yhn-display-type {
+      background: rgba(118, 118, 128, 0.24);
+    }
+    #yh-next-app.yhn-style-reddit .yhn-display-type .yhn-dt-btn {
+      border-radius: 7.5px;
+      transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    }
     #yh-next-app.yhn-style-reddit .yhn-display-type .yhn-dt-btn.active {
-      background: var(--yhn-primary);
-      color: #fff;
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12), 0 1px 1px rgba(15, 23, 42, 0.04);
+    }
+    #yh-next-app.yhn-style-reddit.yhn-dark .yhn-display-type .yhn-dt-btn.active {
+      background: rgba(99, 99, 102, 0.55);
+      color: #f5f5f7;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
     }
 
     /* ==================== 风格 3：精致独立卡片楼中楼 ==================== */
