@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.11-beta.11
+// @version      1.11.11-beta.12
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.11';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.12';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -5699,20 +5699,32 @@ ${parts.scriptsHtml || ''}
     let finalPartnerUid = partnerUid;
     let finalPartnerHref = partnerHref;
 
+    // 无论新版还是怀旧版，统一尽可能提取对方 partnerId / 主页链接，保证双向加载与回信框可用
+    const anyUserLink = doc.querySelector('.msgview-partner, .content a[href*="touserid="], a[href*="userinfo.aspx?touserid="], a[href*="messagelist_add.aspx?touserid="]');
+    if (anyUserLink) {
+      const um = (anyUserLink.getAttribute('href') || '').match(/touserid=(\d+)/i);
+      if (um && !partnerId) partnerId = um[1];
+      if (!finalPartnerHref && /userinfo\.aspx/i.test(anyUserLink.getAttribute('href') || '')) {
+        finalPartnerHref = anyUserLink.getAttribute('href') || '';
+      }
+    }
+    if (!partnerId && composerFields) {
+      partnerId = composerFields.toid || composerFields.touseridlist || '';
+    }
+    if (!partnerId && finalPartnerUid) {
+      const uidm = finalPartnerUid.match(/(\d+)/);
+      if (uidm) partnerId = uidm[1];
+    }
+    if (partnerId && !finalPartnerUid) finalPartnerUid = `(${partnerId})`;
+
     // 经典版详情兜底：提取干净的发件人/UID/时间/纯正文（剔除冗余“发件人/时间/内容”元信息）
     if (isClassicFallback) {
       const userLink = doc.querySelector('.content a[href*="touserid="], a[href*="userinfo.aspx?touserid="]');
       if (userLink) {
-        const um = (userLink.getAttribute('href') || '').match(/touserid=(\d+)/i);
-        if (um && !partnerId) partnerId = um[1];
         const linkName = (userLink.textContent || '').trim();
         if (linkName) finalPartnerName = linkName;
         if (!finalPartnerHref) finalPartnerHref = userLink.getAttribute('href') || '';
       }
-      if (!partnerId && composerFields) {
-        partnerId = composerFields.toid || composerFields.touseridlist || '';
-      }
-      if (partnerId && !finalPartnerUid) finalPartnerUid = `(${partnerId})`;
 
       const contentEl = doc.querySelector('.content, .msgview-page, .listdata, .bbscontent') || doc.body;
       if (contentEl) {
@@ -5744,6 +5756,13 @@ ${parts.scriptsHtml || ''}
       }
     }
 
+    // 只要是真实用户（非系统号 0），即使怀旧版/发件箱页面未输出 #msgviewForm，也自动构造官方写信字段展示回信框
+    const canReply = !!(composerFields || (partnerId && partnerId !== '0' && finalPartnerName !== '系统'));
+    if (canReply && !composerFields) {
+      composerAction = '/bbs/messagelist_add.aspx';
+      composerFields = { action: 'gomod', touseridlist: partnerId, toid: partnerId, types: '0', issystem: '0' };
+    }
+
     const startEl = doc.querySelector('#msgviewStart');
     const olderEl = doc.querySelector('#msgviewOlder');
     const newerEl = doc.querySelector('#msgviewNewer');
@@ -5757,7 +5776,7 @@ ${parts.scriptsHtml || ''}
       partnerUid: finalPartnerUid,
       partnerHref: finalPartnerHref,
       url, entries, reachedStart, hasOlder, hasNewer,
-      isClassicFallback, composerAction, composerFields
+      isClassicFallback, canReply, composerAction, composerFields
     };
   }
 
@@ -5767,15 +5786,23 @@ ${parts.scriptsHtml || ''}
     if (!d || !d.composerFields || !text || inboxState.busy) return;
     inboxState.busy = true;
     renderInboxModal();
+    const fetchFreshToken = async () => {
+      const tokenRes = await fetch(`${location.origin}/bbs/messagelist_del.aspx?action=csrftoken`, {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      const tokenJson = await tokenRes.json();
+      return (tokenJson && tokenJson.success && tokenJson.token) ? tokenJson.token : '';
+    };
     const doPost = async (csrfOverride = '') => {
       const body = new URLSearchParams();
       Object.keys(d.composerFields).forEach((k) => body.set(k, d.composerFields[k]));
       if (csrfOverride) body.set('__CSRFToken', csrfOverride);
       body.set('content', text);
       body.set('ajax', '1');
-      const actionUrl = d.composerAction.startsWith('http')
+      const actionUrl = (d.composerAction || '/bbs/messagelist_add.aspx').startsWith('http')
         ? d.composerAction
-        : `${location.origin}${d.composerAction.startsWith('/') ? '' : '/'}${d.composerAction}`;
+        : `${location.origin}${(d.composerAction || '/bbs/messagelist_add.aspx').startsWith('/') ? '' : '/'}${d.composerAction || '/bbs/messagelist_add.aspx'}`;
       const res = await fetch(actionUrl, {
         method: 'POST',
         credentials: 'same-origin',
@@ -5785,23 +5812,23 @@ ${parts.scriptsHtml || ''}
       return (await res.text()).trim();
     };
     try {
+      if (!d.composerFields.__CSRFToken) {
+        const tok = await fetchFreshToken();
+        if (tok) d.composerFields.__CSRFToken = tok;
+      }
       let respText = await doPost();
       if (/CSRFERR/i.test(respText)) {
-        const tokenRes = await fetch(`${location.origin}/bbs/messagelist_del.aspx?action=csrftoken`, {
-          credentials: 'same-origin',
-          cache: 'no-store'
-        });
-        const tokenJson = await tokenRes.json();
-        if (tokenJson && tokenJson.success && tokenJson.token) {
-          d.composerFields.__CSRFToken = tokenJson.token;
-          respText = await doPost(tokenJson.token);
+        const tok = await fetchFreshToken();
+        if (tok) {
+          d.composerFields.__CSRFToken = tok;
+          respText = await doPost(tok);
         }
       }
       if (/^OK$/i.test(respText) || respText.includes('发送成功')) {
         inboxState.busy = false;
         inboxState.draftText = '';
         showToast('发送成功', 'success');
-        await openInboxConversation({ href: d.url, from: d.partnerName, unread: false }, true);
+        await openInboxConversation({ href: d.url, from: d.partnerName, uidNum: d.partnerId, unread: false }, true);
       } else {
         throw new Error(mapInboxSendError(respText));
       }
@@ -6496,6 +6523,16 @@ ${parts.scriptsHtml || ''}
       const res = await fetch(absUrl, { credentials: 'same-origin' });
       const doc = parseHtmlToDoc(await res.text());
       const detail = parseInboxDetailDoc(doc, item.from, item.href);
+      // 兜底继承列表项已知的对方 UID，确保怀旧版/发件箱也必有 partnerId 与回信框
+      if (!detail.partnerId && item.uidNum) {
+        detail.partnerId = item.uidNum;
+        if (!detail.partnerUid) detail.partnerUid = `(${item.uidNum})`;
+      }
+      if (!detail.composerFields && detail.partnerId && detail.partnerId !== '0' && detail.partnerName !== '系统') {
+        detail.canReply = true;
+        detail.composerAction = '/bbs/messagelist_add.aspx';
+        detail.composerFields = { action: 'gomod', touseridlist: detail.partnerId, toid: detail.partnerId, types: '0', issystem: '0' };
+      }
       // 若移动端/怀旧版 GET 只返回了单条经典页面，自动通过官方 loadLatest JSON 接口（含 CSRF 令牌）拉取完整双方聊天记录与新版通知卡
       if (detail.isClassicFallback && detail.partnerId) {
         try {
