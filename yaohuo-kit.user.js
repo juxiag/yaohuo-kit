@@ -5297,11 +5297,12 @@ ${parts.scriptsHtml || ''}
     `;
   }
 
-  // ==================== 飞鸽传书（信箱弹框：Apple HIG 双视图 + 双模式解析 + 系统卡片/聊天气泡 + 搜索/已读/批量删除/清空管理 + 底部 Dock 未读联动） ====================
+  // ==================== 飞鸽传书（信箱弹框：Modern UI 统一会话架构 + 智能系统通知解析 + 弹框内写信/回信 + 底部 Dock 未读联动） ====================
   const inboxState = {
-    view: 'list',      // 'list' | 'detail'
-    types: '0',        // '0' 收件箱 | '2' 发件箱
-    issystem: '',      // '' 全部 | '1' 系统 | '0' 聊天
+    view: 'list',      // 'list' | 'detail' | 'compose'
+    tab: 'all',        // 'all' 全部 | 'chat' 私信(收发聚合) | 'notice' 通知 | 'sent' 已发
+    types: '0',        // 兼容映射：'0' 收件箱 | '2' 发件箱
+    issystem: '',      // 兼容映射：'' 全部 | '1' 系统 | '0' 聊天
     key: '',           // 搜索关键词
     searchOpen: false,
     managing: false,
@@ -5320,7 +5321,9 @@ ${parts.scriptsHtml || ''}
     totalPages: 1,
     unreadCount: 0,
     items: [],
+    recentPartners: [], // [{ uid, name }] 从收/发件箱自动提取，供写信页一键选择
     detail: null,
+    compose: { to: '', content: '', fields: null, action: '/bbs/messagelist_add.aspx', loading: false },
     loading: false,
     busy: false
   };
@@ -5336,12 +5339,58 @@ ${parts.scriptsHtml || ''}
     chevronRight: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>',
     bell: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
     bellSm: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+    paperPlane: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4Z"/></svg>',
+    outArrow: '<svg viewBox="0 0 24 24" width="9" height="9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M9 7h8v8"/></svg>',
     doc: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>',
     send: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>',
     check: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
     emptyMail: '<svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="11" width="36" height="26" rx="6"/><path d="M9 15l15 11 15-11"/></svg>',
     emptySearch: '<svg viewBox="0 0 48 48" width="42" height="42" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="21" cy="21" r="12"/><path d="M38 38l-8.5-8.5"/></svg>'
   };
+
+  function mapInboxSendError(code) {
+    const c = String(code || '').trim().toUpperCase();
+    const map = {
+      REPEAT: '请勿重复发送相同内容',
+      NULL: '消息内容不能为空',
+      WAITING: '发送太快了，请稍后再试',
+      MAX1: '消息内容超出字数限制',
+      MAX: '已达发送上限，请稍后再试',
+      LOCK: '对方已关闭私信或账号受限',
+      BLOCKED: '对方已将你拉黑，无法发送',
+      NOTEXSIT: '收件人 ID 不存在，请核对后重试',
+      ALLERR: '当前账号无权群发消息',
+      CSRFERR: '安全校验已过期，请重试'
+    };
+    return map[c] || (code && code.length < 80 ? code : '发送失败，请重试');
+  }
+
+  function parseSystemRowSummary(text) {
+    const t = String(text || '').trim();
+    const m = t.match(/^([^\s]{1,24})\s+(回复了你的.+|评论了.+|赞了.+|打赏了.+|送给你.+|艾特了.+|@了.+|关注了你.*)$/);
+    if (!m) return null;
+    const actor = m[1];
+    const action = m[2];
+    let tag = '通知';
+    let tone = 'is-info';
+    if (/回复|评论/.test(action)) { tag = '回复'; tone = 'is-info'; }
+    else if (/打赏|送给|妖晶|礼金|红包/.test(action)) { tag = '打赏'; tone = 'is-warm'; }
+    else if (/赞/.test(action)) { tag = '点赞'; tone = 'is-ok'; }
+    else if (/关注/.test(action)) { tag = '关注'; tone = 'is-ok'; }
+    else if (/艾特|@/.test(action)) { tag = '提及'; tone = 'is-info'; }
+    return { actor, action, tag, tone };
+  }
+
+  function recordInboxPartners(items) {
+    if (!Array.isArray(items) || !items.length) return;
+    const map = new Map();
+    inboxState.recentPartners.forEach((p) => { if (p && p.uid) map.set(p.uid, p); });
+    items.forEach((it) => {
+      if (!it || it.isSystem || !it.uidNum || !it.from) return;
+      if (!map.has(it.uidNum)) map.set(it.uidNum, { uid: it.uidNum, name: it.from });
+    });
+    inboxState.recentPartners = Array.from(map.values()).slice(0, 10);
+  }
 
   async function inboxPostAction(url, params = {}) {
     const tokenRes = await fetch(`${location.origin}/bbs/messagelist_del.aspx?action=csrftoken`, {
@@ -5429,23 +5478,33 @@ ${parts.scriptsHtml || ''}
 
     const clearLabel = doc.querySelector('#msglistPage')?.getAttribute('data-clear-label') || (types === '2' ? '发件箱' : '收件箱');
 
-    // 1) 新版 Modern UI (a.msglist-row)
+    // 1) 新版 Modern UI (a.msglist-row)：收件箱(types=0)与发件箱(types=2)共享同一套结构（.msglist-from + .msglist-uid）
+    const srcTypes = String(types || '0');
     doc.querySelectorAll('a.msglist-row').forEach((a) => {
       const href = a.getAttribute('href') || '';
       const id = a.getAttribute('data-message-id') || ((href.match(/[?&]id=(\d+)/) || [])[1] || '');
       const text = (a.querySelector('.msglist-text') || a).textContent.trim();
       const from = a.querySelector('.msglist-from') ? a.querySelector('.msglist-from').textContent.trim() : '';
       const uidRaw = a.querySelector('.msglist-uid') ? a.querySelector('.msglist-uid').textContent.trim() : '';
+      const uidNum = (uidRaw.match(/(\d+)/) || [])[1] || '';
       const timeEl = a.querySelector('.msglist-time');
       const time = timeEl ? timeEl.textContent.trim() : '';
       const fullTime = timeEl ? (timeEl.getAttribute('title') || time) : '';
       const unread = a.classList.contains('is-unread');
-      const isSystem = from === '系统' || !uidRaw;
+      const isSystem = srcTypes !== '2' && (from === '系统' || !uidRaw);
+      const sysParsed = isSystem ? parseSystemRowSummary(text) : null;
       const msgCount = parseInt(a.getAttribute('data-message-count') || '1', 10) || 1;
-      if (text) items.push({ id, href, text, from: from || (isSystem ? '系统' : '妖友'), uid: uidRaw, time, fullTime, unread, isSystem, msgCount });
+      if (text) {
+        items.push({
+          id, href, text,
+          from: from || (isSystem ? '系统' : ''),
+          uid: uidRaw, uidNum, time, fullTime, unread, isSystem, sysParsed,
+          msgCount, sourceTypes: srcTypes, isSentLatest: srcTypes === '2'
+        });
+      }
     });
 
-    // 2) 经典版兜底解析（.line1/.line2 或任意 messagelist_view.aspx 链接，彻底避免读不到信息）
+    // 2) 经典版兜底解析（仅在服务端返回怀旧 HTML 时生效，绝不把发件箱人名兜底为“发件”）
     if (!items.length) {
       const seen = new Set();
       doc.querySelectorAll('a[href*="messagelist_view.aspx"]').forEach((a) => {
@@ -5457,13 +5516,24 @@ ${parts.scriptsHtml || ''}
         if (!text) return;
         const row = a.closest('.line1, .line2, .listdata, li, tr, div') || a.parentElement;
         const rowTxt = row ? (row.textContent || '').replace(/\s+/g, ' ').trim() : '';
-        const unread = /未读|\bnew\b|新/i.test(rowTxt) || !!(row && row.querySelector('img[src*="new"], .unread, b, strong'));
+        const unread = srcTypes !== '2' && (/未读|\bnew\b|新/i.test(rowTxt) || !!(row && row.querySelector('img[src*="new"], .unread, b, strong')));
         const timeMatch = rowTxt.match(/\d{4}[/-]\d{1,2}[/-]\d{1,2}\s+\d{1,2}:\d{2}|\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}|\d+(?:分钟|小时|天)前/);
         const time = timeMatch ? timeMatch[0] : '';
-        const fromMatch = rowTxt.match(/(?:来自|发信人|收信人)[:：]?\s*([^\s(（]+)/);
-        const rawFrom = fromMatch ? fromMatch[1] : (/系统/.test(rowTxt) ? '系统' : (types === '2' ? '发件' : '站内信'));
-        const from = rawFrom.replace(/\d{4}[/-]\d{1,2}[/-]\d{1,2}.*$/, '').trim() || rawFrom;
-        items.push({ id, href, text, from, uid: '', time, fullTime: time, unread, isSystem: from === '系统' });
+        const userAnchor = row && row.querySelector('a[href*="userinfo.aspx"], a[href*="touserid="]');
+        const uidFromLink = userAnchor ? ((userAnchor.getAttribute('href') || '').match(/touserid=(\d+)/i) || [])[1] || '' : '';
+        const fromMatch = rowTxt.match(/(?:来自|发信人|收信人|收件人|发给|给)[:：]?\s*([^\s(（]+)/);
+        const rawFrom = (userAnchor && userAnchor.textContent.trim())
+          || (fromMatch ? fromMatch[1] : (/系统/.test(rowTxt) && srcTypes !== '2' ? '系统' : ''));
+        const from = rawFrom.replace(/\d{4}[/-]\d{1,2}[/-]\d{1,2}.*$/, '').trim();
+        const uidNum = uidFromLink || ((rowTxt.match(/[(（](\d{3,10})[)）]/) || [])[1] || '');
+        const isSystem = srcTypes !== '2' && from === '系统';
+        const sysParsed = isSystem ? parseSystemRowSummary(text) : null;
+        items.push({
+          id, href, text, from,
+          uid: uidNum ? `(${uidNum})` : '', uidNum,
+          time, fullTime: time, unread, isSystem, sysParsed,
+          msgCount: 1, sourceTypes: srcTypes, isSentLatest: srcTypes === '2'
+        });
       });
     }
 
@@ -5733,7 +5803,113 @@ ${parts.scriptsHtml || ''}
         showToast('发送成功', 'success');
         await openInboxConversation({ href: d.url, from: d.partnerName, unread: false }, true);
       } else {
-        throw new Error(respText && respText.length < 80 ? respText : '发送失败，请重试');
+        throw new Error(mapInboxSendError(respText));
+      }
+    } catch (err) {
+      inboxState.busy = false;
+      showToast(err.message || '发送失败', 'error');
+      renderInboxModal();
+    }
+  }
+
+  async function openInboxCompose(prefillUid = '') {
+    const listBody = inboxOverlay && inboxOverlay.querySelector('.yhn-inbox-body');
+    if (listBody && inboxState.view === 'list') inboxState.listScrollTop = listBody.scrollTop;
+    inboxState.view = 'compose';
+    inboxState.transitionDir = 'push';
+    inboxState.confirmAction = null;
+    inboxState.confirmSingleDelId = '';
+    inboxState.compose = {
+      to: String(prefillUid || '').trim(),
+      content: '',
+      fields: null,
+      action: '/bbs/messagelist_add.aspx',
+      loading: true
+    };
+    renderInboxModal();
+    setTimeout(() => {
+      const target = prefillUid
+        ? inboxOverlay.querySelector('.yhn-ic-compose-body')
+        : inboxOverlay.querySelector('.yhn-ic-compose-to');
+      target?.focus();
+    }, 40);
+    try {
+      const res = await fetch(`${location.origin}/bbs/messagelist_add.aspx`, { credentials: 'same-origin', cache: 'no-store' });
+      const doc = parseHtmlToDoc(await res.text());
+      const formEl = doc.querySelector('#msgaddForm, form[action*="messagelist_add"]');
+      const fields = {};
+      if (formEl) {
+        inboxState.compose.action = formEl.getAttribute('action') || '/bbs/messagelist_add.aspx';
+        formEl.querySelectorAll('input[type="hidden"][name]').forEach((inp) => {
+          fields[inp.name] = inp.value || '';
+        });
+      }
+      if (!fields.action) fields.action = 'gomod';
+      inboxState.compose.fields = fields;
+      inboxState.compose.loading = false;
+    } catch (err) {
+      inboxState.compose.loading = false;
+      showToast('初始化写信表单失败，可点击右上角在原页写信', 'warning');
+    }
+    if (inboxState.view === 'compose') renderInboxModal();
+  }
+
+  async function sendInboxNewMessage() {
+    const c = inboxState.compose;
+    const rawTo = String(c.to || '').trim();
+    const text = String(c.content || '').trim();
+    if (!rawTo) return showToast('请填写收件人 ID', 'warning');
+    if (!text) return showToast('请输入消息内容', 'warning');
+    if (inboxState.busy) return;
+    const normalizedTo = rawTo.toLowerCase() === 'all'
+      ? 'all'
+      : rawTo.split(/[\s\u3000.,，、;；]+/).filter(Boolean).join(',');
+    if (!normalizedTo) return showToast('收件人 ID 格式无效', 'warning');
+
+    inboxState.busy = true;
+    renderInboxModal();
+    const doPost = async (csrfOverride = '') => {
+      const body = new URLSearchParams();
+      const fields = c.fields || { action: 'gomod' };
+      Object.keys(fields).forEach((k) => body.set(k, fields[k]));
+      if (csrfOverride) body.set('__CSRFToken', csrfOverride);
+      body.set('touseridlist', normalizedTo);
+      body.set('content', text);
+      body.set('ajax', '1');
+      const actionUrl = c.action.startsWith('http')
+        ? c.action
+        : `${location.origin}${c.action.startsWith('/') ? '' : '/'}${c.action}`;
+      const res = await fetch(actionUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+        body: body.toString()
+      });
+      return (await res.text()).trim();
+    };
+    try {
+      let respText = await doPost();
+      if (/CSRFERR/i.test(respText) || !c.fields || !c.fields.__CSRFToken) {
+        const tokenRes = await fetch(`${location.origin}/bbs/messagelist_del.aspx?action=csrftoken`, {
+          credentials: 'same-origin',
+          cache: 'no-store'
+        });
+        const tokenJson = await tokenRes.json();
+        if (tokenJson && tokenJson.success && tokenJson.token) {
+          if (!c.fields) c.fields = { action: 'gomod' };
+          c.fields.__CSRFToken = tokenJson.token;
+          respText = await doPost(tokenJson.token);
+        }
+      }
+      if (/^OK$/i.test(respText) || respText.includes('发送成功')) {
+        inboxState.busy = false;
+        inboxState.compose.to = '';
+        inboxState.compose.content = '';
+        showToast('发送成功', 'success');
+        inboxState.transitionDir = 'pop';
+        await fetchInboxTab('chat', 1, '');
+      } else {
+        throw new Error(mapInboxSendError(respText));
       }
     } catch (err) {
       inboxState.busy = false;
@@ -5815,7 +5991,7 @@ ${parts.scriptsHtml || ''}
       renderInboxModal();
       return;
     }
-    if (inboxState.view === 'detail') {
+    if (inboxState.view === 'detail' || inboxState.view === 'compose') {
       inboxState.view = 'list';
       inboxState.transitionDir = 'pop';
       renderInboxModal();
@@ -5871,6 +6047,10 @@ ${parts.scriptsHtml || ''}
     const prevInput = inboxOverlay.querySelector('.yhn-ic-input');
     const prevInputFocused = !!(prevInput && document.activeElement === prevInput);
     if (prevInput) inboxState.draftText = prevInput.value;
+    const prevComposeTo = inboxOverlay.querySelector('.yhn-ic-compose-to');
+    const prevComposeBody = inboxOverlay.querySelector('.yhn-ic-compose-body');
+    if (prevComposeTo) inboxState.compose.to = prevComposeTo.value;
+    if (prevComposeBody) inboxState.compose.content = prevComposeBody.value;
     const prevDetailScroll = prevBody && inboxState.view === 'detail' ? prevBody.scrollTop : 0;
     if (prevBody && inboxState.view === 'list' && !inboxState.loading) {
       inboxState.listScrollTop = prevBody.scrollTop;
@@ -5880,6 +6060,50 @@ ${parts.scriptsHtml || ''}
     const fullUrl = `/bbs/messagelist.aspx?types=${inboxState.types}${inboxState.issystem !== '' ? `&issystem=${inboxState.issystem}` : ''}${inboxState.key ? `&key=${encodeURIComponent(inboxState.key)}` : ''}`;
     const viewAnimCls = inboxState.transitionDir ? `yhn-inbox-anim-${inboxState.transitionDir}` : '';
     inboxState.transitionDir = '';
+
+    if (inboxState.view === 'compose') {
+      const c = inboxState.compose;
+      const canSend = !inboxState.busy && !c.loading && !!c.to.trim() && !!c.content.trim();
+      const chipsHtml = inboxState.recentPartners.length
+        ? `<div class="yhn-ic-compose-chips">
+            <span class="yhn-ic-compose-chips-lbl">最近联系</span>
+            <div class="yhn-ic-compose-chips-list">${inboxState.recentPartners.map((p) => {
+              const active = c.to.split(/[\s\u3000.,，、;；]+/).includes(p.uid);
+              return `<button type="button" class="yhn-ic-partner-chip ${active ? 'is-active' : ''}" data-inbox-pick-uid="${escHtml(p.uid)}"><span class="yhn-ic-chip-ava" style="background:${getInboxAvatarColor(p.name)}">${escHtml(p.name.slice(0, 1))}</span><span>${escHtml(p.name)}</span></button>`;
+            }).join('')}</div>
+          </div>`
+        : '';
+      inboxOverlay.innerHTML = `
+        <div class="yhn-inbox-box yhn-inbox-sheet">
+          <div class="yhn-inbox-handle" aria-hidden="true"></div>
+          <div class="yhn-inbox-head">
+            <button type="button" class="yhn-inbox-back" data-inbox-back="1">${INBOX_ICONS.back}<span>取消</span></button>
+            <div class="yhn-inbox-title-wrap"><span class="yhn-inbox-title">新信息</span></div>
+            <div class="yhn-inbox-head-acts">
+              <a class="yhn-inbox-icon-btn" href="/bbs/messagelist_add.aspx" target="_blank" title="在原页写信（支持传图）">${INBOX_ICONS.external}</a>
+              <button type="button" class="yhn-inbox-icon-btn" data-close-inbox="1" title="关闭">${INBOX_ICONS.close}</button>
+            </div>
+          </div>
+          <form class="yhn-ic-compose-form ${viewAnimCls}" data-inbox-compose-form="1">
+            <div class="yhn-ic-compose-row">
+              <label class="yhn-ic-compose-lbl" for="yhnInboxComposeTo">收件人</label>
+              <input id="yhnInboxComposeTo" type="text" class="yhn-ic-compose-to" value="${escHtml(c.to)}" placeholder="输入对方 ID（多个用空格或逗号隔开）" inputmode="numeric" autocomplete="off" ${inboxState.busy ? 'disabled' : ''}>
+            </div>
+            ${chipsHtml}
+            <div class="yhn-ic-compose-body-wrap">
+              <textarea class="yhn-ic-compose-body" placeholder="写点什么…" maxlength="2000" ${inboxState.busy ? 'disabled' : ''}>${escHtml(c.content)}</textarea>
+            </div>
+            <div class="yhn-inbox-foot yhn-ic-compose-foot">
+              <span class="yhn-ic-compose-cnt">${c.loading ? '准备中...' : `${c.content.length} / 2000`}</span>
+              <button type="submit" class="yhn-ic-compose-submit" ${canSend ? '' : 'disabled'}>${inboxState.busy ? '发送中...' : '发送'}</button>
+            </div>
+          </form>
+        </div>
+      `;
+      if (wasHidden) requestAnimationFrame(() => inboxOverlay.classList.add('is-open'));
+      syncInboxViewport();
+      return;
+    }
 
     if (inboxState.view === 'detail') {
       const d = inboxState.detail;
@@ -6040,9 +6264,21 @@ ${parts.scriptsHtml || ''}
       ? renderInboxListSkeleton()
       : (inboxState.items.length
         ? `<div class="yhn-inbox-list ${viewAnimCls}">${inboxState.items.map((m, idx) => {
-            const avatarBg = m.isSystem ? '' : getInboxAvatarColor(m.from);
-            const avatarInner = m.isSystem ? INBOX_ICONS.bell : escHtml((m.from || '妖').slice(0, 1));
             const checked = m.id && inboxState.selectedIds.has(m.id);
+            const isSentRow = !!m.isSentLatest;
+            const sysActor = m.isSystem && m.sysParsed ? m.sysParsed : null;
+            const displayName = sysActor
+              ? sysActor.actor
+              : (m.from || (m.isSystem ? '系统通知' : (isSentRow ? '已发送消息' : '站内信')));
+            const useMonogram = !!(sysActor || (!m.isSystem && m.from));
+            const avatarBg = useMonogram ? getInboxAvatarColor(displayName) : '';
+            const avatarInner = useMonogram
+              ? escHtml(displayName.slice(0, 1))
+              : (m.isSystem ? INBOX_ICONS.bell : INBOX_ICONS.paperPlane);
+            const cornerBadge = isSentRow && useMonogram
+              ? `<span class="yhn-inbox-ava-sub is-sent" title="我发出的消息">${INBOX_ICONS.outArrow}</span>`
+              : (sysActor ? `<span class="yhn-inbox-ava-sub is-sys" title="系统通知">${INBOX_ICONS.bellSm}</span>` : '');
+            const previewStr = sysActor ? sysActor.action : m.text;
             return `
               <button type="button" class="yhn-inbox-row ${m.unread ? 'is-unread' : ''} ${checked ? 'is-selected' : ''}" data-inbox-open="${idx}">
                 <span class="yhn-inbox-lead-slot">
@@ -6050,13 +6286,18 @@ ${parts.scriptsHtml || ''}
                     ? `<span class="yhn-inbox-chk ${checked ? 'is-checked' : ''}" aria-hidden="true">${checked ? INBOX_ICONS.check : ''}</span>`
                     : (m.unread ? '<span class="yhn-inbox-dot" aria-label="未读"></span>' : '')}
                 </span>
-                <span class="yhn-inbox-avatar ${m.isSystem ? 'is-sys' : ''}" ${avatarBg ? `style="background:${avatarBg}"` : ''}>${avatarInner}</span>
+                <span class="yhn-inbox-ava-wrap">
+                  <span class="yhn-inbox-avatar ${useMonogram ? '' : 'is-sys'}" ${avatarBg ? `style="background:${avatarBg}"` : ''}>${avatarInner}</span>
+                  ${cornerBadge}
+                </span>
                 <span class="yhn-inbox-row-main">
                   <span class="yhn-inbox-row-top">
-                    <span class="yhn-inbox-from">${escHtml(m.from)}${m.uid ? `<span class="yhn-inbox-uid">${escHtml(m.uid)}</span>` : ''}${m.msgCount > 1 ? `<span class="yhn-inbox-msgcnt">${m.msgCount}</span>` : ''}</span>
+                    <span class="yhn-inbox-from">
+                      ${escHtml(displayName)}${!sysActor && m.uid ? `<span class="yhn-inbox-uid">${escHtml(m.uid)}</span>` : ''}${sysActor ? `<span class="yhn-inbox-row-tag ${sysActor.tone}">${escHtml(sysActor.tag)}</span>` : ''}${m.msgCount > 1 ? `<span class="yhn-inbox-msgcnt">${m.msgCount}</span>` : ''}
+                    </span>
                     <span class="yhn-inbox-time-wrap" title="${escHtml(m.fullTime)}"><span class="yhn-inbox-time">${escHtml(m.time)}</span>${INBOX_ICONS.chevronRight}</span>
                   </span>
-                  <span class="yhn-inbox-preview"><span class="yhn-inbox-text">${escHtml(m.text)}</span></span>
+                  <span class="yhn-inbox-preview"><span class="yhn-inbox-text">${isSentRow ? '<span class="yhn-inbox-me-prefix">我：</span>' : ''}${escHtml(previewStr)}</span></span>
                 </span>
               </button>
             `;
@@ -6067,9 +6308,9 @@ ${parts.scriptsHtml || ''}
             <div class="yhn-inbox-empty-sub">${inboxState.key ? '换个关键词试试，或清除搜索条件' : '收到新的站内私信或系统提醒会在这里显示'}</div>
           </div>`);
 
-    const clearText = inboxState.types === '2'
+    const clearText = inboxState.tab === 'sent'
       ? '发件箱'
-      : (inboxState.issystem === '1' ? '系统通知' : (inboxState.issystem === '0' ? '私信聊天' : inboxState.clearLabel || '收件箱'));
+      : (inboxState.tab === 'notice' ? '系统通知' : (inboxState.tab === 'chat' ? '收件私信' : inboxState.clearLabel || '收件箱'));
 
     let footHtml = renderInboxConfirmBar();
     if (!footHtml && inboxState.managing) {
@@ -6096,15 +6337,13 @@ ${parts.scriptsHtml || ''}
       <div class="yhn-inbox-box yhn-inbox-sheet">
         <div class="yhn-inbox-handle" aria-hidden="true"></div>
         <div class="yhn-inbox-head">
-          <div class="yhn-inbox-seg" role="tablist">
-            <button type="button" class="yhn-inbox-seg-btn ${inboxState.types === '0' ? 'is-active' : ''}" data-inbox-types="0">
-              收件箱${inboxState.unreadCount > 0 ? `<span class="yhn-inbox-cnt">${inboxState.unreadCount > 99 ? '99+' : inboxState.unreadCount}</span>` : ''}
-            </button>
-            <button type="button" class="yhn-inbox-seg-btn ${inboxState.types === '2' ? 'is-active' : ''}" data-inbox-types="2">发件箱</button>
+          <div class="yhn-inbox-brand">
+            <span class="yhn-inbox-brand-title">信息</span>
+            ${inboxState.unreadCount > 0 ? `<span class="yhn-inbox-cnt">${inboxState.unreadCount > 99 ? '99+' : inboxState.unreadCount}</span>` : ''}
           </div>
           <div class="yhn-inbox-head-acts">
             <button type="button" class="yhn-inbox-icon-btn ${inboxState.searchOpen || inboxState.key ? 'is-on' : ''}" data-inbox-toggle-search="1" title="搜索消息">${INBOX_ICONS.search}</button>
-            <a class="yhn-inbox-icon-btn" href="/bbs/messagelist_add.aspx" target="_blank" title="写新私信">${INBOX_ICONS.compose}</a>
+            <button type="button" class="yhn-inbox-icon-btn" data-inbox-compose="1" title="写新私信">${INBOX_ICONS.compose}</button>
             <button type="button" class="yhn-inbox-icon-btn ${inboxState.loading ? 'is-spin' : ''}" data-inbox-refresh="1" title="刷新">${INBOX_ICONS.refresh}</button>
             <button type="button" class="yhn-inbox-icon-btn" data-close-inbox="1" title="关闭">${INBOX_ICONS.close}</button>
           </div>
@@ -6120,15 +6359,14 @@ ${parts.scriptsHtml || ''}
           </form>
         ` : ''}
         <div class="yhn-inbox-subbar">
-          <div class="yhn-inbox-filters">
-            ${inboxState.types === '0' ? `
-              <button type="button" class="yhn-inbox-pill ${inboxState.issystem === '' ? 'is-active' : ''}" data-inbox-filter="">全部</button>
-              <button type="button" class="yhn-inbox-pill ${inboxState.issystem === '1' ? 'is-active' : ''}" data-inbox-filter="1">系统</button>
-              <button type="button" class="yhn-inbox-pill ${inboxState.issystem === '0' ? 'is-active' : ''}" data-inbox-filter="0">聊天</button>
-            ` : `<span class="yhn-inbox-sublabel">已发送消息</span>`}
+          <div class="yhn-inbox-seg yhn-inbox-seg-4" role="tablist">
+            <button type="button" class="yhn-inbox-seg-btn ${inboxState.tab === 'all' ? 'is-active' : ''}" data-inbox-tab="all">全部</button>
+            <button type="button" class="yhn-inbox-seg-btn ${inboxState.tab === 'chat' ? 'is-active' : ''}" data-inbox-tab="chat">私信</button>
+            <button type="button" class="yhn-inbox-seg-btn ${inboxState.tab === 'notice' ? 'is-active' : ''}" data-inbox-tab="notice">通知</button>
+            <button type="button" class="yhn-inbox-seg-btn ${inboxState.tab === 'sent' ? 'is-active' : ''}" data-inbox-tab="sent">已发</button>
           </div>
           <div class="yhn-inbox-subacts">
-            ${inboxState.types === '0' && inboxState.unreadCount > 0 && !inboxState.managing
+            ${inboxState.tab !== 'sent' && inboxState.unreadCount > 0 && !inboxState.managing
               ? `<button type="button" class="yhn-inbox-text-btn" data-inbox-read-all="1" ${inboxState.busy ? 'disabled' : ''}>全部已读</button>`
               : ''}
             <button type="button" class="yhn-inbox-text-btn ${inboxState.managing ? 'is-done' : ''}" data-inbox-toggle-manage="1">${inboxState.managing ? '完成' : '管理'}</button>
@@ -6147,10 +6385,23 @@ ${parts.scriptsHtml || ''}
     syncInboxViewport();
   }
 
-  async function fetchInboxList(types = inboxState.types, issystem = inboxState.issystem, page = 1, key = inboxState.key) {
+  async function fetchInboxPageRaw(types, issystem, page, key) {
+    const qs = new URLSearchParams();
+    qs.set('types', String(types || '0'));
+    if (issystem !== '' && String(types || '0') === '0') qs.set('issystem', String(issystem));
+    if (key) qs.set('key', key);
+    if (page > 1) qs.set('page', String(page));
+    const res = await fetch(`${location.origin}/bbs/messagelist.aspx?${qs.toString()}`, { credentials: 'same-origin' });
+    const doc = parseHtmlToDoc(await res.text());
+    return parseInboxListDoc(doc, String(types || '0'));
+  }
+
+  async function fetchInboxTab(tab = inboxState.tab, page = 1, key = inboxState.key) {
+    const t = ['all', 'chat', 'notice', 'sent'].includes(tab) ? tab : 'all';
     inboxState.view = 'list';
-    inboxState.types = String(types || '0');
-    inboxState.issystem = inboxState.types === '0' ? String(issystem ?? '') : '';
+    inboxState.tab = t;
+    inboxState.types = t === 'sent' ? '2' : '0';
+    inboxState.issystem = t === 'notice' ? '1' : (t === 'chat' ? '0' : '');
     inboxState.page = Math.max(1, Number(page) || 1);
     inboxState.key = String(key ?? '').trim();
     inboxState.selectedIds.clear();
@@ -6161,30 +6412,65 @@ ${parts.scriptsHtml || ''}
     inboxState.loading = true;
     renderInboxModal();
     try {
-      const qs = new URLSearchParams();
-      qs.set('types', inboxState.types);
-      if (inboxState.issystem !== '') qs.set('issystem', inboxState.issystem);
-      if (inboxState.key) qs.set('key', inboxState.key);
-      if (inboxState.page > 1) qs.set('page', String(inboxState.page));
-      const res = await fetch(`${location.origin}/bbs/messagelist.aspx?${qs.toString()}`, { credentials: 'same-origin' });
-      const doc = parseHtmlToDoc(await res.text());
-      const parsed = parseInboxListDoc(doc, inboxState.types);
-      inboxState.items = parsed.items;
-      inboxState.page = parsed.page;
-      inboxState.totalPages = parsed.totalPages;
-      inboxState.clearLabel = parsed.clearLabel || '收件箱';
-      if (inboxState.types === '0' && inboxState.issystem === '' && !inboxState.key) {
-        inboxState.unreadCount = parsed.unreadCount;
-        updateDockInboxBadge(parsed.unreadCount);
+      if (t === 'chat' && inboxState.page === 1 && !inboxState.key) {
+        // 组合 API：并行拉取收件私信(types=0&issystem=0) + 发件箱(types=2)，按联系人去重并按最新消息 ID 排序
+        const [inChat, outChat] = await Promise.all([
+          fetchInboxPageRaw('0', '0', 1, ''),
+          fetchInboxPageRaw('2', '', 1, '').catch(() => ({ items: [] }))
+        ]);
+        recordInboxPartners(inChat.items);
+        recordInboxPartners(outChat.items);
+        const byPartner = new Map();
+        const mergeItem = (it) => {
+          const pKey = it.uidNum ? `uid:${it.uidNum}` : (it.from ? `name:${it.from}` : `id:${it.id}`);
+          const prev = byPartner.get(pKey);
+          if (!prev) {
+            byPartner.set(pKey, { ...it });
+            return;
+          }
+          const curId = Number(it.id) || 0;
+          const prevId = Number(prev.id) || 0;
+          const unread = !!(prev.unread || it.unread);
+          const msgCount = Math.max(prev.msgCount || 1, it.msgCount || 1);
+          if (curId > prevId) {
+            byPartner.set(pKey, { ...it, unread, msgCount });
+          } else {
+            prev.unread = unread;
+            prev.msgCount = msgCount;
+          }
+        };
+        inChat.items.forEach(mergeItem);
+        outChat.items.forEach(mergeItem);
+        const merged = Array.from(byPartner.values()).sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+        inboxState.items = merged;
+        inboxState.page = inChat.page;
+        inboxState.totalPages = inChat.totalPages;
+        inboxState.clearLabel = inChat.clearLabel || '聊天消息';
+      } else {
+        const parsed = await fetchInboxPageRaw(inboxState.types, inboxState.issystem, inboxState.page, inboxState.key);
+        recordInboxPartners(parsed.items);
+        inboxState.items = parsed.items;
+        inboxState.page = parsed.page;
+        inboxState.totalPages = parsed.totalPages;
+        inboxState.clearLabel = parsed.clearLabel || (inboxState.types === '2' ? '发件箱' : '收件箱');
+        if (t === 'all' && !inboxState.key) {
+          inboxState.unreadCount = parsed.unreadCount;
+          updateDockInboxBadge(parsed.unreadCount);
+        }
       }
       inboxState.loading = false;
       renderInboxModal();
     } catch (e) {
-      console.error('[Yaohuo Kit] fetchInboxList error:', e);
+      console.error('[Yaohuo Kit] fetchInboxTab error:', e);
       inboxState.loading = false;
       showToast('加载信箱失败', 'error');
       closeInboxModal();
     }
+  }
+
+  function fetchInboxList(types = inboxState.types, issystem = inboxState.issystem, page = 1, key = inboxState.key) {
+    const tab = String(types) === '2' ? 'sent' : (String(issystem) === '1' ? 'notice' : (String(issystem) === '0' ? 'chat' : 'all'));
+    return fetchInboxTab(tab, page, key);
   }
 
   async function openInboxConversation(item, scrollToBottom = false) {
@@ -7662,7 +7948,7 @@ ${endNoticeStyle}</style>
         stopEvent(e);
         const inp = searchForm.querySelector('.yhn-inbox-search-input');
         const kw = inp ? inp.value.trim() : '';
-        fetchInboxList(inboxState.types, inboxState.issystem, 1, kw);
+        fetchInboxTab(inboxState.tab, 1, kw);
         return;
       }
       const sendForm = e.target && e.target.closest && e.target.closest('[data-inbox-send-form]');
@@ -7672,6 +7958,16 @@ ${endNoticeStyle}</style>
         const text = ta ? ta.value.trim() : '';
         if (!text) return;
         sendInboxChatReply(text);
+        return;
+      }
+      const composeForm = e.target && e.target.closest && e.target.closest('[data-inbox-compose-form]');
+      if (composeForm) {
+        stopEvent(e);
+        const toInp = composeForm.querySelector('.yhn-ic-compose-to');
+        const bodyTa = composeForm.querySelector('.yhn-ic-compose-body');
+        if (toInp) inboxState.compose.to = toInp.value;
+        if (bodyTa) inboxState.compose.content = bodyTa.value;
+        sendInboxNewMessage();
       }
     });
     inboxOverlay.addEventListener('input', (e) => {
@@ -7686,15 +7982,37 @@ ${endNoticeStyle}</style>
           btn.disabled = !ready;
           btn.classList.toggle('is-ready', ready);
         }
+        return;
+      }
+      const cForm = e.target && e.target.closest && e.target.closest('[data-inbox-compose-form]');
+      if (cForm) {
+        const toInp = cForm.querySelector('.yhn-ic-compose-to');
+        const bodyTa = cForm.querySelector('.yhn-ic-compose-body');
+        if (toInp) inboxState.compose.to = toInp.value;
+        if (bodyTa) inboxState.compose.content = bodyTa.value;
+        const cntEl = cForm.querySelector('.yhn-ic-compose-cnt');
+        if (cntEl && !inboxState.compose.loading) cntEl.textContent = `${inboxState.compose.content.length} / 2000`;
+        const subBtn = cForm.querySelector('.yhn-ic-compose-submit');
+        if (subBtn && !inboxState.busy) {
+          subBtn.disabled = inboxState.compose.loading || !inboxState.compose.to.trim() || !inboxState.compose.content.trim();
+        }
       }
     });
     inboxOverlay.addEventListener('keydown', (e) => {
       const ta = e.target && e.target.closest && e.target.closest('.yhn-ic-input');
-      if (!ta) return;
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && (!isMobileViewport() || e.ctrlKey || e.metaKey)) {
+      if (ta) {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && (!isMobileViewport() || e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          const text = ta.value.trim();
+          if (text) sendInboxChatReply(text);
+        }
+        return;
+      }
+      const cTa = e.target && e.target.closest && e.target.closest('.yhn-ic-compose-body');
+      if (cTa && e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {
         e.preventDefault();
-        const text = ta.value.trim();
-        if (text) sendInboxChatReply(text);
+        inboxState.compose.content = cTa.value;
+        sendInboxNewMessage();
       }
     });
 
@@ -7745,10 +8063,26 @@ ${endNoticeStyle}</style>
         closeInboxModal();
         return;
       }
+      if (e.target.closest('[data-inbox-compose]')) {
+        openInboxCompose();
+        return;
+      }
+      const pickUidBtn = e.target.closest('[data-inbox-pick-uid]');
+      if (pickUidBtn && inboxState.view === 'compose') {
+        const uid = pickUidBtn.dataset.inboxPickUid || '';
+        const list = inboxState.compose.to.split(/[\s\u3000.,，、;；]+/).filter(Boolean);
+        const idx = list.indexOf(uid);
+        if (idx >= 0) list.splice(idx, 1);
+        else list.push(uid);
+        inboxState.compose.to = list.join(', ');
+        renderInboxModal();
+        setTimeout(() => inboxOverlay.querySelector('.yhn-ic-compose-body')?.focus(), 20);
+        return;
+      }
       if (e.target.closest('[data-inbox-toggle-search]')) {
         inboxState.searchOpen = !inboxState.searchOpen;
         if (!inboxState.searchOpen && inboxState.key) {
-          fetchInboxList(inboxState.types, inboxState.issystem, 1, '');
+          fetchInboxTab(inboxState.tab, 1, '');
         } else {
           renderInboxModal();
           if (inboxState.searchOpen) {
@@ -7759,7 +8093,7 @@ ${endNoticeStyle}</style>
       }
       if (e.target.closest('[data-inbox-search-clear]')) {
         inboxState.searchOpen = false;
-        fetchInboxList(inboxState.types, inboxState.issystem, 1, '');
+        fetchInboxTab(inboxState.tab, 1, '');
         return;
       }
       if (e.target.closest('[data-inbox-toggle-manage]')) {
@@ -7872,15 +8206,24 @@ ${endNoticeStyle}</style>
         renderInboxModal();
         try {
           if (act.kind === 'delSome') {
-            await inboxPostAction('/bbs/messagelist_del.aspx', {
-              action: 'godelsome',
-              ids: act.payload.join(','),
-              types: inboxState.types
+            const byTypes = new Map();
+            act.payload.forEach((id) => {
+              const found = inboxState.items.find((it) => it.id === id);
+              const t = (found && found.sourceTypes) || inboxState.types || '0';
+              if (!byTypes.has(t)) byTypes.set(t, []);
+              byTypes.get(t).push(id);
             });
+            for (const [t, idList] of byTypes.entries()) {
+              await inboxPostAction('/bbs/messagelist_del.aspx', {
+                action: 'godelsome',
+                ids: idList.join(','),
+                types: t
+              });
+            }
             showToast(`已删除 ${act.payload.length} 条消息`, 'success');
             inboxState.managing = false;
             inboxState.busy = false;
-            return fetchInboxList(inboxState.types, inboxState.issystem, inboxState.page, inboxState.key);
+            return fetchInboxTab(inboxState.tab, inboxState.page, inboxState.key);
           }
           if (act.kind === 'clearList') {
             await inboxPostAction('/bbs/messagelist_del.aspx', {
@@ -7891,7 +8234,7 @@ ${endNoticeStyle}</style>
             showToast('已清空当前列表', 'success');
             inboxState.managing = false;
             inboxState.busy = false;
-            return fetchInboxList(inboxState.types, inboxState.issystem, 1, '');
+            return fetchInboxTab(inboxState.tab, 1, '');
           }
           if (act.kind === 'clearChat') {
             await inboxPostAction('/bbs/messagelist_del.aspx', {
@@ -7900,7 +8243,7 @@ ${endNoticeStyle}</style>
             });
             showToast('已清空该对话', 'success');
             inboxState.busy = false;
-            return fetchInboxList(inboxState.types, inboxState.issystem, inboxState.page, inboxState.key);
+            return fetchInboxTab(inboxState.tab, inboxState.page, inboxState.key);
           }
         } catch (err) {
           showToast(err.message || '操作失败', 'error');
@@ -7944,25 +8287,19 @@ ${endNoticeStyle}</style>
         }
         return;
       }
-      const typesBtn = e.target.closest('[data-inbox-types]');
-      if (typesBtn) {
+      const tabBtn = e.target.closest('[data-inbox-tab]');
+      if (tabBtn) {
         inboxState.managing = false;
-        fetchInboxList(typesBtn.dataset.inboxTypes, '', 1, inboxState.key);
-        return;
-      }
-      const filterBtn = e.target.closest('[data-inbox-filter]');
-      if (filterBtn) {
-        inboxState.managing = false;
-        fetchInboxList(inboxState.types, filterBtn.dataset.inboxFilter, 1, inboxState.key);
+        fetchInboxTab(tabBtn.dataset.inboxTab, 1, inboxState.key);
         return;
       }
       if (e.target.closest('[data-inbox-refresh]')) {
-        fetchInboxList(inboxState.types, inboxState.issystem, inboxState.page, inboxState.key);
+        fetchInboxTab(inboxState.tab, inboxState.page, inboxState.key);
         return;
       }
       const pageBtn = e.target.closest('[data-inbox-page]');
       if (pageBtn && !pageBtn.disabled) {
-        fetchInboxList(inboxState.types, inboxState.issystem, Number(pageBtn.dataset.inboxPage) || 1, inboxState.key);
+        fetchInboxTab(inboxState.tab, Number(pageBtn.dataset.inboxPage) || 1, inboxState.key);
         return;
       }
       if (e.target.closest('[data-inbox-back]')) {
@@ -11043,6 +11380,18 @@ ${endNoticeStyle}</style>
       border-bottom: 1px solid var(--yhn-border);
       flex-shrink: 0;
     }
+    .yhn-inbox-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding-left: 2px;
+    }
+    .yhn-inbox-brand-title {
+      font-size: 16.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--yhn-text);
+    }
     .yhn-inbox-seg {
       display: inline-flex;
       align-items: center;
@@ -11050,6 +11399,10 @@ ${endNoticeStyle}</style>
       padding: 2.5px;
       border-radius: 10px;
       background: rgba(118, 118, 128, 0.12);
+    }
+    .yhn-inbox-seg-4 .yhn-inbox-seg-btn { padding: 4px 10px; font-size: 12.5px; }
+    @media (max-width: 400px) {
+      .yhn-inbox-seg-4 .yhn-inbox-seg-btn { padding: 4px 8px; font-size: 12px; }
     }
     #yh-next-app.yhn-dark .yhn-inbox-seg { background: rgba(118, 118, 128, 0.24); }
     .yhn-inbox-seg-btn {
@@ -11316,6 +11669,174 @@ ${endNoticeStyle}</style>
       transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
     }
     .yhn-inbox-chk.is-checked { background: #007aff; border-color: #007aff; transform: scale(1.04); }
+    .yhn-inbox-ava-wrap {
+      position: relative;
+      display: inline-flex;
+      flex-shrink: 0;
+    }
+    .yhn-inbox-ava-sub {
+      position: absolute;
+      right: -2px;
+      bottom: -2px;
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid var(--yhn-card);
+      box-sizing: border-box;
+    }
+    .yhn-inbox-ava-sub.is-sent { background: #34c759; color: #fff; }
+    .yhn-inbox-ava-sub.is-sys { background: #007aff; color: #fff; }
+    .yhn-inbox-ava-sub.is-sys svg { width: 9px; height: 9px; }
+    #yh-next-app.yhn-dark .yhn-inbox-ava-sub { border-color: #1c1c1e; }
+    .yhn-inbox-row-tag {
+      display: inline-flex;
+      align-items: center;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 0.5px 6px;
+      border-radius: 999px;
+      margin-left: 5px;
+      vertical-align: 1px;
+      color: #007aff;
+      background: rgba(0, 122, 255, 0.11);
+    }
+    .yhn-inbox-row-tag.is-warm { color: #d97706; background: rgba(255, 149, 0, 0.14); }
+    .yhn-inbox-row-tag.is-ok { color: #16a34a; background: rgba(52, 199, 89, 0.14); }
+    .yhn-inbox-row-tag.is-alert { color: #ff3b30; background: rgba(255, 59, 48, 0.13); }
+    #yh-next-app.yhn-dark .yhn-inbox-row-tag { color: #60a5fa; background: rgba(10, 132, 255, 0.22); }
+    #yh-next-app.yhn-dark .yhn-inbox-row-tag.is-warm { color: #fbbf24; background: rgba(255, 159, 10, 0.22); }
+    #yh-next-app.yhn-dark .yhn-inbox-row-tag.is-ok { color: #4ade80; background: rgba(48, 209, 88, 0.22); }
+    .yhn-inbox-me-prefix {
+      color: var(--yhn-text-muted);
+      font-weight: 500;
+      margin-right: 1px;
+    }
+    /* 弹框内写新信（Apple Messages Compose View） */
+    .yhn-ic-compose-form {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .yhn-ic-compose-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--yhn-border);
+      flex-shrink: 0;
+    }
+    .yhn-ic-compose-lbl {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--yhn-text-muted);
+      flex-shrink: 0;
+    }
+    .yhn-ic-compose-to {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      color: var(--yhn-text);
+      font-size: 14px;
+      outline: none;
+    }
+    .yhn-ic-compose-chips {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--yhn-border);
+      flex-shrink: 0;
+    }
+    .yhn-ic-compose-chips-lbl {
+      font-size: 11.5px;
+      color: var(--yhn-text-muted);
+      flex-shrink: 0;
+    }
+    .yhn-ic-compose-chips-list {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      flex: 1;
+      min-width: 0;
+    }
+    .yhn-ic-compose-chips-list::-webkit-scrollbar { display: none; }
+    .yhn-ic-partner-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px 3px 4px;
+      border-radius: 999px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+    .yhn-ic-partner-chip:hover { border-color: rgba(0, 122, 255, 0.4); }
+    .yhn-ic-partner-chip.is-active {
+      background: rgba(0, 122, 255, 0.12);
+      border-color: #007aff;
+      color: #007aff;
+    }
+    #yh-next-app.yhn-dark .yhn-ic-partner-chip.is-active { background: rgba(10, 132, 255, 0.22); color: #60a5fa; }
+    .yhn-ic-chip-ava {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .yhn-ic-compose-body-wrap {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      padding: 12px 16px;
+    }
+    .yhn-ic-compose-body {
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: transparent;
+      color: var(--yhn-text);
+      font-size: 14.5px;
+      line-height: 1.6;
+      resize: none;
+      outline: none;
+      font-family: inherit;
+    }
+    .yhn-ic-compose-foot { background: rgba(118, 118, 128, 0.03); }
+    .yhn-ic-compose-cnt { font-size: 12px; color: var(--yhn-text-muted); }
+    .yhn-ic-compose-submit {
+      border: none;
+      background: #007aff;
+      color: #fff;
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 7px 18px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.14s ease, opacity 0.14s ease, transform 0.12s ease;
+    }
+    .yhn-ic-compose-submit:hover:not(:disabled) { background: #0066d6; }
+    .yhn-ic-compose-submit:active:not(:disabled) { transform: scale(0.96); }
+    .yhn-ic-compose-submit:disabled { opacity: 0.4; cursor: not-allowed; }
+    @media (max-width: 640px) {
+      .yhn-ic-compose-to, .yhn-ic-compose-body { font-size: 16px; }
+    }
     .yhn-inbox-avatar {
       width: 42px;
       height: 42px;
