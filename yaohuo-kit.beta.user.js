@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.12-beta.1
+// @version      1.11.12-beta.2
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.12-beta.1';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.12-beta.2';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3538,11 +3538,12 @@
           color: ${dark ? '#f8fafc' : '#111827'} !important;
           text-shadow: none !important;
           overflow: hidden !important;
-          font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif !important;
+          font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif !important;
           -webkit-font-smoothing: auto;
           -moz-osx-font-smoothing: auto;
+          text-rendering: auto;
         }
-        @media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 2dppx) {
+        @supports (-webkit-touch-callout: none) {
           html, body {
             -webkit-font-smoothing: antialiased;
           }
@@ -7108,7 +7109,7 @@ ${parts.scriptsHtml || ''}
   @page { margin: 14mm; }
   body {
     max-width: 820px; margin: 0 auto; padding: 24px 18px 48px;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif;
     font-size: 14.5px; line-height: 1.75; color: #1e293b; background: #fff;
   }
   h1 { font-size: 22px; margin: 0 0 10px; line-height: 1.4; }
@@ -9325,26 +9326,27 @@ ${endNoticeStyle}</style>
       --yhn-quote-bg: #f8fafc;
       --yhn-shadow: 0 2px 12px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.03);
       --yhn-font-scale: 1;
-      --yhn-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+      --yhn-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif;
       font-family: var(--yhn-font-sans);
       font-size: 14px;
       line-height: 1.65;
       color: var(--yhn-text);
       -webkit-font-smoothing: auto;
       -moz-osx-font-smoothing: auto;
-      text-rendering: optimizeLegibility;
+      text-rendering: auto;
       font-kerning: normal;
     }
-    @media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 2dppx) {
+    @supports (-webkit-touch-callout: none) {
       #yh-next-app {
         -webkit-font-smoothing: antialiased;
-        -moz-osx-font-smoothing: grayscale;
       }
     }
-    /* 全站温和统一原站字体（不改字号与布局，保留 code/pre 等宽字体） */
+    /* 全站温和统一原站字体（Windows 保留 ClearType 锐利微软雅黑，iOS/手机保留苹方/鸿蒙黑体） */
     body, .listdata, .line1, .line2, .title {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif;
       line-height: 1.6;
+      -webkit-font-smoothing: auto;
+      text-rendering: auto;
     }
     #yh-next-app, #yh-next-app * { box-sizing: border-box; }
     #yh-next-app a { font-size: inherit; }
