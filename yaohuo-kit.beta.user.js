@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.12-beta.2
+// @version      1.11.12-beta.3
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.12-beta.2';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.12-beta.3';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -9341,13 +9341,47 @@ ${endNoticeStyle}</style>
         -webkit-font-smoothing: antialiased;
       }
     }
-    /* 全站温和统一原站字体（Windows 保留 ClearType 锐利微软雅黑，iOS/手机保留苹方/鸿蒙黑体） */
-    body, .listdata, .line1, .line2, .title {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif;
-      line-height: 1.6;
+    /* 全站温和统一原站字体与清晰度（消除 .list 0.7px 亚像素发虚、去除暗色 1px 模糊文字阴影、提升已读灰字对比度） */
+    html body,
+    html .list,
+    html .listdata,
+    html .line1,
+    html .line2,
+    html .title,
+    html .top,
+    html .top2 {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif !important;
       -webkit-font-smoothing: auto;
       text-rendering: auto;
+      text-shadow: none !important;
     }
+    html body a {
+      text-shadow: none !important;
+    }
+    html .list {
+      letter-spacing: 0 !important;
+      color: #1d1d1f;
+    }
+    html .list a {
+      color: #1d4ed8;
+    }
+    html .list a:hover {
+      color: #1e40af;
+    }
+    html a.topic-link:visited,
+    html div.list a:visited {
+      color: #6e6e73 !important;
+    }
+    @media (prefers-color-scheme: dark) {
+      html.yh-theme-system .list { color: #e5e5ea; }
+      html.yh-theme-system .list a { color: #60a5fa; }
+      html.yh-theme-system a.topic-link:visited,
+      html.yh-theme-system div.list a:visited { color: #8e8e93 !important; }
+    }
+    html.yh-theme-dark .list { color: #e5e5ea; }
+    html.yh-theme-dark .list a { color: #60a5fa; }
+    html.yh-theme-dark a.topic-link:visited,
+    html.yh-theme-dark div.list a:visited { color: #8e8e93 !important; }
     #yh-next-app, #yh-next-app * { box-sizing: border-box; }
     #yh-next-app a { font-size: inherit; }
     #yh-next-app.yhn-dark {
