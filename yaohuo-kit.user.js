@@ -3946,6 +3946,12 @@
         }, true);
       }
 
+      // 「文件回帖」链接强制在新标签打开，避免在狭小的回复 iframe 内跳转后因非 .sticky 结构导致回复框整块消失
+      doc.querySelectorAll('a[href*="book_re_addfile"], a.reply-file-link').forEach((a) => {
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener noreferrer');
+      });
+
       const dark = isDarkMode(state.config.themeMode);
       if (doc.documentElement) {
         doc.documentElement.classList.toggle('yh-theme-dark', dark);
@@ -10938,24 +10944,78 @@ ${endNoticeStyle}</style>
       right: 14px !important;
       opacity: 1 !important;
     }
+    .yhn-native-mounted #replyActions,
+    .yhn-native-mounted .kuaisuhuifu {
+      margin: 12px 0 2px 0 !important;
+      padding: 0 !important;
+      display: flex !important;
+      align-items: center !important;
+      gap: 10px !important;
+    }
     .yhn-native-mounted input[type="submit"],
     .yhn-native-mounted button[type="submit"],
     .yhn-native-mounted .reply-submit-btn {
-      height: 34px !important;
-      padding: 0 18px !important;
-      border-radius: 9px !important;
+      margin: 0 !important;
+      height: 36px !important;
+      padding: 0 22px !important;
+      border-radius: 999px !important;
       border: none !important;
       background: #007aff !important;
       color: #ffffff !important;
-      font-size: 13.5px !important;
+      font-size: 14px !important;
       font-weight: 600 !important;
+      letter-spacing: 0.02em !important;
+      text-shadow: none !important;
+      background-image: none !important;
+      transform: none !important;
       cursor: pointer !important;
-      box-shadow: 0 2px 6px rgba(0, 122, 255, 0.24) !important;
+      box-shadow: 0 2px 8px rgba(0, 122, 255, 0.24) !important;
+      transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease !important;
+    }
+    .yhn-native-mounted input[type="submit"]:hover,
+    .yhn-native-mounted button[type="submit"]:hover,
+    .yhn-native-mounted .reply-submit-btn:hover {
+      background: #0066d6 !important;
+      box-shadow: 0 4px 12px rgba(0, 122, 255, 0.30) !important;
+    }
+    .yhn-native-mounted input[type="submit"]:active,
+    .yhn-native-mounted button[type="submit"]:active,
+    .yhn-native-mounted .reply-submit-btn:active {
+      transform: scale(0.97) !important;
+    }
+    #yh-next-app.yhn-dark .yhn-native-mounted input[type="submit"],
+    #yh-next-app.yhn-dark .yhn-native-mounted button[type="submit"],
+    #yh-next-app.yhn-dark .yhn-native-mounted .reply-submit-btn {
+      background: #0a84ff !important;
+      box-shadow: 0 2px 8px rgba(10, 132, 255, 0.30) !important;
     }
     .yhn-native-mounted a[href*="book_re_addfile"],
     .yhn-native-mounted .reply-file-link {
+      display: inline-flex !important;
+      align-items: center !important;
+      height: 34px !important;
+      padding: 0 14px !important;
+      border-radius: 999px !important;
+      background: rgba(0, 122, 255, 0.08) !important;
       color: #007aff !important;
+      font-size: 13.5px !important;
       font-weight: 500 !important;
+      text-decoration: none !important;
+      transition: background 0.15s ease, color 0.15s ease !important;
+    }
+    .yhn-native-mounted a[href*="book_re_addfile"]:hover,
+    .yhn-native-mounted .reply-file-link:hover {
+      background: rgba(0, 122, 255, 0.14) !important;
+      text-decoration: none !important;
+    }
+    #yh-next-app.yhn-dark .yhn-native-mounted a[href*="book_re_addfile"],
+    #yh-next-app.yhn-dark .yhn-native-mounted .reply-file-link {
+      background: rgba(96, 165, 250, 0.12) !important;
+      color: #93c5fd !important;
+    }
+    #yh-next-app.yhn-dark .yhn-native-mounted a[href*="book_re_addfile"]:hover,
+    #yh-next-app.yhn-dark .yhn-native-mounted .reply-file-link:hover {
+      background: rgba(96, 165, 250, 0.20) !important;
     }
     .yhn-native-mounted #emoticon-container,
     .yhn-native-mounted .emoticon-popup,
@@ -11270,6 +11330,12 @@ ${endNoticeStyle}</style>
         padding: 0 22px !important;
         border-radius: 999px !important;
         font-size: 14.5px !important;
+      }
+      .yhn-native-mounted .reply-file-link,
+      .yhn-native-mounted a[href*="book_re_addfile"] {
+        height: 36px !important;
+        padding: 0 14px !important;
+        font-size: 13.5px !important;
       }
       .yhn-es-backdrop { background: rgba(15, 23, 42, 0.30); backdrop-filter: blur(2px); }
       .yhn-es-card {
@@ -12943,7 +13009,7 @@ ${endNoticeStyle}</style>
       --yhn-nick: #1d1d1f;
       --yhn-nick-op: #007aff;
       --yhn-date-rd: #86868b;
-      --yhn-rd-line: rgba(15, 23, 42, 0.14);
+      --yhn-rd-line: #dde1e6;
     }
     #yh-next-app.yhn-style-reddit.yhn-dark {
       --yhn-bg: #0b1416;
@@ -12954,7 +13020,7 @@ ${endNoticeStyle}</style>
       --yhn-nick: #f5f5f7;
       --yhn-nick-op: #60a5fa;
       --yhn-date-rd: #8e8e93;
-      --yhn-rd-line: rgba(255, 255, 255, 0.16);
+      --yhn-rd-line: #364046;
     }
     #yh-next-app.yhn-style-reddit .yhn-box { border-radius: 14px; }
     #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-0 {
@@ -13036,6 +13102,7 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub::before {
       content: "";
       position: absolute;
+      box-sizing: border-box;
       left: -17px;
       top: 0;
       width: 17px;
