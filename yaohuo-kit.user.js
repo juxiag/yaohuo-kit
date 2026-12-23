@@ -1029,6 +1029,7 @@
     loadingMore: false,
     fetchController: null, // 当前帖子拉取与分页的 AbortController，切帖/关闭时立即中止释放会话锁
     ignoreNextPopstate: false,
+    modalHistoryStack: [],
     showRelation: false,
     relationTarget: null,
     isSticky: false,
@@ -2368,6 +2369,7 @@
             <div class="yhn-box yhn-post-card">
               <div class="yhn-post-header">
                 <div class="yhn-breadcrumb">
+                  ${!state.isStandalone && state.modalHistoryStack.length ? `<button type="button" class="yhn-modal-back-btn" data-modal-back="1">‹ 返回上帖</button>` : ''}
                   <a href="/">妖火</a>
                   <span>›</span>
                   <a href="${escHtml(p.node.url || '/bbs/')}">${escHtml(p.node.title || '论坛')}</a>
@@ -2408,6 +2410,7 @@
           <div class="yhn-box yhn-post-card">
             <div class="yhn-post-header">
               <div class="yhn-breadcrumb">
+                ${!state.isStandalone && state.modalHistoryStack.length ? `<button type="button" class="yhn-modal-back-btn" data-modal-back="1">‹ 返回上帖</button>` : ''}
                 <a href="/">妖火</a>
                 <span>›</span>
                 <a href="${escHtml(p.node.url || '/bbs/')}">${escHtml(p.node.title || '论坛')}</a>
@@ -3057,7 +3060,21 @@
     }
   }
 
-  async function openPostDetail(id, href, title = '', fromCurrentDoc = false, isRefresh = false) {
+  async function openPostDetail(id, href, title = '', fromCurrentDoc = false, isRefresh = false, navOpts = {}) {
+    const prevPost = state.showDetail && state.post && state.post.id ? state.post : null;
+    const prevScrollTop = modalOverlay ? modalOverlay.scrollTop : 0;
+    if (!state.isStandalone) {
+      if (navOpts.pushToStack && prevPost && String(prevPost.id) !== String(id)) {
+        state.modalHistoryStack.push({
+          id: prevPost.id,
+          href: prevPost.href,
+          title: prevPost.title,
+          scrollTop: prevScrollTop
+        });
+      } else if (!navOpts.fromHistoryBack && !isRefresh && !navOpts.pushToStack) {
+        state.modalHistoryStack = [];
+      }
+    }
     resetDetailJobs();
     const ac = new AbortController();
     state.fetchController = ac;
@@ -3075,13 +3092,14 @@
     state.collapsedFloors.clear();
     state.hiddenFloors.clear();
     state.expandedDupGroups.clear();
-    if (!state.isStandalone) {
+    if (!state.isStandalone && !navOpts.fromHistoryBack) {
       state.ignoreNextPopstate = false;
       clearTimeout(ignorePopstateTimer);
-      if (!window.history.state?.yhnModal) {
-        window.history.pushState({ yhnModal: true }, '', post.href);
+      const depth = state.modalHistoryStack.length;
+      if (!window.history.state?.yhnModal || navOpts.pushToStack) {
+        window.history.pushState({ yhnModal: true, postId: String(id), depth }, '', post.href);
       } else {
-        window.history.replaceState({ yhnModal: true }, '', post.href);
+        window.history.replaceState({ yhnModal: true, postId: String(id), depth }, '', post.href);
       }
     }
     try {
@@ -3215,6 +3233,10 @@
 
   function closePostDetail(fromHistory = false) {
     if (state.isStandalone || !state.showDetail) return;
+    const histDepth = window.history.state?.yhnModal
+      ? Math.max(0, Number(window.history.state.depth) || state.modalHistoryStack.length || 0)
+      : 0;
+    state.modalHistoryStack = [];
     state.showDetail = false;
     resetDetailJobs();
     if (modalOverlay) modalOverlay.scrollTop = 0;
@@ -3222,8 +3244,8 @@
     if (!fromHistory && window.history.state?.yhnModal) {
       state.ignoreNextPopstate = true;
       clearTimeout(ignorePopstateTimer);
-      ignorePopstateTimer = setTimeout(() => { state.ignoreNextPopstate = false; }, 350);
-      window.history.back();
+      ignorePopstateTimer = setTimeout(() => { state.ignoreNextPopstate = false; }, 400);
+      window.history.go(-(histDepth + 1));
     }
   }
 
@@ -7838,6 +7860,28 @@ ${endNoticeStyle}</style>
 
       const target = e.target;
 
+      // 帖子正文与评论区中指向其他帖子的链接：严格遵循 openMode（弹窗模式压栈并在弹窗内打开，新窗口模式新标签打开）
+      const contentLink = target.closest('.yhn-post-content-body a[href], .yhn-comment-text a[href], .yhn-single-comment a[href]');
+      if (contentLink && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) {
+        const linkedTopic = parseTopicLink(contentLink);
+        if (linkedTopic) {
+          if (state.config.openMode === 'modal' && !state.isStandalone) {
+            stopEvent(e);
+            if (String(linkedTopic.id) === String(state.post?.id)) {
+              if (modalOverlay) modalOverlay.scrollTo({ top: 0, behavior: 'smooth' });
+            } else {
+              openPostDetail(linkedTopic.id, linkedTopic.href, linkedTopic.title, false, false, { pushToStack: true });
+            }
+            return;
+          }
+          if (state.config.openMode === 'newTab') {
+            stopEvent(e);
+            gmOpenInTab(linkedTopic.href, state.config.newTabOpenActive);
+            return;
+          }
+        }
+      }
+
       // 手机端底部快捷跳楼滑块
       const mbScrubOpen = target.closest('[data-open-mb-scrubber]');
       if (mbScrubOpen) {
@@ -7978,6 +8022,17 @@ ${endNoticeStyle}</style>
       }
 
       if (btn.dataset.closeModal) return closePostDetail();
+      if (btn.dataset.modalBack) {
+        if (window.history.state?.yhnModal && (Number(window.history.state.depth) || 0) > 0) {
+          window.history.back();
+        } else if (state.modalHistoryStack.length) {
+          const prev = state.modalHistoryStack.pop();
+          if (prev) openPostDetail(prev.id, prev.href, prev.title, false, false, { fromHistoryBack: true });
+        } else {
+          closePostDetail();
+        }
+        return;
+      }
       if (btn.dataset.exitStandalone) return exitStandalonePost();
       if (btn.dataset.openNewtab) return gmOpenInTab(state.post.href || `${location.origin}/bbs-${state.post.id}.html`, state.config.newTabOpenActive);
       if (btn.dataset.openSave) return openSaveModal();
@@ -9218,7 +9273,7 @@ ${endNoticeStyle}</style>
       else if (state.showDetail && !state.isStandalone) closePostDetail();
     });
 
-    window.addEventListener('popstate', () => {
+    window.addEventListener('popstate', (e) => {
       if (state.ignoreNextPopstate) {
         state.ignoreNextPopstate = false;
         return;
@@ -9227,7 +9282,16 @@ ${endNoticeStyle}</style>
         closeImagePreview();
         return;
       }
-      if (state.showDetail && !state.isStandalone) closePostDetail(true);
+      if (state.showDetail && !state.isStandalone) {
+        if (e.state && e.state.yhnModal && state.modalHistoryStack.length > 0) {
+          const prev = state.modalHistoryStack.pop();
+          if (prev) {
+            openPostDetail(prev.id, prev.href, prev.title, false, false, { fromHistoryBack: true });
+            return;
+          }
+        }
+        closePostDetail(true);
+      }
     });
 
     if (window.matchMedia) {
@@ -9634,8 +9698,24 @@ ${endNoticeStyle}</style>
     .yhn-post-card > .yhn-post-header { border-radius: 14px 14px 0 0; }
     .yhn-post-card > .yhn-toolbar { border-radius: 0 0 14px 14px; }
     .yhn-post-header { padding: 20px 24px 16px; border-bottom: 1px solid var(--yhn-border); }
-    .yhn-breadcrumb { font-size: 13px; color: var(--yhn-text-sub); display: flex; align-items: center; gap: 6px; }
+    .yhn-breadcrumb { font-size: 13px; color: var(--yhn-text-sub); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .yhn-breadcrumb a { color: var(--yhn-primary); text-decoration: none; }
+    .yhn-modal-back-btn {
+      display: inline-flex;
+      align-items: center;
+      height: 24px;
+      padding: 0 9px;
+      margin-right: 4px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(0, 122, 255, 0.10);
+      color: var(--yhn-primary);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.14s ease;
+    }
+    .yhn-modal-back-btn:hover { background: rgba(0, 122, 255, 0.18); }
     .yhn-back-origin {
       margin-left: auto; cursor: pointer; color: var(--yhn-primary); font-size: 12px;
       padding: 2px 8px; border-radius: 4px; background: var(--yhn-card-alt);
