@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.11-beta.15
+// @version      1.11.11-beta.21
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.15';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.11-beta.21';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1029,6 +1029,7 @@
     loadingMore: false,
     fetchController: null, // 当前帖子拉取与分页的 AbortController，切帖/关闭时立即中止释放会话锁
     ignoreNextPopstate: false,
+    modalHistoryStack: [],
     showRelation: false,
     relationTarget: null,
     isSticky: false,
@@ -2368,6 +2369,7 @@
             <div class="yhn-box yhn-post-card">
               <div class="yhn-post-header">
                 <div class="yhn-breadcrumb">
+                  ${!state.isStandalone && state.modalHistoryStack.length ? `<button type="button" class="yhn-modal-back-btn" data-modal-back="1">‹ 返回上帖</button>` : ''}
                   <a href="/">妖火</a>
                   <span>›</span>
                   <a href="${escHtml(p.node.url || '/bbs/')}">${escHtml(p.node.title || '论坛')}</a>
@@ -2408,6 +2410,7 @@
           <div class="yhn-box yhn-post-card">
             <div class="yhn-post-header">
               <div class="yhn-breadcrumb">
+                ${!state.isStandalone && state.modalHistoryStack.length ? `<button type="button" class="yhn-modal-back-btn" data-modal-back="1">‹ 返回上帖</button>` : ''}
                 <a href="/">妖火</a>
                 <span>›</span>
                 <a href="${escHtml(p.node.url || '/bbs/')}">${escHtml(p.node.title || '论坛')}</a>
@@ -3057,7 +3060,21 @@
     }
   }
 
-  async function openPostDetail(id, href, title = '', fromCurrentDoc = false, isRefresh = false) {
+  async function openPostDetail(id, href, title = '', fromCurrentDoc = false, isRefresh = false, navOpts = {}) {
+    const prevPost = state.showDetail && state.post && state.post.id ? state.post : null;
+    const prevScrollTop = modalOverlay ? modalOverlay.scrollTop : 0;
+    if (!state.isStandalone) {
+      if (navOpts.pushToStack && prevPost && String(prevPost.id) !== String(id)) {
+        state.modalHistoryStack.push({
+          id: prevPost.id,
+          href: prevPost.href,
+          title: prevPost.title,
+          scrollTop: prevScrollTop
+        });
+      } else if (!navOpts.fromHistoryBack && !isRefresh && !navOpts.pushToStack) {
+        state.modalHistoryStack = [];
+      }
+    }
     resetDetailJobs();
     const ac = new AbortController();
     state.fetchController = ac;
@@ -3075,13 +3092,14 @@
     state.collapsedFloors.clear();
     state.hiddenFloors.clear();
     state.expandedDupGroups.clear();
-    if (!state.isStandalone) {
+    if (!state.isStandalone && !navOpts.fromHistoryBack) {
       state.ignoreNextPopstate = false;
       clearTimeout(ignorePopstateTimer);
-      if (!window.history.state?.yhnModal) {
-        window.history.pushState({ yhnModal: true }, '', post.href);
+      const depth = state.modalHistoryStack.length;
+      if (!window.history.state?.yhnModal || navOpts.pushToStack) {
+        window.history.pushState({ yhnModal: true, postId: String(id), depth }, '', post.href);
       } else {
-        window.history.replaceState({ yhnModal: true }, '', post.href);
+        window.history.replaceState({ yhnModal: true, postId: String(id), depth }, '', post.href);
       }
     }
     try {
@@ -3215,6 +3233,10 @@
 
   function closePostDetail(fromHistory = false) {
     if (state.isStandalone || !state.showDetail) return;
+    const histDepth = window.history.state?.yhnModal
+      ? Math.max(0, Number(window.history.state.depth) || state.modalHistoryStack.length || 0)
+      : 0;
+    state.modalHistoryStack = [];
     state.showDetail = false;
     resetDetailJobs();
     if (modalOverlay) modalOverlay.scrollTop = 0;
@@ -3222,8 +3244,8 @@
     if (!fromHistory && window.history.state?.yhnModal) {
       state.ignoreNextPopstate = true;
       clearTimeout(ignorePopstateTimer);
-      ignorePopstateTimer = setTimeout(() => { state.ignoreNextPopstate = false; }, 350);
-      window.history.back();
+      ignorePopstateTimer = setTimeout(() => { state.ignoreNextPopstate = false; }, 400);
+      window.history.go(-(histDepth + 1));
     }
   }
 
@@ -3700,40 +3722,42 @@
           color: ${dark ? '#94a3b8' : '#64748b'} !important;
           opacity: 1 !important;
         }
-        /* 底部提交操作行：左对齐 + 主次胶囊按钮 */
+        /* 底部提交操作行：Apple HIG 左右对称布局（左：次要文件回帖，右：主操作快速回复） */
         #replyActions,
         .kuaisuhuifu {
           margin: 12px 0 2px 0 !important;
           padding: 0 !important;
           display: flex !important;
+          flex-direction: row-reverse !important;
           align-items: center !important;
+          justify-content: space-between !important;
           gap: 10px !important;
         }
         .reply-submit-btn,
         .sticky input[type="submit"],
         .sticky button[type="submit"] {
           margin: 0 !important;
-          height: 36px !important;
-          padding: 0 22px !important;
-          border-radius: 999px !important;
+          height: 34px !important;
+          padding: 0 20px !important;
+          border-radius: 9px !important;
           border: none !important;
           background: ${dark ? '#0a84ff' : '#007aff'} !important;
           color: #ffffff !important;
-          font-size: 14px !important;
+          font-size: 13.5px !important;
           font-weight: 600 !important;
           letter-spacing: 0.02em !important;
           text-shadow: none !important;
           background-image: none !important;
           transform: none !important;
           cursor: pointer !important;
-          box-shadow: 0 2px 8px ${dark ? 'rgba(10, 132, 255, 0.30)' : 'rgba(0, 122, 255, 0.24)'} !important;
+          box-shadow: 0 1px 3px ${dark ? 'rgba(10, 132, 255, 0.32)' : 'rgba(0, 122, 255, 0.24)'}, inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
           transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease !important;
         }
         .reply-submit-btn:hover,
         .sticky input[type="submit"]:hover,
         .sticky button[type="submit"]:hover {
           background: ${dark ? '#409cff' : '#0066d6'} !important;
-          box-shadow: 0 4px 12px ${dark ? 'rgba(10, 132, 255, 0.36)' : 'rgba(0, 122, 255, 0.30)'} !important;
+          box-shadow: 0 3px 10px ${dark ? 'rgba(10, 132, 255, 0.36)' : 'rgba(0, 122, 255, 0.28)'} !important;
         }
         .reply-submit-btn:active,
         .sticky input[type="submit"]:active,
@@ -3744,19 +3768,35 @@
         .sticky a[href*="book_re_addfile"] {
           display: inline-flex !important;
           align-items: center !important;
+          gap: 5px !important;
           height: 34px !important;
-          padding: 0 14px !important;
-          border-radius: 999px !important;
-          background: ${dark ? 'rgba(96, 165, 250, 0.12)' : 'rgba(0, 122, 255, 0.08)'} !important;
-          color: ${dark ? '#93c5fd' : '#007aff'} !important;
-          font-size: 13.5px !important;
+          padding: 0 13px !important;
+          border-radius: 9px !important;
+          border: 1px solid ${dark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(15, 23, 42, 0.10)'} !important;
+          background: ${dark ? 'rgba(255, 255, 255, 0.05)' : '#f8fafc'} !important;
+          color: ${dark ? '#cbd5e1' : '#334155'} !important;
+          font-size: 13px !important;
           font-weight: 500 !important;
           text-decoration: none !important;
-          transition: background 0.15s ease, color 0.15s ease !important;
+          box-sizing: border-box !important;
+          transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
+        }
+        .reply-file-link::before,
+        .sticky a[href*="book_re_addfile"]::before {
+          content: "" !important;
+          width: 14px !important;
+          height: 14px !important;
+          flex-shrink: 0 !important;
+          background: currentColor !important;
+          opacity: 0.78 !important;
+          -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E") no-repeat center / contain !important;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E") no-repeat center / contain !important;
         }
         .reply-file-link:hover,
         .sticky a[href*="book_re_addfile"]:hover {
-          background: ${dark ? 'rgba(96, 165, 250, 0.20)' : 'rgba(0, 122, 255, 0.14)'} !important;
+          background: ${dark ? 'rgba(96, 165, 250, 0.14)' : 'rgba(0, 122, 255, 0.08)'} !important;
+          border-color: ${dark ? 'rgba(96, 165, 250, 0.35)' : 'rgba(0, 122, 255, 0.25)'} !important;
+          color: ${dark ? '#93c5fd' : '#007aff'} !important;
           text-decoration: none !important;
         }
         /* 原版表情浮层移至屏外，由主页面顶层 Apple HIG 悬浮大视野表情工作室接管（零 iframe 裁切、不挡回复框） */
@@ -3898,12 +3938,14 @@
           .sticky button[type="submit"] {
             height: 38px !important;
             padding: 0 22px !important;
-            font-size: 14.5px !important;
+            border-radius: 10px !important;
+            font-size: 14px !important;
           }
           .reply-file-link,
           .sticky a[href*="book_re_addfile"] {
-            height: 36px !important;
+            height: 38px !important;
             padding: 0 14px !important;
+            border-radius: 10px !important;
             font-size: 13.5px !important;
           }
         }
@@ -3945,6 +3987,12 @@
           state.iframeSubmitted = true;
         }, true);
       }
+
+      // 「文件回帖」链接强制在新标签打开，避免在狭小的回复 iframe 内跳转后因非 .sticky 结构导致回复框整块消失
+      doc.querySelectorAll('a[href*="book_re_addfile"], a.reply-file-link').forEach((a) => {
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener noreferrer');
+      });
 
       const dark = isDarkMode(state.config.themeMode);
       if (doc.documentElement) {
@@ -7812,6 +7860,28 @@ ${endNoticeStyle}</style>
 
       const target = e.target;
 
+      // 帖子正文与评论区中指向其他帖子的链接：严格遵循 openMode（弹窗模式压栈并在弹窗内打开，新窗口模式新标签打开）
+      const contentLink = target.closest('.yhn-post-content-body a[href], .yhn-comment-text a[href], .yhn-single-comment a[href]');
+      if (contentLink && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) {
+        const linkedTopic = parseTopicLink(contentLink);
+        if (linkedTopic) {
+          if (state.config.openMode === 'modal' && !state.isStandalone) {
+            stopEvent(e);
+            if (String(linkedTopic.id) === String(state.post?.id)) {
+              if (modalOverlay) modalOverlay.scrollTo({ top: 0, behavior: 'smooth' });
+            } else {
+              openPostDetail(linkedTopic.id, linkedTopic.href, linkedTopic.title, false, false, { pushToStack: true });
+            }
+            return;
+          }
+          if (state.config.openMode === 'newTab') {
+            stopEvent(e);
+            gmOpenInTab(linkedTopic.href, state.config.newTabOpenActive);
+            return;
+          }
+        }
+      }
+
       // 手机端底部快捷跳楼滑块
       const mbScrubOpen = target.closest('[data-open-mb-scrubber]');
       if (mbScrubOpen) {
@@ -7935,7 +8005,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
+      const btn = target.closest('[data-close-modal],[data-modal-back],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -7952,6 +8022,17 @@ ${endNoticeStyle}</style>
       }
 
       if (btn.dataset.closeModal) return closePostDetail();
+      if (btn.dataset.modalBack) {
+        if (window.history.state?.yhnModal && (Number(window.history.state.depth) || 0) > 0) {
+          window.history.back();
+        } else if (state.modalHistoryStack.length) {
+          const prev = state.modalHistoryStack.pop();
+          if (prev) openPostDetail(prev.id, prev.href, prev.title, false, false, { fromHistoryBack: true });
+        } else {
+          closePostDetail();
+        }
+        return;
+      }
       if (btn.dataset.exitStandalone) return exitStandalonePost();
       if (btn.dataset.openNewtab) return gmOpenInTab(state.post.href || `${location.origin}/bbs-${state.post.id}.html`, state.config.newTabOpenActive);
       if (btn.dataset.openSave) return openSaveModal();
@@ -9192,7 +9273,7 @@ ${endNoticeStyle}</style>
       else if (state.showDetail && !state.isStandalone) closePostDetail();
     });
 
-    window.addEventListener('popstate', () => {
+    window.addEventListener('popstate', (e) => {
       if (state.ignoreNextPopstate) {
         state.ignoreNextPopstate = false;
         return;
@@ -9201,7 +9282,16 @@ ${endNoticeStyle}</style>
         closeImagePreview();
         return;
       }
-      if (state.showDetail && !state.isStandalone) closePostDetail(true);
+      if (state.showDetail && !state.isStandalone) {
+        if (e.state && e.state.yhnModal && state.modalHistoryStack.length > 0) {
+          const prev = state.modalHistoryStack.pop();
+          if (prev) {
+            openPostDetail(prev.id, prev.href, prev.title, false, false, { fromHistoryBack: true });
+            return;
+          }
+        }
+        closePostDetail(true);
+      }
     });
 
     if (window.matchMedia) {
@@ -9262,8 +9352,8 @@ ${endNoticeStyle}</style>
       padding: 0 !important;
     }
     body.yhn-hide-origin-post > *:not(#yh-next-app):not(#emoticon-container):not(.emoticon-popup) { display: none !important; }
-    /* 已处于独立楼中楼视图时隐藏冗余的“楼中楼视图”按钮，避免与悬浮工具栏重叠 */
-    body.yhn-hide-origin-post .yhn-fab.primary { display: none !important; }
+    /* 独立楼中楼视图隐藏悬浮设置胶囊，底部按钮与弹窗打开保持 100% 一致 */
+    body.yhn-hide-origin-post .yhn-fab-group { display: none !important; }
 
     /* 底部居中悬浮毛玻璃胶囊快捷导航 */
     body.yhn-has-bottomnav {
@@ -9608,8 +9698,24 @@ ${endNoticeStyle}</style>
     .yhn-post-card > .yhn-post-header { border-radius: 14px 14px 0 0; }
     .yhn-post-card > .yhn-toolbar { border-radius: 0 0 14px 14px; }
     .yhn-post-header { padding: 20px 24px 16px; border-bottom: 1px solid var(--yhn-border); }
-    .yhn-breadcrumb { font-size: 13px; color: var(--yhn-text-sub); display: flex; align-items: center; gap: 6px; }
+    .yhn-breadcrumb { font-size: 13px; color: var(--yhn-text-sub); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .yhn-breadcrumb a { color: var(--yhn-primary); text-decoration: none; }
+    .yhn-modal-back-btn {
+      display: inline-flex;
+      align-items: center;
+      height: 24px;
+      padding: 0 9px;
+      margin-right: 4px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(0, 122, 255, 0.10);
+      color: var(--yhn-primary);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.14s ease;
+    }
+    .yhn-modal-back-btn:hover { background: rgba(0, 122, 255, 0.18); }
     .yhn-back-origin {
       margin-left: auto; cursor: pointer; color: var(--yhn-primary); font-size: 12px;
       padding: 2px 8px; border-radius: 4px; background: var(--yhn-card-alt);
@@ -10640,7 +10746,8 @@ ${endNoticeStyle}</style>
 
     .yhn-user-tag { font-size: 12px; padding: 0 6px; border-radius: 4px; background: rgba(245, 74, 69, 0.12); color: var(--yhn-danger); }
     .yhn-tag-del { margin-left: 4px; cursor: pointer; font-weight: bold; }
-    .yhn-add-tag { font-size: 12px; color: var(--yhn-primary); cursor: pointer; opacity: 0; transition: opacity 0.15s; }
+    .yhn-add-tag { font-size: 12px; color: var(--yhn-text-muted); cursor: pointer; opacity: 0; transition: opacity 0.15s, color 0.15s; }
+    .yhn-add-tag:hover { color: var(--yhn-primary); }
     .yhn-add-tag.visible, .yhn-author:hover .yhn-add-tag, .yhn-post-meta:hover .yhn-add-tag { opacity: 1; }
     .yhn-member-tags {
       margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: rgba(127, 127, 127, 0.08);
@@ -10689,57 +10796,64 @@ ${endNoticeStyle}</style>
     .yhn-dup-reply { font-size: 11.5px; padding: 1px 6px; }
     .yhn-eat-summary {
       font-size: 12px;
-      padding: 2px 8px;
+      padding: 2px 9px;
       border-radius: 999px;
-      background: rgba(249, 115, 22, 0.12);
-      color: #c2410c;
+      background: rgba(118, 118, 128, 0.11);
+      color: var(--yhn-text-sub);
       cursor: pointer;
       user-select: none;
-      font-weight: 600;
+      font-weight: 500;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .yhn-eat-summary:hover {
+      background: rgba(0, 122, 255, 0.10);
+      color: var(--yhn-primary);
     }
     #yh-next-app.yhn-dark .yhn-eat-summary {
-      background: rgba(251, 146, 60, 0.18);
-      color: #fdba74;
+      background: rgba(255, 255, 255, 0.09);
+      color: var(--yhn-text-sub);
     }
     .yhn-eat-summary.muted {
       background: var(--yhn-card-alt);
-      color: var(--yhn-text-sub);
+      color: var(--yhn-text-muted);
       font-weight: 500;
     }
     .yhn-eat-box {
       margin: 12px 16px 14px;
-      border-radius: 10px;
-      border: 1px solid rgba(234, 88, 12, 0.20);
-      background: linear-gradient(90deg, rgba(249, 115, 22, 0.08), rgba(249, 115, 22, 0.02));
+      border-radius: 12px;
+      border: 1px solid var(--yhn-border);
+      background: rgba(118, 118, 128, 0.06);
       overflow: hidden;
     }
     #yh-next-app.yhn-dark .yhn-eat-box {
-      border-color: rgba(251, 146, 60, 0.24);
-      background: linear-gradient(90deg, rgba(251, 146, 60, 0.12), rgba(251, 146, 60, 0.04));
+      border-color: rgba(255, 255, 255, 0.10);
+      background: rgba(255, 255, 255, 0.045);
     }
     .yhn-eat-bar {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 10px 14px;
+      padding: 9px 14px;
       cursor: pointer;
       user-select: none;
       font-size: 13px;
+      transition: background 0.14s ease;
     }
-    .yhn-eat-bar:hover { background: rgba(249, 115, 22, 0.06); }
+    .yhn-eat-bar:hover { background: rgba(118, 118, 128, 0.08); }
+    #yh-next-app.yhn-dark .yhn-eat-bar:hover { background: rgba(255, 255, 255, 0.06); }
     .yhn-eat-badge {
       flex-shrink: 0;
       font-size: 11.5px;
       font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 6px;
-      background: rgba(234, 88, 12, 0.14);
-      color: #c2410c;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: rgba(118, 118, 128, 0.12);
+      color: var(--yhn-text-sub);
       white-space: nowrap;
     }
     #yh-next-app.yhn-dark .yhn-eat-badge {
-      background: rgba(251, 146, 60, 0.22);
-      color: #fdba74;
+      background: rgba(255, 255, 255, 0.10);
+      color: var(--yhn-text-sub);
     }
     .yhn-eat-names {
       flex: 1;
@@ -10748,18 +10862,17 @@ ${endNoticeStyle}</style>
       text-overflow: ellipsis;
       white-space: nowrap;
       font-size: 12.5px;
-      color: var(--yhn-text-sub);
+      color: var(--yhn-text-muted);
     }
     .yhn-eat-toggle {
       flex-shrink: 0;
-      font-size: 12px;
-      font-weight: 600;
-      color: #ea580c;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--yhn-primary);
       white-space: nowrap;
     }
-    #yh-next-app.yhn-dark .yhn-eat-toggle { color: #fb923c; }
     .yhn-eat-list {
-      border-top: 1px solid rgba(234, 88, 12, 0.14);
+      border-top: 1px solid var(--yhn-border);
       background: var(--yhn-card);
       max-height: 360px;
       overflow-y: auto;
@@ -10907,7 +11020,7 @@ ${endNoticeStyle}</style>
     .yhn-native-mounted .tongzhi .cbx { white-space: nowrap !important; flex-shrink: 0 !important; }
     .yhn-native-mounted .ubb-box.reply {
       position: relative !important;
-      margin-top: 0 !important;
+      margin: 0 !important;
       border-radius: 12px !important;
       border: 1px solid var(--yhn-border) !important;
       background: var(--yhn-card) !important;
@@ -10931,24 +11044,99 @@ ${endNoticeStyle}</style>
       right: 14px !important;
       opacity: 1 !important;
     }
+    .yhn-native-mounted #replyActions,
+    .yhn-native-mounted .kuaisuhuifu {
+      margin: 12px 0 2px 0 !important;
+      padding: 0 !important;
+      display: flex !important;
+      flex-direction: row-reverse !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+      gap: 10px !important;
+    }
     .yhn-native-mounted input[type="submit"],
     .yhn-native-mounted button[type="submit"],
     .yhn-native-mounted .reply-submit-btn {
+      margin: 0 !important;
       height: 34px !important;
-      padding: 0 18px !important;
+      padding: 0 20px !important;
       border-radius: 9px !important;
       border: none !important;
       background: #007aff !important;
       color: #ffffff !important;
       font-size: 13.5px !important;
       font-weight: 600 !important;
+      letter-spacing: 0.02em !important;
+      text-shadow: none !important;
+      background-image: none !important;
+      transform: none !important;
       cursor: pointer !important;
-      box-shadow: 0 2px 6px rgba(0, 122, 255, 0.24) !important;
+      box-shadow: 0 1px 3px rgba(0, 122, 255, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+      transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease !important;
+    }
+    .yhn-native-mounted input[type="submit"]:hover,
+    .yhn-native-mounted button[type="submit"]:hover,
+    .yhn-native-mounted .reply-submit-btn:hover {
+      background: #0066d6 !important;
+      box-shadow: 0 3px 10px rgba(0, 122, 255, 0.28) !important;
+    }
+    .yhn-native-mounted input[type="submit"]:active,
+    .yhn-native-mounted button[type="submit"]:active,
+    .yhn-native-mounted .reply-submit-btn:active {
+      transform: scale(0.97) !important;
+    }
+    #yh-next-app.yhn-dark .yhn-native-mounted input[type="submit"],
+    #yh-next-app.yhn-dark .yhn-native-mounted button[type="submit"],
+    #yh-next-app.yhn-dark .yhn-native-mounted .reply-submit-btn {
+      background: #0a84ff !important;
+      box-shadow: 0 1px 3px rgba(10, 132, 255, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
     }
     .yhn-native-mounted a[href*="book_re_addfile"],
     .yhn-native-mounted .reply-file-link {
-      color: #007aff !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 5px !important;
+      height: 34px !important;
+      padding: 0 13px !important;
+      border-radius: 9px !important;
+      border: 1px solid rgba(15, 23, 42, 0.10) !important;
+      background: #f8fafc !important;
+      color: #334155 !important;
+      font-size: 13px !important;
       font-weight: 500 !important;
+      text-decoration: none !important;
+      box-sizing: border-box !important;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
+    }
+    .yhn-native-mounted a[href*="book_re_addfile"]::before,
+    .yhn-native-mounted .reply-file-link::before {
+      content: "" !important;
+      width: 14px !important;
+      height: 14px !important;
+      flex-shrink: 0 !important;
+      background: currentColor !important;
+      opacity: 0.78 !important;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E") no-repeat center / contain !important;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E") no-repeat center / contain !important;
+    }
+    .yhn-native-mounted a[href*="book_re_addfile"]:hover,
+    .yhn-native-mounted .reply-file-link:hover {
+      background: rgba(0, 122, 255, 0.08) !important;
+      border-color: rgba(0, 122, 255, 0.25) !important;
+      color: #007aff !important;
+      text-decoration: none !important;
+    }
+    #yh-next-app.yhn-dark .yhn-native-mounted a[href*="book_re_addfile"],
+    #yh-next-app.yhn-dark .yhn-native-mounted .reply-file-link {
+      border-color: rgba(148, 163, 184, 0.22) !important;
+      background: rgba(255, 255, 255, 0.05) !important;
+      color: #cbd5e1 !important;
+    }
+    #yh-next-app.yhn-dark .yhn-native-mounted a[href*="book_re_addfile"]:hover,
+    #yh-next-app.yhn-dark .yhn-native-mounted .reply-file-link:hover {
+      background: rgba(96, 165, 250, 0.14) !important;
+      border-color: rgba(96, 165, 250, 0.35) !important;
+      color: #93c5fd !important;
     }
     .yhn-native-mounted #emoticon-container,
     .yhn-native-mounted .emoticon-popup,
@@ -11261,8 +11449,15 @@ ${endNoticeStyle}</style>
       .yhn-native-mounted button[type="submit"] {
         height: 38px !important;
         padding: 0 22px !important;
-        border-radius: 999px !important;
-        font-size: 14.5px !important;
+        border-radius: 10px !important;
+        font-size: 14px !important;
+      }
+      .yhn-native-mounted .reply-file-link,
+      .yhn-native-mounted a[href*="book_re_addfile"] {
+        height: 38px !important;
+        padding: 0 14px !important;
+        border-radius: 10px !important;
+        font-size: 13.5px !important;
       }
       .yhn-es-backdrop { background: rgba(15, 23, 42, 0.30); backdrop-filter: blur(2px); }
       .yhn-es-card {
@@ -12930,24 +13125,24 @@ ${endNoticeStyle}</style>
     /* Reddit 专属元素默认隐藏（仅在 Reddit 风格显示，零额外网络请求） */
     .yhn-rd-dot, .yhn-rd-plus { display: none; }
 
-    /* ==================== 风格 2：新版 Reddit (Shreddit) 圆弧支线对话树风格 ==================== */
+    /* ==================== 风格 2：新版 Reddit (Shreddit) 圆弧支线对话树风格（Apple HIG 协调色板） ==================== */
     #yh-next-app.yhn-style-reddit {
-      --yhn-primary: #d93a00;
-      --yhn-nick: #1c1917;
-      --yhn-nick-op: #0079d3;
-      --yhn-date-rd: #b45309;
-      --yhn-rd-line: #cbd5e1;
+      --yhn-primary: #007aff;
+      --yhn-nick: #1d1d1f;
+      --yhn-nick-op: #007aff;
+      --yhn-date-rd: #86868b;
+      --yhn-rd-line: #dde1e6;
     }
     #yh-next-app.yhn-style-reddit.yhn-dark {
       --yhn-bg: #0b1416;
       --yhn-card: #131c21;
       --yhn-card-alt: #1a262d;
       --yhn-border: #25333b;
-      --yhn-primary: #ff5414;
-      --yhn-nick: #e6edf3;
-      --yhn-nick-op: #4fbcff;
-      --yhn-date-rd: #d99b66;
-      --yhn-rd-line: #3b4b54;
+      --yhn-primary: #0a84ff;
+      --yhn-nick: #f5f5f7;
+      --yhn-nick-op: #60a5fa;
+      --yhn-date-rd: #8e8e93;
+      --yhn-rd-line: #364046;
     }
     #yh-next-app.yhn-style-reddit .yhn-box { border-radius: 14px; }
     #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-0 {
@@ -12982,7 +13177,10 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-style-reddit .yhn-date { color: var(--yhn-date-rd); font-size: 12px; }
     #yh-next-app.yhn-style-reddit .yhn-date::before { content: "• "; opacity: 0.7; }
     #yh-next-app.yhn-style-reddit .yhn-badge.op {
-      background: #0079d3; color: #fff; border-radius: 10px; padding: 1px 7px; font-size: 10.5px;
+      background: rgba(0, 122, 255, 0.12); color: #007aff; border-radius: 999px; padding: 1px 7px; font-size: 10.5px; font-weight: 600;
+    }
+    #yh-next-app.yhn-style-reddit.yhn-dark .yhn-badge.op {
+      background: rgba(10, 132, 255, 0.22); color: #60a5fa;
     }
     #yh-next-app.yhn-style-reddit .yhn-floor {
       background: var(--yhn-floor-bg);
@@ -13026,6 +13224,7 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub::before {
       content: "";
       position: absolute;
+      box-sizing: border-box;
       left: -17px;
       top: 0;
       width: 17px;
@@ -13051,13 +13250,32 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-style-reddit .yhn-rd-plus { display: inline; font-weight: 700; }
     #yh-next-app.yhn-style-reddit .yhn-expand-tag {
       background: transparent;
-      color: var(--yhn-date-rd);
+      color: var(--yhn-primary);
       padding: 0 4px;
       font-size: 12.5px;
     }
+    #yh-next-app.yhn-style-reddit .yhn-display-type {
+      background: rgba(118, 118, 128, 0.12);
+      border-radius: 10px;
+      padding: 2.5px;
+    }
+    #yh-next-app.yhn-style-reddit.yhn-dark .yhn-display-type {
+      background: rgba(118, 118, 128, 0.24);
+    }
+    #yh-next-app.yhn-style-reddit .yhn-display-type .yhn-dt-btn {
+      border-radius: 7.5px;
+      transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    }
     #yh-next-app.yhn-style-reddit .yhn-display-type .yhn-dt-btn.active {
-      background: var(--yhn-primary);
-      color: #fff;
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12), 0 1px 1px rgba(15, 23, 42, 0.04);
+    }
+    #yh-next-app.yhn-style-reddit.yhn-dark .yhn-display-type .yhn-dt-btn.active {
+      background: rgba(99, 99, 102, 0.55);
+      color: #f5f5f7;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
     }
 
     /* ==================== 风格 3：精致独立卡片楼中楼 ==================== */
@@ -13368,11 +13586,6 @@ ${endNoticeStyle}</style>
       .yhn-post-content-body img.yhn-article-img {
         max-width: 100% !important;
         margin: 8px 0 18px !important;
-      }
-      /* 独立页刷新进入楼中楼时，将设置按钮上移避开底部悬浮工具条，彻底消除重叠 */
-      body.yhn-hide-origin-post .yhn-fab-group {
-        right: 12px;
-        bottom: calc(64px + env(safe-area-inset-bottom, 0px));
       }
       /* 保留与桌面端一致的悬浮工具栏，小屏自动收拢为右下角紧凑浮条 */
       .yhn-side-actions {
