@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.13-beta.3
+// @version      1.11.13-beta.4
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13-beta.3';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13-beta.4';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -10090,7 +10090,7 @@ ${endNoticeStyle}</style>
       transition: background 0.14s ease;
     }
     .yhn-modal-back-btn:hover { background: rgba(0, 122, 255, 0.18); }
-    /* 多帖卡片一体式页签头 + 实体叠纸边（零割裂） */
+    /* 多帖卡片一体式极简书签页眉 + 柔和叠纸景深（苹果/Linear 编辑级留白质感） */
     .yhn-deck-layers {
       width: 100%;
       display: flex;
@@ -10099,45 +10099,65 @@ ${endNoticeStyle}</style>
       margin-bottom: -16px;
       pointer-events: auto;
     }
-    .yhn-deck-edge { flex: none; cursor: pointer; transition: background 0.14s ease; }
+    .yhn-deck-edge {
+      flex: none;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease;
+    }
     .yhn-deck-edge.is-back2 {
-      width: calc(100% - 48px);
-      height: 5px;
+      width: calc(100% - 58px);
+      height: 6px;
       border-radius: 12px 12px 0 0;
-      background: #ebedf0;
-      border: 1px solid var(--yhn-border);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(242, 243, 247, 0.85) 100%);
+      border: 1px solid rgba(0, 0, 0, 0.045);
       border-bottom: none;
     }
     .yhn-deck-edge.is-back1 {
-      width: calc(100% - 22px);
-      height: 7px;
-      border-radius: 13px 13px 0 0;
-      background: #f5f6f8;
-      border: 1px solid var(--yhn-border);
+      width: calc(100% - 28px);
+      height: 8px;
+      border-radius: 14px 14px 0 0;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(246, 247, 250, 0.96) 100%);
+      border: 1px solid rgba(0, 0, 0, 0.06);
       border-bottom: none;
+      box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.95);
     }
-    .yhn-deck-edge:hover { background: var(--yhn-card); }
+    .yhn-deck-edge:hover {
+      background: #ffffff;
+      border-color: rgba(0, 0, 0, 0.10);
+    }
     #yh-next-app.yhn-dark .yhn-deck-edge.is-back2 {
-      background: #1a1a1d;
+      background: linear-gradient(180deg, rgba(44, 44, 48, 0.62) 0%, rgba(34, 34, 38, 0.72) 100%);
+      border-color: rgba(255, 255, 255, 0.06);
     }
     #yh-next-app.yhn-dark .yhn-deck-edge.is-back1 {
-      background: #222226;
+      background: linear-gradient(180deg, rgba(54, 54, 58, 0.84) 0%, rgba(40, 40, 44, 0.90) 100%);
+      border-color: rgba(255, 255, 255, 0.09);
+      box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     }
-    #yh-next-app.yhn-dark .yhn-deck-edge:hover { background: #2c2c30; }
+    #yh-next-app.yhn-dark .yhn-deck-edge:hover {
+      background: #34343a;
+      border-color: rgba(255, 255, 255, 0.15);
+    }
 
     .yhn-deck-header {
-      border-radius: 13px 13px 0 0;
-      background: var(--yhn-card-alt);
-      border-bottom: 1px solid var(--yhn-border);
+      border-radius: 14px 14px 0 0;
+      background: var(--yhn-card);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+    }
+    #yh-next-app.yhn-dark .yhn-deck-header {
+      border-bottom-color: rgba(255, 255, 255, 0.08);
     }
     .yhn-deck-header + .yhn-post-header {
       border-radius: 0 !important;
+      padding-top: 16px;
     }
     .yhn-deck-bar {
       width: 100%;
-      height: 40px;
+      height: 44px;
+      padding: 0 18px 0 24px;
       display: flex;
       align-items: stretch;
+      gap: 16px;
       box-sizing: border-box;
     }
     .yhn-deck-tabs {
@@ -10145,6 +10165,7 @@ ${endNoticeStyle}</style>
       min-width: 0;
       display: flex;
       align-items: stretch;
+      gap: 22px;
       overflow-x: auto;
       scrollbar-width: none;
       -webkit-overflow-scrolling: touch;
@@ -10152,48 +10173,39 @@ ${endNoticeStyle}</style>
     .yhn-deck-tabs::-webkit-scrollbar { display: none; }
     .yhn-deck-tab {
       position: relative;
-      flex: 0 1 220px;
-      min-width: 108px;
-      padding: 0 10px 0 16px;
+      flex: 0 1 auto;
+      max-width: 220px;
+      min-width: 72px;
+      padding: 0;
       color: var(--yhn-text-muted);
       font-size: 13px;
       font-weight: 500;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       cursor: pointer;
-      border-right: 1px solid var(--yhn-border);
-      transition: background 0.14s ease, color 0.14s ease;
+      transition: color 0.16s ease;
       box-sizing: border-box;
-    }
-    .yhn-deck-tab:first-child {
-      border-top-left-radius: 13px;
     }
     .yhn-deck-tab:hover {
       color: var(--yhn-text);
-      background: rgba(0, 0, 0, 0.025);
-    }
-    #yh-next-app.yhn-dark .yhn-deck-tab:hover {
-      background: rgba(255, 255, 255, 0.035);
     }
     .yhn-deck-tab.is-active {
-      background: var(--yhn-card);
       color: var(--yhn-text);
       font-weight: 600;
-      margin-bottom: -1px;
-      padding-bottom: 1px;
     }
-    .yhn-deck-tab.is-active::before {
+    .yhn-deck-tab.is-active::after {
       content: '';
       position: absolute;
-      top: 0;
       left: 0;
       right: 0;
+      bottom: -1px;
       height: 2px;
-      background: var(--yhn-primary);
+      border-radius: 2px;
+      background: #1d1d1f;
     }
-    .yhn-deck-tab.is-active:first-child::before {
-      border-top-left-radius: 13px;
+    #yh-next-app.yhn-dark .yhn-deck-tab.is-active::after {
+      background: #f5f5f7;
     }
     .yhn-deck-tab-title {
       flex: 1;
@@ -10209,7 +10221,7 @@ ${endNoticeStyle}</style>
       border: none;
       background: transparent;
       color: var(--yhn-text-muted);
-      opacity: 0.35;
+      opacity: 0;
       font-size: 11px;
       display: inline-flex;
       align-items: center;
@@ -10217,36 +10229,40 @@ ${endNoticeStyle}</style>
       cursor: pointer;
       flex-shrink: 0;
       padding: 0;
-      transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+      transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
     }
-    .yhn-deck-tab:hover .yhn-deck-tab-x,
     .yhn-deck-tab.is-active .yhn-deck-tab-x {
-      opacity: 0.72;
+      opacity: 0.42;
+    }
+    .yhn-deck-tab:hover .yhn-deck-tab-x {
+      opacity: 0.8;
     }
     .yhn-deck-tab-x:hover {
       opacity: 1 !important;
-      background: rgba(0, 0, 0, 0.08);
+      background: rgba(0, 0, 0, 0.07);
       color: var(--yhn-text);
     }
     #yh-next-app.yhn-dark .yhn-deck-tab-x:hover {
-      background: rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.13);
     }
     .yhn-deck-close-all {
       flex-shrink: 0;
+      align-self: center;
       border: none;
       background: transparent;
       color: var(--yhn-text-muted);
       font-size: 12px;
       font-weight: 500;
-      padding: 0 14px;
-      border-top-right-radius: 13px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 8px;
       cursor: pointer;
       white-space: nowrap;
-      transition: color 0.14s ease, background 0.14s ease;
+      transition: color 0.15s ease, background 0.15s ease;
     }
     .yhn-deck-close-all:hover {
       color: #ff3b30;
-      background: rgba(255, 59, 48, 0.07);
+      background: rgba(255, 59, 48, 0.08);
     }
     .yhn-deck-mb-bar { display: none; }
     .yhn-side-deck-btn { display: none; }
@@ -10254,9 +10270,10 @@ ${endNoticeStyle}</style>
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: var(--yhn-primary);
+      background: #1d1d1f;
       flex-shrink: 0;
     }
+    #yh-next-app.yhn-dark .yhn-deck-dot { background: #f5f5f7; }
 
     /* 移动端 iOS Bottom Sheet 多帖切换抽屉 */
     .yhn-deck-sheet-backdrop {
@@ -14178,36 +14195,37 @@ ${endNoticeStyle}</style>
       .yhn-deck-layers { margin-bottom: -10px; }
       .yhn-deck-bar { display: none; }
       .yhn-deck-header { background: var(--yhn-card); }
+      .yhn-deck-header + .yhn-post-header { padding-top: 12px; }
       .yhn-deck-mb-bar {
         width: 100%;
-        height: 42px;
+        height: 44px;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 6px;
-        padding: 0 8px;
+        padding: 0 12px;
         box-sizing: border-box;
       }
       .yhn-deck-mb-prev {
         height: 36px;
-        padding: 0 6px;
+        padding: 0 4px;
         border: none;
         border-radius: 8px;
         background: transparent;
         color: var(--yhn-primary);
         font-size: 14px;
-        font-weight: 600;
+        font-weight: 500;
         display: inline-flex;
         align-items: center;
         white-space: nowrap;
         cursor: pointer;
       }
       .yhn-deck-mb-pill {
-        height: 30px;
+        height: 28px;
         padding: 0 12px;
-        border: none;
+        border: 1px solid rgba(0, 0, 0, 0.06);
         border-radius: 999px;
-        background: var(--yhn-card-alt);
+        background: rgba(0, 0, 0, 0.03);
         color: var(--yhn-text);
         font-size: 13px;
         font-weight: 600;
@@ -14218,13 +14236,17 @@ ${endNoticeStyle}</style>
         white-space: nowrap;
         cursor: pointer;
       }
+      #yh-next-app.yhn-dark .yhn-deck-mb-pill {
+        border-color: rgba(255, 255, 255, 0.09);
+        background: rgba(255, 255, 255, 0.06);
+      }
       .yhn-deck-mb-caret {
         font-size: 11px;
-        opacity: 0.6;
+        opacity: 0.55;
       }
       .yhn-deck-mb-close {
         height: 36px;
-        padding: 0 6px;
+        padding: 0 4px;
         border: none;
         border-radius: 8px;
         background: transparent;
@@ -14242,10 +14264,10 @@ ${endNoticeStyle}</style>
         font-size: 12px;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
-        color: var(--yhn-primary);
+        color: var(--yhn-text);
       }
-      .yhn-deck-edge.is-back1 { width: calc(100% - 20px); height: 6px; border-radius: 12px 12px 0 0; }
-      .yhn-deck-edge.is-back2 { width: calc(100% - 42px); height: 4px; border-radius: 10px 10px 0 0; }
+      .yhn-deck-edge.is-back1 { width: calc(100% - 22px); height: 6px; border-radius: 12px 12px 0 0; }
+      .yhn-deck-edge.is-back2 { width: calc(100% - 46px); height: 4px; border-radius: 10px 10px 0 0; }
       .yhn-post-header { padding: 14px 14px 10px; }
       .yhn-post-title { font-size: var(--yhn-fs-mb-title, 19px); line-height: 1.36; }
       .yhn-post-body { padding: 14px; font-size: var(--yhn-fs-mb-body, 16px); line-height: 1.72; }
