@@ -2386,7 +2386,7 @@
         <div class="yhn-deck-bar" role="tablist" aria-label="已打开的帖子">
           <button type="button" class="yhn-deck-back-ios" data-deck-prev="1" title="返回：${escHtml(prevLabel)}">
             ${backSvg}
-            <span class="yhn-deck-back-ios-text">${escHtml(prevLabel)}</span>
+            <span class="yhn-deck-back-ios-text">上一篇</span>
           </button>
           <div class="yhn-deck-seg-wrap">
             <div class="yhn-deck-tabs">${tabsHtml}</div>
