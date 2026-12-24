@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.13-beta.9
+// @version      1.11.13-beta.10
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13-beta.9';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13-beta.10';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -5524,8 +5524,12 @@ ${parts.scriptsHtml || ''}
         <div class="yhn-fav-picker-create-wrap">
           <button type="button" class="yhn-fav-create-toggle" data-fav-create-toggle="1">${plusSvg}<span>新建分类并移入</span></button>
           <div class="yhn-fav-create-form" data-fav-create-form="1" style="display:none">
-            <input type="text" class="yhn-fav-create-input" maxlength="6" enterkeyhint="done" placeholder="输入分类名（最多6字）" autocomplete="off" />
-            <button type="button" class="yhn-fav-create-submit" data-fav-create-submit="1">${isMobile ? '新建并移入' : '确定'}</button>
+            <div class="yhn-fav-create-field">
+              <input type="text" class="yhn-fav-create-input" maxlength="6" enterkeyhint="done" placeholder="输入分类名称" autocomplete="off" />
+              <span class="yhn-fav-create-count" data-fav-create-count="1">0/6</span>
+            </div>
+            ${isMobile ? '<div class="yhn-fav-create-hint">最多 6 个字，创建后自动归入此帖</div>' : ''}
+            <button type="button" class="yhn-fav-create-submit" data-fav-create-submit="1" disabled>${isMobile ? '新建并移入' : '创建'}</button>
           </div>
         </div>
         <div class="yhn-fav-picker-foot">
@@ -5587,9 +5591,14 @@ ${parts.scriptsHtml || ''}
     if (toggleBtn) toggleBtn.style.display = active ? 'none' : '';
     if (form) form.style.display = active ? 'flex' : 'none';
     if (backBtn) backBtn.style.display = (active && isMobile) ? 'inline-flex' : 'none';
-    if (heading) heading.textContent = (active && isMobile) ? '新建收藏分类' : '选择收藏分类';
+    if (heading) heading.textContent = (active && isMobile) ? '新建分类' : '选择收藏分类';
     if (sub) sub.style.display = (active && isMobile) ? 'none' : '';
     if (active && inp) {
+      const cnt = form && form.querySelector('[data-fav-create-count]');
+      const submitBtn = form && form.querySelector('[data-fav-create-submit]');
+      const len = (inp.value || '').trim().length;
+      if (cnt) cnt.textContent = `${(inp.value || '').length}/6`;
+      if (submitBtn) submitBtn.disabled = len === 0;
       setTimeout(() => {
         try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
         if (isMobile) setTimeout(syncFavPickerViewport, 120);
@@ -9573,6 +9582,15 @@ ${endNoticeStyle}</style>
       }
     });
 
+    favPickerOverlay.addEventListener('input', (e) => {
+      if (!e.target || !e.target.classList || !e.target.classList.contains('yhn-fav-create-input')) return;
+      const val = e.target.value || '';
+      const cnt = favPickerOverlay.querySelector('[data-fav-create-count]');
+      const submitBtn = favPickerOverlay.querySelector('[data-fav-create-submit]');
+      if (cnt) cnt.textContent = `${val.length}/6`;
+      if (submitBtn && !favPickerBusy) submitBtn.disabled = val.trim().length === 0;
+    });
+
     previewOverlay.addEventListener('click', (e) => {
       const nav = e.target.closest('[data-preview-step]');
       if (nav) {
@@ -11197,21 +11215,64 @@ ${endNoticeStyle}</style>
       align-items: center;
       gap: 6px;
     }
-    .yhn-fav-create-input {
+    .yhn-fav-create-field {
+      position: relative;
       flex: 1;
       min-width: 0;
+      display: flex;
+      align-items: center;
+    }
+    .yhn-fav-create-input {
+      width: 100%;
+      min-width: 0;
       height: 36px;
-      padding: 0 11px;
+      padding: 0 40px 0 12px;
       border-radius: 10px;
-      border: 1px solid rgba(60, 60, 67, 0.16);
+      border: 1px solid rgba(60, 60, 67, 0.14);
       background: var(--yhn-card);
       color: var(--yhn-text);
       font-size: 13px;
       outline: none;
       box-sizing: border-box;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
-    .yhn-fav-picker-card.is-sheet .yhn-fav-create-input { height: 46px; font-size: 16px; border-radius: 12px; }
-    .yhn-fav-create-input:focus { border-color: #007aff; }
+    #yh-next-app.yhn-dark .yhn-fav-create-input {
+      border-color: rgba(255, 255, 255, 0.14);
+      background: #2c2c2e;
+    }
+    .yhn-fav-picker-card.is-sheet .yhn-fav-create-input {
+      height: 48px;
+      padding: 0 46px 0 14px;
+      font-size: 16px;
+      border-radius: 13px;
+      border-color: transparent;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+    .yhn-fav-create-input:focus {
+      border-color: #007aff;
+      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.14);
+    }
+    #yh-next-app.yhn-dark .yhn-fav-create-input:focus {
+      border-color: #0a84ff;
+      box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.22);
+    }
+    .yhn-fav-create-count {
+      position: absolute;
+      right: 11px;
+      font-size: 11px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: rgba(60, 60, 67, 0.48);
+      pointer-events: none;
+    }
+    #yh-next-app.yhn-dark .yhn-fav-create-count { color: rgba(235, 235, 245, 0.45); }
+    .yhn-fav-create-hint {
+      font-size: 12px;
+      line-height: 1.4;
+      color: rgba(60, 60, 67, 0.56);
+      padding: 0 4px;
+    }
+    #yh-next-app.yhn-dark .yhn-fav-create-hint { color: rgba(235, 235, 245, 0.50); }
     .yhn-fav-create-submit {
       height: 36px;
       padding: 0 14px;
@@ -11223,9 +11284,11 @@ ${endNoticeStyle}</style>
       font-weight: 600;
       cursor: pointer;
       flex-shrink: 0;
+      transition: opacity 0.15s ease, background 0.15s ease;
     }
-    .yhn-fav-create-submit:disabled { opacity: 0.6; cursor: default; }
-    .yhn-fav-picker-card.is-sheet .yhn-fav-create-submit { height: 46px; padding: 0 18px; font-size: 15px; border-radius: 12px; }
+    #yh-next-app.yhn-dark .yhn-fav-create-submit { background: #0a84ff; }
+    .yhn-fav-create-submit:disabled { opacity: 0.42; cursor: default; }
+    .yhn-fav-picker-card.is-sheet .yhn-fav-create-submit { height: 48px; padding: 0 18px; font-size: 16px; border-radius: 13px; }
     .yhn-fav-create-back {
       height: 30px;
       padding: 0 6px 0 2px;
@@ -11233,7 +11296,7 @@ ${endNoticeStyle}</style>
       border-radius: 8px;
       background: transparent;
       color: #007aff;
-      font-size: 14px;
+      font-size: 15px;
       font-weight: 500;
       display: inline-flex;
       align-items: center;
@@ -11242,13 +11305,27 @@ ${endNoticeStyle}</style>
       flex-shrink: 0;
     }
     #yh-next-app.yhn-dark .yhn-fav-create-back { color: #0a84ff; }
-    /* 手机端进入新建分类模式时：收起列表与底部危险按钮，变为贴合软键盘的紧凑输入抽屉 */
+    /* 手机端进入新建分类模式时：标准 iOS 居中导航头 + 紧凑贴键盘输入卡片 */
+    .yhn-fav-picker-card.is-sheet.is-creating .yhn-fav-picker-head {
+      position: relative;
+      min-height: 36px;
+      padding: 0 2px 12px;
+    }
+    .yhn-fav-picker-card.is-sheet.is-creating .yhn-fav-picker-title-wrap {
+      position: absolute;
+      left: 50%;
+      margin-left: -60px;
+      width: 120px;
+      text-align: center;
+      align-items: center;
+      pointer-events: none;
+    }
     .yhn-fav-picker-card.is-sheet.is-creating .yhn-fav-picker-list,
     .yhn-fav-picker-card.is-sheet.is-creating .yhn-fav-picker-foot {
       display: none;
     }
     .yhn-fav-picker-card.is-sheet.is-creating .yhn-fav-picker-create-wrap {
-      padding: 6px 0 4px;
+      padding: 4px 0 4px;
     }
     .yhn-fav-picker-card.is-sheet.is-creating .yhn-fav-create-form {
       flex-direction: column;
@@ -11257,6 +11334,7 @@ ${endNoticeStyle}</style>
     }
     .yhn-fav-picker-card.is-sheet.is-creating .yhn-fav-create-submit {
       width: 100%;
+      margin-top: 2px;
     }
     .yhn-fav-picker-foot {
       padding: 6px 12px 10px;
