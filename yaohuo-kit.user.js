@@ -5452,7 +5452,12 @@ ${parts.scriptsHtml || ''}
       favPickerOverlay.style.bottom = '';
       favPickerOverlay.innerHTML = '';
     }
+    if (modalOverlay && modalOverlay.dataset.favLockedScroll) {
+      modalOverlay.style.overflowY = '';
+      delete modalOverlay.dataset.favLockedScroll;
+    }
     if (saved) {
+      if (saved.isStandalone) document.body.style.overflow = '';
       requestAnimationFrame(() => {
         if (saved.isStandalone) window.scrollTo(0, saved.top);
         else if (modalOverlay && state.showDetail) modalOverlay.scrollTop = saved.top;
@@ -5543,6 +5548,12 @@ ${parts.scriptsHtml || ''}
     favPickerOverlay.style.display = isMobile ? 'flex' : 'block';
 
     if (isMobile) {
+      if (state.isStandalone) {
+        document.body.style.overflow = 'hidden';
+      } else if (modalOverlay) {
+        modalOverlay.style.overflowY = 'hidden';
+        modalOverlay.dataset.favLockedScroll = '1';
+      }
       syncFavPickerViewport();
       if (window.visualViewport) {
         const onVv = () => syncFavPickerViewport();
@@ -9582,6 +9593,14 @@ ${endNoticeStyle}</style>
       }
     });
 
+    favPickerOverlay.addEventListener('touchmove', (e) => {
+      if (!favPickerOverlay.classList.contains('is-mobile')) return;
+      const list = e.target && e.target.closest ? e.target.closest('.yhn-fav-picker-list') : null;
+      if (!list || list.scrollHeight <= list.clientHeight + 1) {
+        e.preventDefault();
+      }
+    }, { passive: false });
+
     favPickerOverlay.addEventListener('input', (e) => {
       if (!e.target || !e.target.classList || !e.target.classList.contains('yhn-fav-create-input')) return;
       const val = e.target.value || '';
@@ -11007,6 +11026,8 @@ ${endNoticeStyle}</style>
       display: flex;
       align-items: flex-end;
       justify-content: center;
+      overscroll-behavior: contain;
+      touch-action: none;
     }
     .yhn-fav-picker-card.is-popover {
       position: fixed;
@@ -11116,6 +11137,9 @@ ${endNoticeStyle}</style>
       background: var(--yhn-card);
       border-radius: 14px;
       border: 0.5px solid rgba(60, 60, 67, 0.12);
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
     }
     #yh-next-app.yhn-dark .yhn-fav-picker-card.is-sheet .yhn-fav-picker-list {
       border-color: rgba(84, 84, 88, 0.45);
