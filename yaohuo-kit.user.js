@@ -2366,26 +2366,41 @@
 
   function renderModalDeckHeaderHtml() {
     if (state.isStandalone || state.modalDeck.length < 2) return '';
+    const prevIdx = state.modalActiveIdx > 0 ? state.modalActiveIdx - 1 : state.modalDeck.length - 1;
+    const prevTab = state.modalDeck[prevIdx];
+    const prevLabel = prevTab && prevTab.title ? prevTab.title : '上一篇';
+    const backSvg = '<svg class="yhn-ios-chev-back" width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden="true"><path d="M6.8 1.4L1.4 7L6.8 12.6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const downSvg = '<svg width="9" height="6" viewBox="0 0 9 6" fill="none" aria-hidden="true"><path d="M1.3 1.4L4.5 4.6L7.7 1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const closeSvg = '<svg width="9" height="9" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M2.1 2.1L7.9 7.9M7.9 2.1L2.1 7.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
     const tabsHtml = state.modalDeck.map((tab, i) => {
       const isActive = i === state.modalActiveIdx;
       return `
         <div class="yhn-deck-tab ${isActive ? 'is-active' : ''}" data-deck-switch="${i}" title="${escHtml(tab.title || '帖子 #' + tab.id)}">
           <span class="yhn-deck-tab-title">${escHtml(tab.title || '加载中...')}</span>
-          <button type="button" class="yhn-deck-tab-x" data-deck-close="${i}" aria-label="关闭此帖" title="关闭此帖">✕</button>
+          <button type="button" class="yhn-deck-tab-x" data-deck-close="${i}" aria-label="关闭此帖" title="关闭此帖">${closeSvg}</button>
         </div>
       `;
     }).join('');
     return `
       <div class="yhn-deck-header">
         <div class="yhn-deck-bar" role="tablist" aria-label="已打开的帖子">
-          <div class="yhn-deck-tabs">${tabsHtml}</div>
+          <button type="button" class="yhn-deck-back-ios" data-deck-prev="1" title="返回：${escHtml(prevLabel)}">
+            ${backSvg}
+            <span class="yhn-deck-back-ios-text">${escHtml(prevLabel)}</span>
+          </button>
+          <div class="yhn-deck-seg-wrap">
+            <div class="yhn-deck-tabs">${tabsHtml}</div>
+          </div>
           <button type="button" class="yhn-deck-close-all" data-close-modal="1" title="关闭全部返回列表">全部关闭</button>
         </div>
         <div class="yhn-deck-mb-bar">
-          <button type="button" class="yhn-deck-mb-prev" data-deck-prev="1" aria-label="上一篇">‹ 上一篇</button>
+          <button type="button" class="yhn-deck-mb-prev" data-deck-prev="1" aria-label="上一篇">
+            ${backSvg}
+            <span>上一篇</span>
+          </button>
           <button type="button" class="yhn-deck-mb-pill" data-deck-sheet="1" aria-label="切换已打开的帖子">
             <span>第 ${state.modalActiveIdx + 1} / ${state.modalDeck.length} 篇</span>
-            <span class="yhn-deck-mb-caret">▾</span>
+            <span class="yhn-deck-mb-badge">${downSvg}</span>
           </button>
           <button type="button" class="yhn-deck-mb-close" data-close-modal="1">全部关闭</button>
         </div>
@@ -2395,16 +2410,18 @@
 
   function renderModalDeckSheetHtml() {
     if (state.isStandalone || state.modalDeck.length < 2) return '';
+    const checkSvg = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M2.5 7.4L5.6 10.5L11.5 3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const closeSvg = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M2 2L8 8M8 2L2 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
     const rowsHtml = state.modalDeck.map((tab, i) => {
       const isActive = i === state.modalActiveIdx;
       return `
         <div class="yhn-deck-sheet-row ${isActive ? 'is-active' : ''}" data-deck-switch="${i}">
-          <span class="yhn-deck-sheet-idx">${isActive ? '<span class="yhn-deck-dot"></span>' : (i + 1)}</span>
+          <span class="yhn-deck-sheet-idx">${isActive ? checkSvg : (i + 1)}</span>
           <div class="yhn-deck-sheet-info">
             <div class="yhn-deck-sheet-row-title">${escHtml(tab.title || '加载中...')}</div>
-            <div class="yhn-deck-sheet-row-sub">${isActive ? '当前阅读' : `帖子 #${escHtml(tab.id)}`}</div>
+            <div class="yhn-deck-sheet-row-sub">${isActive ? '正在阅读' : `帖子 #${escHtml(tab.id)}`}</div>
           </div>
-          <button type="button" class="yhn-deck-sheet-row-x" data-deck-close="${i}" aria-label="关闭此帖" title="关闭此帖">✕</button>
+          <button type="button" class="yhn-deck-sheet-row-x" data-deck-close="${i}" aria-label="关闭此帖" title="关闭此帖">${closeSvg}</button>
         </div>
       `;
     }).join('');
@@ -2417,7 +2434,7 @@
               <span class="yhn-deck-sheet-title">已打开的帖子</span>
               <span class="yhn-deck-sheet-count">${state.modalDeck.length} / 6</span>
             </div>
-            <button type="button" class="yhn-deck-sheet-done" data-deck-sheet-close="1" aria-label="关闭切换面板">✕</button>
+            <button type="button" class="yhn-deck-sheet-done" data-deck-sheet-close="1" aria-label="关闭切换面板">${closeSvg}</button>
           </div>
           <div class="yhn-deck-sheet-list">${rowsHtml}</div>
           <div class="yhn-deck-sheet-foot">
@@ -10090,7 +10107,7 @@ ${endNoticeStyle}</style>
       transition: background 0.14s ease;
     }
     .yhn-modal-back-btn:hover { background: rgba(0, 122, 255, 0.18); }
-    /* 多帖卡片一体式极简书签页眉 + 柔和叠纸景深（苹果/Linear 编辑级留白质感） */
+    /* 原生 iOS 18 层叠 Sheet + UINavigationBar / UISegmentedControl 质感 */
     .yhn-deck-layers {
       width: 100%;
       display: flex;
@@ -10102,50 +10119,51 @@ ${endNoticeStyle}</style>
     .yhn-deck-edge {
       flex: none;
       cursor: pointer;
-      transition: background 0.18s ease, border-color 0.18s ease;
+      transition: background 0.18s ease, opacity 0.18s ease;
     }
     .yhn-deck-edge.is-back2 {
-      width: calc(100% - 58px);
-      height: 6px;
-      border-radius: 12px 12px 0 0;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(242, 243, 247, 0.85) 100%);
-      border: 1px solid rgba(0, 0, 0, 0.045);
-      border-bottom: none;
-    }
-    .yhn-deck-edge.is-back1 {
-      width: calc(100% - 28px);
+      width: calc(100% - 64px);
       height: 8px;
       border-radius: 14px 14px 0 0;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(246, 247, 250, 0.96) 100%);
-      border: 1px solid rgba(0, 0, 0, 0.06);
+      background: #e5e5ea;
+      border: 1px solid rgba(60, 60, 67, 0.08);
       border-bottom: none;
-      box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      opacity: 0.85;
+    }
+    .yhn-deck-edge.is-back1 {
+      width: calc(100% - 30px);
+      height: 11px;
+      border-radius: 16px 16px 0 0;
+      background: #f2f2f7;
+      border: 1px solid rgba(60, 60, 67, 0.09);
+      border-bottom: none;
+      box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.9);
     }
     .yhn-deck-edge:hover {
       background: #ffffff;
-      border-color: rgba(0, 0, 0, 0.10);
+      opacity: 1;
     }
     #yh-next-app.yhn-dark .yhn-deck-edge.is-back2 {
-      background: linear-gradient(180deg, rgba(44, 44, 48, 0.62) 0%, rgba(34, 34, 38, 0.72) 100%);
-      border-color: rgba(255, 255, 255, 0.06);
+      background: #1c1c1e;
+      border-color: rgba(255, 255, 255, 0.07);
     }
     #yh-next-app.yhn-dark .yhn-deck-edge.is-back1 {
-      background: linear-gradient(180deg, rgba(54, 54, 58, 0.84) 0%, rgba(40, 40, 44, 0.90) 100%);
-      border-color: rgba(255, 255, 255, 0.09);
-      box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      background: #2c2c2e;
+      border-color: rgba(255, 255, 255, 0.10);
+      box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.07);
     }
     #yh-next-app.yhn-dark .yhn-deck-edge:hover {
-      background: #34343a;
-      border-color: rgba(255, 255, 255, 0.15);
+      background: #3a3a3c;
     }
 
     .yhn-deck-header {
       border-radius: 14px 14px 0 0;
-      background: var(--yhn-card);
-      border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+      background: rgba(255, 255, 255, 0.94);
+      border-bottom: 0.5px solid rgba(60, 60, 67, 0.14);
     }
     #yh-next-app.yhn-dark .yhn-deck-header {
-      border-bottom-color: rgba(255, 255, 255, 0.08);
+      background: rgba(28, 28, 30, 0.94);
+      border-bottom-color: rgba(84, 84, 88, 0.48);
     }
     .yhn-deck-header + .yhn-post-header {
       border-radius: 0 !important;
@@ -10153,59 +10171,104 @@ ${endNoticeStyle}</style>
     }
     .yhn-deck-bar {
       width: 100%;
-      height: 44px;
-      padding: 0 18px 0 24px;
+      height: 50px;
+      padding: 0 16px 0 18px;
       display: flex;
-      align-items: stretch;
-      gap: 16px;
+      align-items: center;
+      gap: 14px;
       box-sizing: border-box;
     }
-    .yhn-deck-tabs {
+    .yhn-ios-chev-back {
+      flex-shrink: 0;
+      display: block;
+    }
+    .yhn-deck-back-ios {
+      flex: 0 1 auto;
+      max-width: 148px;
+      height: 32px;
+      padding: 0 6px 0 4px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: #007aff;
+      font-size: 14px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: opacity 0.14s ease, background 0.14s ease;
+    }
+    #yh-next-app.yhn-dark .yhn-deck-back-ios { color: #0a84ff; }
+    .yhn-deck-back-ios:hover {
+      background: rgba(0, 122, 255, 0.08);
+    }
+    .yhn-deck-back-ios-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .yhn-deck-seg-wrap {
       flex: 1;
       min-width: 0;
       display: flex;
-      align-items: stretch;
-      gap: 22px;
+      justify-content: center;
+    }
+    .yhn-deck-tabs {
+      max-width: 100%;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 10px;
+      background: rgba(118, 118, 128, 0.11);
       overflow-x: auto;
       scrollbar-width: none;
       -webkit-overflow-scrolling: touch;
+      box-sizing: border-box;
+    }
+    #yh-next-app.yhn-dark .yhn-deck-tabs {
+      background: rgba(118, 118, 128, 0.24);
     }
     .yhn-deck-tabs::-webkit-scrollbar { display: none; }
     .yhn-deck-tab {
       position: relative;
       flex: 0 1 auto;
-      max-width: 220px;
-      min-width: 72px;
-      padding: 0;
-      color: var(--yhn-text-muted);
+      max-width: 210px;
+      min-width: 84px;
+      height: 28px;
+      padding: 0 7px 0 12px;
+      border-radius: 7.5px;
+      color: rgba(60, 60, 67, 0.72);
       font-size: 13px;
       font-weight: 500;
       display: inline-flex;
       align-items: center;
       gap: 5px;
       cursor: pointer;
-      transition: color 0.16s ease;
+      transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
       box-sizing: border-box;
     }
+    #yh-next-app.yhn-dark .yhn-deck-tab {
+      color: rgba(235, 235, 245, 0.65);
+    }
     .yhn-deck-tab:hover {
-      color: var(--yhn-text);
+      color: #1c1c1e;
+    }
+    #yh-next-app.yhn-dark .yhn-deck-tab:hover {
+      color: #ffffff;
     }
     .yhn-deck-tab.is-active {
-      color: var(--yhn-text);
+      background: #ffffff;
+      color: #1c1c1e;
       font-weight: 600;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.10), 0 1px 1px rgba(0, 0, 0, 0.04);
     }
-    .yhn-deck-tab.is-active::after {
-      content: '';
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: -1px;
-      height: 2px;
-      border-radius: 2px;
-      background: #1d1d1f;
-    }
-    #yh-next-app.yhn-dark .yhn-deck-tab.is-active::after {
-      background: #f5f5f7;
+    #yh-next-app.yhn-dark .yhn-deck-tab.is-active {
+      background: #636366;
+      color: #ffffff;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.36), 0 1px 1px rgba(0, 0, 0, 0.18);
     }
     .yhn-deck-tab-title {
       flex: 1;
@@ -10220,60 +10283,47 @@ ${endNoticeStyle}</style>
       border-radius: 50%;
       border: none;
       background: transparent;
-      color: var(--yhn-text-muted);
+      color: currentColor;
       opacity: 0;
-      font-size: 11px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       flex-shrink: 0;
       padding: 0;
-      transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+      transition: opacity 0.14s ease, background 0.14s ease;
     }
-    .yhn-deck-tab.is-active .yhn-deck-tab-x {
-      opacity: 0.42;
-    }
-    .yhn-deck-tab:hover .yhn-deck-tab-x {
-      opacity: 0.8;
-    }
+    .yhn-deck-tab.is-active .yhn-deck-tab-x { opacity: 0.45; }
+    .yhn-deck-tab:hover .yhn-deck-tab-x { opacity: 0.78; }
     .yhn-deck-tab-x:hover {
       opacity: 1 !important;
-      background: rgba(0, 0, 0, 0.07);
-      color: var(--yhn-text);
-    }
-    #yh-next-app.yhn-dark .yhn-deck-tab-x:hover {
-      background: rgba(255, 255, 255, 0.13);
+      background: rgba(118, 118, 128, 0.18);
     }
     .yhn-deck-close-all {
       flex-shrink: 0;
-      align-self: center;
       border: none;
       background: transparent;
-      color: var(--yhn-text-muted);
-      font-size: 12px;
+      color: rgba(60, 60, 67, 0.62);
+      font-size: 13px;
       font-weight: 500;
-      height: 28px;
-      padding: 0 9px;
+      height: 30px;
+      padding: 0 8px;
       border-radius: 8px;
       cursor: pointer;
       white-space: nowrap;
-      transition: color 0.15s ease, background 0.15s ease;
+      transition: color 0.14s ease, background 0.14s ease;
     }
+    #yh-next-app.yhn-dark .yhn-deck-close-all { color: rgba(235, 235, 245, 0.58); }
     .yhn-deck-close-all:hover {
       color: #ff3b30;
-      background: rgba(255, 59, 48, 0.08);
+      background: rgba(255, 59, 48, 0.09);
+    }
+    #yh-next-app.yhn-dark .yhn-deck-close-all:hover {
+      color: #ff453a;
+      background: rgba(255, 69, 58, 0.15);
     }
     .yhn-deck-mb-bar { display: none; }
     .yhn-side-deck-btn { display: none; }
-    .yhn-deck-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: #1d1d1f;
-      flex-shrink: 0;
-    }
-    #yh-next-app.yhn-dark .yhn-deck-dot { background: #f5f5f7; }
 
     /* 移动端 iOS Bottom Sheet 多帖切换抽屉 */
     .yhn-deck-sheet-backdrop {
@@ -10393,6 +10443,11 @@ ${endNoticeStyle}</style>
     }
     .yhn-deck-sheet-row.is-active .yhn-deck-sheet-idx {
       background: rgba(0, 122, 255, 0.14);
+      color: #007aff;
+    }
+    #yh-next-app.yhn-dark .yhn-deck-sheet-row.is-active .yhn-deck-sheet-idx {
+      background: rgba(10, 132, 255, 0.22);
+      color: #0a84ff;
     }
     .yhn-deck-sheet-info {
       flex: 1;
@@ -14194,11 +14249,10 @@ ${endNoticeStyle}</style>
       }
       .yhn-deck-layers { margin-bottom: -10px; }
       .yhn-deck-bar { display: none; }
-      .yhn-deck-header { background: var(--yhn-card); }
       .yhn-deck-header + .yhn-post-header { padding-top: 12px; }
       .yhn-deck-mb-bar {
         width: 100%;
-        height: 44px;
+        height: 48px;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -14212,37 +14266,46 @@ ${endNoticeStyle}</style>
         border: none;
         border-radius: 8px;
         background: transparent;
-        color: var(--yhn-primary);
-        font-size: 14px;
+        color: #007aff;
+        font-size: 15px;
         font-weight: 500;
-        display: inline-flex;
-        align-items: center;
-        white-space: nowrap;
-        cursor: pointer;
-      }
-      .yhn-deck-mb-pill {
-        height: 28px;
-        padding: 0 12px;
-        border: 1px solid rgba(0, 0, 0, 0.06);
-        border-radius: 999px;
-        background: rgba(0, 0, 0, 0.03);
-        color: var(--yhn-text);
-        font-size: 13px;
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
         display: inline-flex;
         align-items: center;
         gap: 4px;
         white-space: nowrap;
         cursor: pointer;
       }
-      #yh-next-app.yhn-dark .yhn-deck-mb-pill {
-        border-color: rgba(255, 255, 255, 0.09);
-        background: rgba(255, 255, 255, 0.06);
+      #yh-next-app.yhn-dark .yhn-deck-mb-prev { color: #0a84ff; }
+      .yhn-deck-mb-pill {
+        height: 30px;
+        padding: 0 8px 0 11px;
+        border: none;
+        border-radius: 999px;
+        background: transparent;
+        color: #1c1c1e;
+        font-size: 14px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+        cursor: pointer;
       }
-      .yhn-deck-mb-caret {
-        font-size: 11px;
-        opacity: 0.55;
+      #yh-next-app.yhn-dark .yhn-deck-mb-pill { color: #ffffff; }
+      .yhn-deck-mb-badge {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: rgba(118, 118, 128, 0.14);
+        color: rgba(60, 60, 67, 0.72);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #yh-next-app.yhn-dark .yhn-deck-mb-badge {
+        background: rgba(118, 118, 128, 0.30);
+        color: rgba(235, 235, 245, 0.78);
       }
       .yhn-deck-mb-close {
         height: 36px;
@@ -14250,12 +14313,13 @@ ${endNoticeStyle}</style>
         border: none;
         border-radius: 8px;
         background: transparent;
-        color: var(--yhn-text-muted);
-        font-size: 13px;
+        color: rgba(60, 60, 67, 0.62);
+        font-size: 14px;
         font-weight: 500;
         white-space: nowrap;
         cursor: pointer;
       }
+      #yh-next-app.yhn-dark .yhn-deck-mb-close { color: rgba(235, 235, 245, 0.60); }
       .yhn-side-deck-btn {
         display: inline-flex;
         width: auto;
@@ -14264,10 +14328,11 @@ ${endNoticeStyle}</style>
         font-size: 12px;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
-        color: var(--yhn-text);
+        color: #007aff;
       }
-      .yhn-deck-edge.is-back1 { width: calc(100% - 22px); height: 6px; border-radius: 12px 12px 0 0; }
-      .yhn-deck-edge.is-back2 { width: calc(100% - 46px); height: 4px; border-radius: 10px 10px 0 0; }
+      #yh-next-app.yhn-dark .yhn-side-deck-btn { color: #0a84ff; }
+      .yhn-deck-edge.is-back1 { width: calc(100% - 24px); height: 8px; border-radius: 14px 14px 0 0; }
+      .yhn-deck-edge.is-back2 { width: calc(100% - 50px); height: 6px; border-radius: 12px 12px 0 0; }
       .yhn-post-header { padding: 14px 14px 10px; }
       .yhn-post-title { font-size: var(--yhn-fs-mb-title, 19px); line-height: 1.36; }
       .yhn-post-body { padding: 14px; font-size: var(--yhn-fs-mb-body, 16px); line-height: 1.72; }
