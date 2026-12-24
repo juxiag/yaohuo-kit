@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.13-beta.2
+// @version      1.11.13-beta.3
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13-beta.2';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13-beta.3';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -2349,7 +2349,48 @@
 
   function renderMobileDeckSideBtnHtml() {
     if (state.isStandalone || state.modalDeck.length < 2) return '';
-    return `<div class="yhn-side-btn yhn-side-deck-btn" data-deck-sheet="1" title="切换已打开的帖子 (${state.modalDeck.length} 篇)"><span class="yhn-safari-tab-icon">${state.modalDeck.length}</span></div>`;
+    return `<div class="yhn-side-btn yhn-side-deck-btn" data-deck-sheet="1" title="切换已打开的帖子 (${state.modalDeck.length} 篇)">${state.modalDeck.length} 篇</div>`;
+  }
+
+  function renderModalDeckLayersHtml() {
+    if (state.isStandalone || state.modalDeck.length < 2) return '';
+    const prevIdx = state.modalActiveIdx > 0 ? state.modalActiveIdx - 1 : state.modalDeck.length - 1;
+    const prevTab = state.modalDeck[prevIdx];
+    const prevTip = prevTab && prevTab.title ? `切回上一篇：${prevTab.title}` : '切回上一篇帖子';
+    const layersHtml = state.modalDeck.length >= 3
+      ? `<div class="yhn-deck-edge is-back2" data-deck-prev="1" title="${escHtml(prevTip)}"></div>
+         <div class="yhn-deck-edge is-back1" data-deck-prev="1" title="${escHtml(prevTip)}"></div>`
+      : `<div class="yhn-deck-edge is-back1" data-deck-prev="1" title="${escHtml(prevTip)}"></div>`;
+    return `<div class="yhn-deck-layers">${layersHtml}</div>`;
+  }
+
+  function renderModalDeckHeaderHtml() {
+    if (state.isStandalone || state.modalDeck.length < 2) return '';
+    const tabsHtml = state.modalDeck.map((tab, i) => {
+      const isActive = i === state.modalActiveIdx;
+      return `
+        <div class="yhn-deck-tab ${isActive ? 'is-active' : ''}" data-deck-switch="${i}" title="${escHtml(tab.title || '帖子 #' + tab.id)}">
+          <span class="yhn-deck-tab-title">${escHtml(tab.title || '加载中...')}</span>
+          <button type="button" class="yhn-deck-tab-x" data-deck-close="${i}" aria-label="关闭此帖" title="关闭此帖">✕</button>
+        </div>
+      `;
+    }).join('');
+    return `
+      <div class="yhn-deck-header">
+        <div class="yhn-deck-bar" role="tablist" aria-label="已打开的帖子">
+          <div class="yhn-deck-tabs">${tabsHtml}</div>
+          <button type="button" class="yhn-deck-close-all" data-close-modal="1" title="关闭全部返回列表">全部关闭</button>
+        </div>
+        <div class="yhn-deck-mb-bar">
+          <button type="button" class="yhn-deck-mb-prev" data-deck-prev="1" aria-label="上一篇">‹ 上一篇</button>
+          <button type="button" class="yhn-deck-mb-pill" data-deck-sheet="1" aria-label="切换已打开的帖子">
+            <span>第 ${state.modalActiveIdx + 1} / ${state.modalDeck.length} 篇</span>
+            <span class="yhn-deck-mb-caret">▾</span>
+          </button>
+          <button type="button" class="yhn-deck-mb-close" data-close-modal="1">全部关闭</button>
+        </div>
+      </div>
+    `;
   }
 
   function renderModalDeckSheetHtml() {
@@ -2387,47 +2428,6 @@
     `;
   }
 
-  function renderModalDeckHtml() {
-    if (state.isStandalone || state.modalDeck.length < 2) return '';
-    const prevIdx = state.modalActiveIdx > 0 ? state.modalActiveIdx - 1 : state.modalDeck.length - 1;
-    const prevTab = state.modalDeck[prevIdx];
-    const prevTip = prevTab && prevTab.title ? `切回上一篇：${prevTab.title}` : '切回上一篇帖子';
-    const tabsHtml = state.modalDeck.map((tab, i) => {
-      const isActive = i === state.modalActiveIdx;
-      return `
-        <div class="yhn-deck-tab ${isActive ? 'is-active' : ''}" data-deck-switch="${i}" title="${escHtml(tab.title || '帖子 #' + tab.id)}">
-          ${isActive ? '<span class="yhn-deck-dot"></span>' : ''}
-          <span class="yhn-deck-tab-title">${escHtml(tab.title || '加载中...')}</span>
-          <button type="button" class="yhn-deck-tab-x" data-deck-close="${i}" aria-label="关闭此帖" title="关闭此帖">✕</button>
-        </div>
-      `;
-    }).join('');
-    const layersHtml = state.modalDeck.length >= 3
-      ? `<div class="yhn-deck-edge is-back2" data-deck-prev="1" title="${escHtml(prevTip)}"></div>
-         <div class="yhn-deck-edge is-back1" data-deck-prev="1" title="${escHtml(prevTip)}"></div>`
-      : `<div class="yhn-deck-edge is-back1" data-deck-prev="1" title="${escHtml(prevTip)}"></div>`;
-    return `
-      <div class="yhn-deck-wrap">
-        <div class="yhn-deck-bar" role="tablist" aria-label="已打开的帖子">
-          <button type="button" class="yhn-deck-prev-btn" data-deck-prev="1" title="${escHtml(prevTip)}" aria-label="上一篇">‹</button>
-          <div class="yhn-deck-tabs">${tabsHtml}</div>
-          <span class="yhn-deck-sep" aria-hidden="true"></span>
-          <button type="button" class="yhn-deck-close-all" data-close-modal="1" title="关闭全部返回列表">全部关闭</button>
-        </div>
-        <div class="yhn-deck-mb-bar">
-          <button type="button" class="yhn-deck-mb-prev" data-deck-prev="1" aria-label="上一篇">‹ 上一篇</button>
-          <button type="button" class="yhn-deck-mb-pill" data-deck-sheet="1" aria-label="切换已打开的帖子">
-            <span class="yhn-safari-tab-icon is-mini">${state.modalDeck.length}</span>
-            <span>第 ${state.modalActiveIdx + 1} / ${state.modalDeck.length} 篇</span>
-            <span class="yhn-deck-mb-caret">▾</span>
-          </button>
-          <button type="button" class="yhn-deck-mb-close" data-close-modal="1">全部关闭</button>
-        </div>
-        <div class="yhn-deck-layers">${layersHtml}</div>
-      </div>
-    `;
-  }
-
   function syncActiveDeckTitle(post) {
     if (!post || state.isStandalone || state.modalActiveIdx < 0) return;
     const tab = state.modalDeck[state.modalActiveIdx];
@@ -2447,20 +2447,26 @@
   function refreshModalDeckUI() {
     if (!modalOverlay) return;
     const mainWrap = modalOverlay.querySelector('.yhn-main-wrap');
-    if (!mainWrap) return;
-    const existing = mainWrap.querySelector('.yhn-deck-wrap');
-    const prevTabs = existing && existing.querySelector('.yhn-deck-tabs');
+    const postCard = mainWrap && mainWrap.querySelector('.yhn-post-card');
+    if (!mainWrap || !postCard) return;
+    const existingLayers = mainWrap.querySelector('.yhn-deck-layers');
+    const existingHeader = postCard.querySelector('.yhn-deck-header');
+    const prevTabs = existingHeader && existingHeader.querySelector('.yhn-deck-tabs');
     const prevTabsScroll = prevTabs ? prevTabs.scrollLeft : 0;
-    const html = renderModalDeckHtml();
-    if (!html) {
+    const layersHtml = renderModalDeckLayersHtml();
+    const headerHtml = renderModalDeckHeaderHtml();
+    if (!headerHtml) {
       state.deckSheetOpen = false;
-      if (existing) existing.remove();
+      if (existingLayers) existingLayers.remove();
+      if (existingHeader) existingHeader.remove();
       modalOverlay.querySelectorAll('.yhn-deck-sheet-backdrop, .yhn-side-deck-btn').forEach((el) => el.remove());
       return;
     }
-    if (existing) existing.outerHTML = html;
-    else mainWrap.insertAdjacentHTML('afterbegin', html);
-    const newTabs = mainWrap.querySelector('.yhn-deck-wrap .yhn-deck-tabs');
+    if (existingLayers) existingLayers.outerHTML = layersHtml;
+    else mainWrap.insertAdjacentHTML('afterbegin', layersHtml);
+    if (existingHeader) existingHeader.outerHTML = headerHtml;
+    else postCard.insertAdjacentHTML('afterbegin', headerHtml);
+    const newTabs = postCard.querySelector('.yhn-deck-header .yhn-deck-tabs');
     if (newTabs && prevTabsScroll) newTabs.scrollLeft = prevTabsScroll;
 
     const sideActions = modalOverlay.querySelector('.yhn-side-actions');
@@ -2527,8 +2533,9 @@
       modalOverlay.innerHTML = `
         <div class="yhn-main">
           <div class="yhn-main-wrap" style="${state.config.postWidth ? 'width:' + escHtml(state.config.postWidth) : ''}">
-            ${renderModalDeckHtml()}
+            ${renderModalDeckLayersHtml()}
             <div class="yhn-box yhn-post-card">
+              ${renderModalDeckHeaderHtml()}
               <div class="yhn-post-header">
                 <div class="yhn-breadcrumb">
                   <a href="/">妖火</a>
@@ -2569,9 +2576,10 @@
       ${renderMobileProgressLineHtml()}
       <div class="yhn-main">
         <div class="yhn-main-wrap" style="${state.config.postWidth ? 'width:' + escHtml(state.config.postWidth) : ''}">
-          ${renderModalDeckHtml()}
+          ${renderModalDeckLayersHtml()}
           <!-- 帖子主卡片 -->
           <div class="yhn-box yhn-post-card">
+            ${renderModalDeckHeaderHtml()}
             <div class="yhn-post-header">
               <div class="yhn-breadcrumb">
                 <a href="/">妖火</a>
@@ -10082,111 +10090,111 @@ ${endNoticeStyle}</style>
       transition: background 0.14s ease;
     }
     .yhn-modal-back-btn:hover { background: rgba(0, 122, 255, 0.18); }
-    /* 多帖层叠书页 + Apple HIG 桌面 Safari Compact Tabs / 移动端 iOS 底部抽屉 */
-    .yhn-deck-wrap {
+    /* 多帖卡片一体式页签头 + 实体叠纸边（零割裂） */
+    .yhn-deck-layers {
+      width: 100%;
       display: flex;
       flex-direction: column;
       align-items: center;
       margin-bottom: -16px;
+      pointer-events: auto;
+    }
+    .yhn-deck-edge { flex: none; cursor: pointer; transition: background 0.14s ease; }
+    .yhn-deck-edge.is-back2 {
+      width: calc(100% - 48px);
+      height: 5px;
+      border-radius: 12px 12px 0 0;
+      background: #ebedf0;
+      border: 1px solid var(--yhn-border);
+      border-bottom: none;
+    }
+    .yhn-deck-edge.is-back1 {
+      width: calc(100% - 22px);
+      height: 7px;
+      border-radius: 13px 13px 0 0;
+      background: #f5f6f8;
+      border: 1px solid var(--yhn-border);
+      border-bottom: none;
+    }
+    .yhn-deck-edge:hover { background: var(--yhn-card); }
+    #yh-next-app.yhn-dark .yhn-deck-edge.is-back2 {
+      background: #1a1a1d;
+    }
+    #yh-next-app.yhn-dark .yhn-deck-edge.is-back1 {
+      background: #222226;
+    }
+    #yh-next-app.yhn-dark .yhn-deck-edge:hover { background: #2c2c30; }
+
+    .yhn-deck-header {
+      border-radius: 13px 13px 0 0;
+      background: var(--yhn-card-alt);
+      border-bottom: 1px solid var(--yhn-border);
+    }
+    .yhn-deck-header + .yhn-post-header {
+      border-radius: 0 !important;
     }
     .yhn-deck-bar {
       width: 100%;
+      height: 40px;
       display: flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px;
-      margin-bottom: 10px;
-      border-radius: 14px;
-      background: rgba(235, 236, 240, 0.92);
-      border: 1px solid rgba(0, 0, 0, 0.06);
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
-      backdrop-filter: blur(18px) saturate(160%);
-      -webkit-backdrop-filter: blur(18px) saturate(160%);
-    }
-    #yh-next-app.yhn-dark .yhn-deck-bar {
-      background: rgba(36, 36, 40, 0.92);
-      border-color: rgba(255, 255, 255, 0.08);
-      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.28);
-    }
-    .yhn-deck-prev-btn {
-      width: 30px;
-      height: 30px;
-      border-radius: 9px;
-      border: none;
-      background: transparent;
-      color: var(--yhn-text-sub);
-      font-size: 18px;
-      line-height: 1;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      flex-shrink: 0;
-      padding: 0 0 1px;
-      transition: background 0.14s ease, color 0.14s ease;
-    }
-    .yhn-deck-prev-btn:hover {
-      background: rgba(0, 0, 0, 0.06);
-      color: var(--yhn-text);
-    }
-    #yh-next-app.yhn-dark .yhn-deck-prev-btn:hover {
-      background: rgba(255, 255, 255, 0.09);
+      align-items: stretch;
+      box-sizing: border-box;
     }
     .yhn-deck-tabs {
       flex: 1;
       min-width: 0;
       display: flex;
-      align-items: center;
-      gap: 4px;
+      align-items: stretch;
       overflow-x: auto;
       scrollbar-width: none;
       -webkit-overflow-scrolling: touch;
     }
     .yhn-deck-tabs::-webkit-scrollbar { display: none; }
     .yhn-deck-tab {
-      flex: 1 1 0;
-      min-width: 112px;
-      max-width: 260px;
-      height: 32px;
-      padding: 0 7px 0 11px;
-      border-radius: 10px;
-      background: transparent;
-      color: var(--yhn-text-sub);
+      position: relative;
+      flex: 0 1 220px;
+      min-width: 108px;
+      padding: 0 10px 0 16px;
+      color: var(--yhn-text-muted);
       font-size: 13px;
       font-weight: 500;
       display: inline-flex;
       align-items: center;
       gap: 6px;
       cursor: pointer;
-      border: none;
-      transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+      border-right: 1px solid var(--yhn-border);
+      transition: background 0.14s ease, color 0.14s ease;
+      box-sizing: border-box;
+    }
+    .yhn-deck-tab:first-child {
+      border-top-left-radius: 13px;
     }
     .yhn-deck-tab:hover {
-      background: rgba(0, 0, 0, 0.045);
       color: var(--yhn-text);
+      background: rgba(0, 0, 0, 0.025);
     }
     #yh-next-app.yhn-dark .yhn-deck-tab:hover {
-      background: rgba(255, 255, 255, 0.06);
+      background: rgba(255, 255, 255, 0.035);
     }
     .yhn-deck-tab.is-active {
-      background: #ffffff;
-      color: #1d1d1f;
+      background: var(--yhn-card);
+      color: var(--yhn-text);
       font-weight: 600;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.09), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
+      margin-bottom: -1px;
+      padding-bottom: 1px;
     }
-    #yh-next-app.yhn-dark .yhn-deck-tab.is-active {
-      background: #3a3a3e;
-      color: #f5f5f7;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+    .yhn-deck-tab.is-active::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--yhn-primary);
     }
-    .yhn-deck-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: #007aff;
-      flex-shrink: 0;
+    .yhn-deck-tab.is-active:first-child::before {
+      border-top-left-radius: 13px;
     }
-    #yh-next-app.yhn-dark .yhn-deck-dot { background: #0a84ff; }
     .yhn-deck-tab-title {
       flex: 1;
       overflow: hidden;
@@ -10201,7 +10209,7 @@ ${endNoticeStyle}</style>
       border: none;
       background: transparent;
       color: var(--yhn-text-muted);
-      opacity: 0.4;
+      opacity: 0.35;
       font-size: 11px;
       display: inline-flex;
       align-items: center;
@@ -10217,20 +10225,12 @@ ${endNoticeStyle}</style>
     }
     .yhn-deck-tab-x:hover {
       opacity: 1 !important;
-      background: rgba(0, 0, 0, 0.09);
+      background: rgba(0, 0, 0, 0.08);
       color: var(--yhn-text);
     }
     #yh-next-app.yhn-dark .yhn-deck-tab-x:hover {
       background: rgba(255, 255, 255, 0.14);
     }
-    .yhn-deck-sep {
-      width: 1px;
-      height: 16px;
-      background: rgba(0, 0, 0, 0.10);
-      flex-shrink: 0;
-      margin: 0 2px;
-    }
-    #yh-next-app.yhn-dark .yhn-deck-sep { background: rgba(255, 255, 255, 0.12); }
     .yhn-deck-close-all {
       flex-shrink: 0;
       border: none;
@@ -10238,76 +10238,25 @@ ${endNoticeStyle}</style>
       color: var(--yhn-text-muted);
       font-size: 12px;
       font-weight: 500;
-      height: 30px;
-      padding: 0 10px;
-      border-radius: 9px;
+      padding: 0 14px;
+      border-top-right-radius: 13px;
       cursor: pointer;
       white-space: nowrap;
-      transition: background 0.14s ease, color 0.14s ease;
+      transition: color 0.14s ease, background 0.14s ease;
     }
     .yhn-deck-close-all:hover {
       color: #ff3b30;
-      background: rgba(255, 59, 48, 0.10);
+      background: rgba(255, 59, 48, 0.07);
     }
     .yhn-deck-mb-bar { display: none; }
     .yhn-side-deck-btn { display: none; }
-    .yhn-safari-tab-icon {
-      min-width: 20px;
-      height: 20px;
-      padding: 0 4px;
-      border-radius: 5px;
-      border: 1.5px solid currentColor;
-      font-size: 11px;
-      font-weight: 700;
-      line-height: 1;
-      font-variant-numeric: tabular-nums;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      box-sizing: border-box;
-    }
-    .yhn-safari-tab-icon.is-mini {
-      min-width: 17px;
-      height: 17px;
-      border-radius: 4px;
-      font-size: 10px;
-    }
-    .yhn-deck-layers {
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      pointer-events: auto;
-    }
-    .yhn-deck-edge { flex: none; cursor: pointer; transition: background 0.14s ease; }
-    .yhn-deck-edge.is-back2 {
-      width: calc(100% - 52px);
+    .yhn-deck-dot {
+      width: 6px;
       height: 6px;
-      border-radius: 12px 12px 0 0;
-      background: #e6e7ec;
-      border: 1px solid rgba(0, 0, 0, 0.08);
-      border-bottom: none;
+      border-radius: 50%;
+      background: var(--yhn-primary);
+      flex-shrink: 0;
     }
-    .yhn-deck-edge.is-back1 {
-      width: calc(100% - 24px);
-      height: 8px;
-      border-radius: 14px 14px 0 0;
-      background: #f2f3f7;
-      border: 1px solid rgba(0, 0, 0, 0.08);
-      border-bottom: none;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
-    }
-    .yhn-deck-edge:hover { background: #ffffff; }
-    #yh-next-app.yhn-dark .yhn-deck-edge.is-back2 {
-      background: #1c1c1f;
-      border-color: rgba(255, 255, 255, 0.08);
-    }
-    #yh-next-app.yhn-dark .yhn-deck-edge.is-back1 {
-      background: #252529;
-      border-color: rgba(255, 255, 255, 0.10);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    }
-    #yh-next-app.yhn-dark .yhn-deck-edge:hover { background: #303036; }
 
     /* 移动端 iOS Bottom Sheet 多帖切换抽屉 */
     .yhn-deck-sheet-backdrop {
@@ -14226,34 +14175,24 @@ ${endNoticeStyle}</style>
         max-width: 100% !important;
         gap: 10px;
       }
-      .yhn-deck-wrap { margin-bottom: -10px; }
+      .yhn-deck-layers { margin-bottom: -10px; }
       .yhn-deck-bar { display: none; }
+      .yhn-deck-header { background: var(--yhn-card); }
       .yhn-deck-mb-bar {
         width: 100%;
-        height: 44px;
+        height: 42px;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 6px;
-        padding: 0 6px;
-        margin-bottom: 8px;
-        border-radius: 14px;
-        background: rgba(255, 255, 255, 0.92);
-        border: 1px solid rgba(0, 0, 0, 0.06);
-        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
-        backdrop-filter: blur(18px) saturate(160%);
-        -webkit-backdrop-filter: blur(18px) saturate(160%);
+        padding: 0 8px;
         box-sizing: border-box;
-      }
-      #yh-next-app.yhn-dark .yhn-deck-mb-bar {
-        background: rgba(34, 34, 38, 0.92);
-        border-color: rgba(255, 255, 255, 0.08);
       }
       .yhn-deck-mb-prev {
         height: 36px;
-        padding: 0 8px;
+        padding: 0 6px;
         border: none;
-        border-radius: 10px;
+        border-radius: 8px;
         background: transparent;
         color: var(--yhn-primary);
         font-size: 14px;
@@ -14264,33 +14203,30 @@ ${endNoticeStyle}</style>
         cursor: pointer;
       }
       .yhn-deck-mb-pill {
-        height: 32px;
-        padding: 0 11px;
+        height: 30px;
+        padding: 0 12px;
         border: none;
         border-radius: 999px;
-        background: rgba(120, 120, 128, 0.11);
+        background: var(--yhn-card-alt);
         color: var(--yhn-text);
         font-size: 13px;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
         display: inline-flex;
         align-items: center;
-        gap: 6px;
+        gap: 4px;
         white-space: nowrap;
         cursor: pointer;
       }
-      #yh-next-app.yhn-dark .yhn-deck-mb-pill {
-        background: rgba(255, 255, 255, 0.10);
-      }
       .yhn-deck-mb-caret {
         font-size: 11px;
-        opacity: 0.65;
+        opacity: 0.6;
       }
       .yhn-deck-mb-close {
         height: 36px;
-        padding: 0 8px;
+        padding: 0 6px;
         border: none;
-        border-radius: 10px;
+        border-radius: 8px;
         background: transparent;
         color: var(--yhn-text-muted);
         font-size: 13px;
@@ -14300,10 +14236,16 @@ ${endNoticeStyle}</style>
       }
       .yhn-side-deck-btn {
         display: inline-flex;
+        width: auto;
+        min-width: 44px;
+        padding: 0 9px;
+        font-size: 12px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
         color: var(--yhn-primary);
       }
       .yhn-deck-edge.is-back1 { width: calc(100% - 20px); height: 6px; border-radius: 12px 12px 0 0; }
-      .yhn-deck-edge.is-back2 { width: calc(100% - 42px); height: 5px; border-radius: 10px 10px 0 0; }
+      .yhn-deck-edge.is-back2 { width: calc(100% - 42px); height: 4px; border-radius: 10px 10px 0 0; }
       .yhn-post-header { padding: 14px 14px 10px; }
       .yhn-post-title { font-size: var(--yhn-fs-mb-title, 19px); line-height: 1.36; }
       .yhn-post-body { padding: 14px; font-size: var(--yhn-fs-mb-body, 16px); line-height: 1.72; }
