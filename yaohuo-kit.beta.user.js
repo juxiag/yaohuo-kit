@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.13-beta.8
+// @version      1.11.13-beta.9
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13-beta.8';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13-beta.9';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -5329,6 +5329,8 @@ ${parts.scriptsHtml || ''}
   const FAV_LAST_CAT_KEY = STORAGE_PREFIX + 'fav-last-cat';
   let favPickerPost = null;
   let favPickerBusy = false;
+  let favPickerVvCleanup = null;
+  let favPickerSavedScroll = null;
 
   function getLastFavCatId() {
     try { return localStorage.getItem(FAV_LAST_CAT_KEY) || ''; } catch (e) { return ''; }
@@ -5416,12 +5418,46 @@ ${parts.scriptsHtml || ''}
     return ret;
   }
 
+  function syncFavPickerViewport() {
+    if (!favPickerOverlay || favPickerOverlay.style.display === 'none') return;
+    if (!favPickerOverlay.classList.contains('is-mobile')) return;
+    const vv = window.visualViewport;
+    if (vv) {
+      favPickerOverlay.style.top = `${Math.max(0, Math.round(vv.offsetTop))}px`;
+      favPickerOverlay.style.height = `${Math.max(200, Math.round(vv.height))}px`;
+      favPickerOverlay.style.bottom = 'auto';
+    } else {
+      favPickerOverlay.style.top = '0';
+      favPickerOverlay.style.height = '100%';
+      favPickerOverlay.style.bottom = '0';
+    }
+  }
+
   function closeFavPicker() {
+    if (favPickerVvCleanup) {
+      favPickerVvCleanup();
+      favPickerVvCleanup = null;
+    }
+    if (favPickerOverlay && favPickerOverlay.contains(document.activeElement) && document.activeElement.blur) {
+      try { document.activeElement.blur(); } catch (e) {}
+    }
+    const saved = favPickerSavedScroll;
+    favPickerSavedScroll = null;
     favPickerPost = null;
     favPickerBusy = false;
-    if (!favPickerOverlay) return;
-    favPickerOverlay.style.display = 'none';
-    favPickerOverlay.innerHTML = '';
+    if (favPickerOverlay) {
+      favPickerOverlay.style.display = 'none';
+      favPickerOverlay.style.top = '';
+      favPickerOverlay.style.height = '';
+      favPickerOverlay.style.bottom = '';
+      favPickerOverlay.innerHTML = '';
+    }
+    if (saved) {
+      requestAnimationFrame(() => {
+        if (saved.isStandalone) window.scrollTo(0, saved.top);
+        else if (modalOverlay && state.showDetail) modalOverlay.scrollTop = saved.top;
+      });
+    }
   }
 
   function openFavPicker(post, anchorEl) {
@@ -5429,8 +5465,16 @@ ${parts.scriptsHtml || ''}
     const meta = post.favMeta;
     const cats = Array.isArray(meta.categories) ? meta.categories : [];
     if (!cats.length) return; // 无分类绝不弹窗
+    if (favPickerVvCleanup) {
+      favPickerVvCleanup();
+      favPickerVvCleanup = null;
+    }
     favPickerPost = post;
     favPickerBusy = false;
+    favPickerSavedScroll = {
+      isStandalone: !!state.isStandalone,
+      top: state.isStandalone ? window.scrollY : (modalOverlay ? modalOverlay.scrollTop : 0)
+    };
 
     const currentTypeId = String(meta.typeId || '0');
     const lastCatId = getLastFavCatId();
@@ -5443,6 +5487,7 @@ ${parts.scriptsHtml || ''}
     const checkSvg = '<svg class="yhn-fav-check" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M2.5 7.4L5.6 10.5L11.5 3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     const closeSvg = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M2 2L8 8M8 2L2 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
     const plusSvg = '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M7 2.2V11.8M2.2 7H11.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+    const backSvg = '<svg width="7" height="12" viewBox="0 0 8 14" fill="none" aria-hidden="true"><path d="M6.8 1.4L1.4 7L6.8 12.6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
     const items = [{ id: '0', name: '未分类', isUncat: true }, ...sortedCats.map((c) => ({
       id: String(c.id),
@@ -5468,19 +5513,20 @@ ${parts.scriptsHtml || ''}
       <div class="yhn-fav-picker-card ${isMobile ? 'is-sheet' : 'is-popover'}" role="dialog" aria-label="选择收藏分类">
         ${isMobile ? '<div class="yhn-fav-picker-grabber"></div>' : ''}
         <div class="yhn-fav-picker-head">
+          <button type="button" class="yhn-fav-create-back" data-fav-create-cancel="1" style="display:none">${backSvg}<span>返回</span></button>
           <div class="yhn-fav-picker-title-wrap">
-            <span class="yhn-fav-picker-title">选择收藏分类</span>
-            <span class="yhn-fav-picker-sub">当前：${escHtml(curLabel)}</span>
+            <span class="yhn-fav-picker-title" data-fav-picker-heading="1">选择收藏分类</span>
+            <span class="yhn-fav-picker-sub" data-fav-picker-sub="1">当前：${escHtml(curLabel)}</span>
           </div>
           <button type="button" class="yhn-fav-picker-close" data-fav-picker-close="1" aria-label="关闭">${closeSvg}</button>
         </div>
         <div class="yhn-fav-picker-list">${rowsHtml}</div>
         <div class="yhn-fav-picker-create-wrap">
           <button type="button" class="yhn-fav-create-toggle" data-fav-create-toggle="1">${plusSvg}<span>新建分类并移入</span></button>
-          <form class="yhn-fav-create-form" data-fav-create-form="1" style="display:none">
-            <input type="text" class="yhn-fav-create-input" name="favCatName" maxlength="6" placeholder="分类名（最多6字）" autocomplete="off" />
-            <button type="submit" class="yhn-fav-create-submit">确定</button>
-          </form>
+          <div class="yhn-fav-create-form" data-fav-create-form="1" style="display:none">
+            <input type="text" class="yhn-fav-create-input" maxlength="6" enterkeyhint="done" placeholder="输入分类名（最多6字）" autocomplete="off" />
+            <button type="button" class="yhn-fav-create-submit" data-fav-create-submit="1">${isMobile ? '新建并移入' : '确定'}</button>
+          </div>
         </div>
         <div class="yhn-fav-picker-foot">
           <button type="button" class="yhn-fav-unfav-btn" data-fav-unfav="1">取消收藏</button>
@@ -5492,7 +5538,18 @@ ${parts.scriptsHtml || ''}
     favPickerOverlay.innerHTML = cardHtml;
     favPickerOverlay.style.display = isMobile ? 'flex' : 'block';
 
-    if (!isMobile) {
+    if (isMobile) {
+      syncFavPickerViewport();
+      if (window.visualViewport) {
+        const onVv = () => syncFavPickerViewport();
+        window.visualViewport.addEventListener('resize', onVv);
+        window.visualViewport.addEventListener('scroll', onVv);
+        favPickerVvCleanup = () => {
+          window.visualViewport.removeEventListener('resize', onVv);
+          window.visualViewport.removeEventListener('scroll', onVv);
+        };
+      }
+    } else {
       const card = favPickerOverlay.querySelector('.yhn-fav-picker-card');
       if (card) {
         const vw = window.innerWidth;
@@ -5511,6 +5568,35 @@ ${parts.scriptsHtml || ''}
         }
         card.style.top = `${Math.round(top)}px`;
       }
+    }
+  }
+
+  function setFavCreateMode(active) {
+    if (!favPickerOverlay) return;
+    const card = favPickerOverlay.querySelector('.yhn-fav-picker-card');
+    if (!card) return;
+    const isMobile = card.classList.contains('is-sheet');
+    const toggleBtn = card.querySelector('[data-fav-create-toggle]');
+    const form = card.querySelector('[data-fav-create-form]');
+    const backBtn = card.querySelector('[data-fav-create-cancel]');
+    const heading = card.querySelector('[data-fav-picker-heading]');
+    const sub = card.querySelector('[data-fav-picker-sub]');
+    const inp = form && form.querySelector('.yhn-fav-create-input');
+
+    card.classList.toggle('is-creating', !!active);
+    if (toggleBtn) toggleBtn.style.display = active ? 'none' : '';
+    if (form) form.style.display = active ? 'flex' : 'none';
+    if (backBtn) backBtn.style.display = (active && isMobile) ? 'inline-flex' : 'none';
+    if (heading) heading.textContent = (active && isMobile) ? '新建收藏分类' : '选择收藏分类';
+    if (sub) sub.style.display = (active && isMobile) ? 'none' : '';
+    if (active && inp) {
+      setTimeout(() => {
+        try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
+        if (isMobile) setTimeout(syncFavPickerViewport, 120);
+      }, 30);
+    } else if (!active && inp) {
+      try { inp.blur(); } catch (e) {}
+      if (isMobile) setTimeout(syncFavPickerViewport, 120);
     }
   }
 
@@ -5550,12 +5636,26 @@ ${parts.scriptsHtml || ''}
     if (!name) return showToast('请输入分类名称', 'warning');
     if (name.length > 6) return showToast('分类名称最多 6 个字', 'warning');
     const meta = post.favMeta;
+    const submitBtn = favPickerOverlay && favPickerOverlay.querySelector('[data-fav-create-submit]');
+    const inp = favPickerOverlay && favPickerOverlay.querySelector('.yhn-fav-create-input');
+    if (inp) {
+      try { inp.blur(); } catch (e) {}
+    }
+    const prevBtnText = submitBtn ? submitBtn.textContent : '';
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = '新建中...';
+    }
     favPickerBusy = true;
     try {
       const ret = await postFavListAction({ action: 'createmove', id: meta.favId, name }, meta);
       if (!ret.ok) {
         showToast(ret.message || '新建分类失败，请重试', 'error');
         favPickerBusy = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = prevBtnText;
+        }
         return;
       }
       const j = ret.json || {};
@@ -5573,6 +5673,10 @@ ${parts.scriptsHtml || ''}
       showToast(`已新建并移入「${name}」`, 'success');
     } catch (e) {
       favPickerBusy = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = prevBtnText;
+      }
       showToast('新建分类失败：网络异常', 'error');
     }
   }
@@ -9439,17 +9543,20 @@ ${endNoticeStyle}</style>
         handleFavMove(moveBtn.dataset.favMoveId, moveBtn.dataset.favMoveName || '');
         return;
       }
-      const createToggle = e.target.closest('[data-fav-create-toggle]');
-      if (createToggle) {
+      if (e.target.closest('[data-fav-create-toggle]')) {
         stopEvent(e);
-        const wrap = favPickerOverlay.querySelector('.yhn-fav-picker-create-wrap');
-        const form = wrap && wrap.querySelector('[data-fav-create-form]');
-        if (form) {
-          createToggle.style.display = 'none';
-          form.style.display = 'flex';
-          const inp = form.querySelector('.yhn-fav-create-input');
-          if (inp) setTimeout(() => inp.focus(), 20);
-        }
+        setFavCreateMode(true);
+        return;
+      }
+      if (e.target.closest('[data-fav-create-cancel]')) {
+        stopEvent(e);
+        setFavCreateMode(false);
+        return;
+      }
+      if (e.target.closest('[data-fav-create-submit]')) {
+        stopEvent(e);
+        const inp = favPickerOverlay.querySelector('.yhn-fav-create-input');
+        handleFavCreateMove(inp ? inp.value : '');
         return;
       }
       if (e.target.closest('[data-fav-unfav]')) {
@@ -9458,12 +9565,12 @@ ${endNoticeStyle}</style>
       }
     });
 
-    favPickerOverlay.addEventListener('submit', (e) => {
-      const form = e.target.closest('[data-fav-create-form]');
-      if (!form) return;
-      stopEvent(e);
-      const inp = form.querySelector('.yhn-fav-create-input');
-      handleFavCreateMove(inp ? inp.value : '');
+    favPickerOverlay.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      if (e.target && e.target.classList && e.target.classList.contains('yhn-fav-create-input')) {
+        stopEvent(e);
+        handleFavCreateMove(e.target.value);
+      }
     });
 
     previewOverlay.addEventListener('click', (e) => {
@@ -11103,7 +11210,7 @@ ${endNoticeStyle}</style>
       outline: none;
       box-sizing: border-box;
     }
-    .yhn-fav-picker-card.is-sheet .yhn-fav-create-input { height: 44px; font-size: 15px; border-radius: 12px; }
+    .yhn-fav-picker-card.is-sheet .yhn-fav-create-input { height: 46px; font-size: 16px; border-radius: 12px; }
     .yhn-fav-create-input:focus { border-color: #007aff; }
     .yhn-fav-create-submit {
       height: 36px;
@@ -11117,7 +11224,40 @@ ${endNoticeStyle}</style>
       cursor: pointer;
       flex-shrink: 0;
     }
-    .yhn-fav-picker-card.is-sheet .yhn-fav-create-submit { height: 44px; padding: 0 18px; font-size: 15px; border-radius: 12px; }
+    .yhn-fav-create-submit:disabled { opacity: 0.6; cursor: default; }
+    .yhn-fav-picker-card.is-sheet .yhn-fav-create-submit { height: 46px; padding: 0 18px; font-size: 15px; border-radius: 12px; }
+    .yhn-fav-create-back {
+      height: 30px;
+      padding: 0 6px 0 2px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: #007aff;
+      font-size: 14px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    #yh-next-app.yhn-dark .yhn-fav-create-back { color: #0a84ff; }
+    /* 手机端进入新建分类模式时：收起列表与底部危险按钮，变为贴合软键盘的紧凑输入抽屉 */
+    .yhn-fav-picker-card.is-sheet.is-creating .yhn-fav-picker-list,
+    .yhn-fav-picker-card.is-sheet.is-creating .yhn-fav-picker-foot {
+      display: none;
+    }
+    .yhn-fav-picker-card.is-sheet.is-creating .yhn-fav-picker-create-wrap {
+      padding: 6px 0 4px;
+    }
+    .yhn-fav-picker-card.is-sheet.is-creating .yhn-fav-create-form {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+    }
+    .yhn-fav-picker-card.is-sheet.is-creating .yhn-fav-create-submit {
+      width: 100%;
+    }
     .yhn-fav-picker-foot {
       padding: 6px 12px 10px;
       flex-shrink: 0;
