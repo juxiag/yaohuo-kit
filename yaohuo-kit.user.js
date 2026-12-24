@@ -2366,9 +2366,10 @@
 
   function renderModalDeckHeaderHtml() {
     if (state.isStandalone || state.modalDeck.length < 2) return '';
-    const prevIdx = state.modalActiveIdx > 0 ? state.modalActiveIdx - 1 : state.modalDeck.length - 1;
+    const hasPrev = state.modalActiveIdx > 0;
+    const prevIdx = hasPrev ? state.modalActiveIdx - 1 : 0;
     const prevTab = state.modalDeck[prevIdx];
-    const prevLabel = prevTab && prevTab.title ? prevTab.title : '上一篇';
+    const prevLabel = hasPrev && prevTab && prevTab.title ? prevTab.title : '返回列表';
     const backSvg = '<svg class="yhn-ios-chev-back" width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden="true"><path d="M6.8 1.4L1.4 7L6.8 12.6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     const downSvg = '<svg width="9" height="6" viewBox="0 0 9 6" fill="none" aria-hidden="true"><path d="M1.3 1.4L4.5 4.6L7.7 1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     const closeSvg = '<svg width="9" height="9" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M2.1 2.1L7.9 7.9M7.9 2.1L2.1 7.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
@@ -2384,9 +2385,9 @@
     return `
       <div class="yhn-deck-header">
         <div class="yhn-deck-bar" role="tablist" aria-label="已打开的帖子">
-          <button type="button" class="yhn-deck-back-ios" data-deck-prev="1" title="返回：${escHtml(prevLabel)}">
+          <button type="button" class="yhn-deck-back-ios" data-deck-prev="1" title="${hasPrev ? '返回：' + escHtml(prevLabel) : '关闭全部返回列表'}">
             ${backSvg}
-            <span class="yhn-deck-back-ios-text">上一篇</span>
+            <span class="yhn-deck-back-ios-text">${hasPrev ? '上一篇' : '返回列表'}</span>
           </button>
           <div class="yhn-deck-seg-wrap">
             <div class="yhn-deck-tabs">${tabsHtml}</div>
@@ -2394,9 +2395,9 @@
           <button type="button" class="yhn-deck-close-all" data-close-modal="1" title="关闭全部返回列表">全部关闭</button>
         </div>
         <div class="yhn-deck-mb-bar">
-          <button type="button" class="yhn-deck-mb-prev" data-deck-prev="1" aria-label="上一篇">
+          <button type="button" class="yhn-deck-mb-prev" data-deck-prev="1" aria-label="${hasPrev ? '上一篇' : '返回列表'}">
             ${backSvg}
-            <span>上一篇</span>
+            <span>${hasPrev ? '上一篇' : '返回列表'}</span>
           </button>
           <button type="button" class="yhn-deck-mb-pill" data-deck-sheet="1" aria-label="切换已打开的帖子">
             <span>第 ${state.modalActiveIdx + 1} / ${state.modalDeck.length} 篇</span>
@@ -8305,9 +8306,8 @@ ${endNoticeStyle}</style>
       }
       if (btn.dataset.deckPrev !== undefined || btn.dataset.modalBack !== undefined) {
         stopEvent(e);
-        if (state.modalActiveIdx > 0 || state.modalDeck.length > 1) {
-          const prevIdx = state.modalActiveIdx > 0 ? state.modalActiveIdx - 1 : state.modalDeck.length - 1;
-          switchModalDeckTab(prevIdx);
+        if (state.modalActiveIdx > 0) {
+          switchModalDeckTab(state.modalActiveIdx - 1);
         } else {
           closePostDetail();
         }
@@ -9574,7 +9574,10 @@ ${endNoticeStyle}</style>
           }
           let targetIdx = state.modalDeck.findIndex((t) => String(t.id) === String(e.state.postId));
           if (targetIdx < 0) targetIdx = state.modalActiveIdx > 0 ? state.modalActiveIdx - 1 : 0;
-          if (targetIdx < 0 || targetIdx >= state.modalDeck.length) targetIdx = 0;
+          if (targetIdx < state.modalActiveIdx && state.modalActiveIdx < state.modalDeck.length) {
+            state.modalDeck.splice(state.modalActiveIdx, 1);
+          }
+          if (targetIdx < 0 || targetIdx >= state.modalDeck.length) targetIdx = Math.max(0, state.modalDeck.length - 1);
           state.modalActiveIdx = targetIdx;
           const tab = state.modalDeck[targetIdx];
           if (tab) {
@@ -14320,17 +14323,6 @@ ${endNoticeStyle}</style>
         cursor: pointer;
       }
       #yh-next-app.yhn-dark .yhn-deck-mb-close { color: rgba(235, 235, 245, 0.60); }
-      .yhn-side-deck-btn {
-        display: inline-flex;
-        width: auto;
-        min-width: 44px;
-        padding: 0 9px;
-        font-size: 12px;
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
-        color: #007aff;
-      }
-      #yh-next-app.yhn-dark .yhn-side-deck-btn { color: #0a84ff; }
       .yhn-deck-edge.is-back1 { width: calc(100% - 24px); height: 8px; border-radius: 14px 14px 0 0; }
       .yhn-deck-edge.is-back2 { width: calc(100% - 50px); height: 6px; border-radius: 12px 12px 0 0; }
       .yhn-post-header { padding: 14px 14px 10px; }
@@ -14485,6 +14477,20 @@ ${endNoticeStyle}</style>
         gap: 6px;
       }
       .yhn-side-btn { width: 36px; min-height: 36px; font-size: 15px; }
+      .yhn-side-btn.yhn-side-deck-btn {
+        display: inline-flex;
+        width: auto;
+        min-width: 46px;
+        height: 36px;
+        padding: 0 9px;
+        white-space: nowrap;
+        flex-shrink: 0;
+        font-size: 12px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: #007aff;
+      }
+      #yh-next-app.yhn-dark .yhn-side-btn.yhn-side-deck-btn { color: #0a84ff; }
       .yhn-side-btn.yhn-jump-box { display: none; }
       .yhn-progress-rail { display: none; }
       .yhn-mb-progress-line {
