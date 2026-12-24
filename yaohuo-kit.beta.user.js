@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.12-beta.7
+// @version      1.11.13-beta.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.12-beta.7';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13-beta.1';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1029,7 +1029,9 @@
     loadingMore: false,
     fetchController: null, // 当前帖子拉取与分页的 AbortController，切帖/关闭时立即中止释放会话锁
     ignoreNextPopstate: false,
-    modalHistoryStack: [],
+    modalDeck: [],          // [{ id: string, href: string, title: string, scrollTop: number }]，最多 6 篇
+    modalActiveIdx: -1,     // 当前正在查看的帖子在 modalDeck 中的索引
+    modalHistoryDepth: 0,   // 本次弹窗会话向 window.history 压入的次数（用于一键关闭精准退回原列表）
     showRelation: false,
     relationTarget: null,
     isSticky: false,
@@ -2344,6 +2346,66 @@
     return `<div class="yhn-end-notice is-ended" role="status"><span class="yhn-end-badge">已结束</span><div class="yhn-end-detail">${detail}</div></div>`;
   }
 
+  function renderModalDeckHtml() {
+    if (state.isStandalone || state.modalDeck.length < 2) return '';
+    const tabsHtml = state.modalDeck.map((tab, i) => `
+      <div class="yhn-deck-tab ${i === state.modalActiveIdx ? 'is-active' : ''}" data-deck-switch="${i}" title="${escHtml(tab.title || '帖子 #' + tab.id)}">
+        <span class="yhn-deck-tab-title">${escHtml(tab.title || '加载中...')}</span>
+        <button type="button" class="yhn-deck-tab-x" data-deck-close="${i}" title="关闭此帖">✕</button>
+      </div>
+    `).join('');
+    const layersHtml = state.modalDeck.length >= 3
+      ? `<div class="yhn-deck-edge is-back2" data-deck-prev="1" title="切回上一篇帖子"></div>
+         <div class="yhn-deck-edge is-back1" data-deck-prev="1" title="切回上一篇帖子"></div>`
+      : `<div class="yhn-deck-edge is-back1" data-deck-prev="1" title="切回上一篇帖子"></div>`;
+    return `
+      <div class="yhn-deck-wrap">
+        <div class="yhn-deck-bar">
+          <span class="yhn-deck-count">${state.modalDeck.length} 篇</span>
+          <div class="yhn-deck-tabs">${tabsHtml}</div>
+          <button type="button" class="yhn-deck-close-all" data-close-modal="1" title="关闭全部返回列表">全部关闭</button>
+        </div>
+        <div class="yhn-deck-layers">${layersHtml}</div>
+      </div>
+    `;
+  }
+
+  function syncActiveDeckTitle(post) {
+    if (!post || state.isStandalone || state.modalActiveIdx < 0) return;
+    const tab = state.modalDeck[state.modalActiveIdx];
+    if (!tab || String(tab.id) !== String(post.id) || !post.title) return;
+    tab.title = post.title;
+    if (!modalOverlay) return;
+    const tabEl = modalOverlay.querySelector(`.yhn-deck-tab[data-deck-switch="${state.modalActiveIdx}"]`);
+    if (!tabEl) return;
+    const titleEl = tabEl.querySelector('.yhn-deck-tab-title');
+    if (titleEl) titleEl.textContent = post.title;
+    tabEl.title = post.title;
+  }
+
+  function refreshModalDeckUI() {
+    if (!modalOverlay) return;
+    const mainWrap = modalOverlay.querySelector('.yhn-main-wrap');
+    if (!mainWrap) return;
+    const existing = mainWrap.querySelector('.yhn-deck-wrap');
+    const prevTabs = existing && existing.querySelector('.yhn-deck-tabs');
+    const prevTabsScroll = prevTabs ? prevTabs.scrollLeft : 0;
+    const html = renderModalDeckHtml();
+    if (!html) {
+      if (existing) existing.remove();
+      modalOverlay.querySelectorAll('.yhn-modal-back-btn[data-modal-back]').forEach((b) => b.remove());
+      return;
+    }
+    if (existing) existing.outerHTML = html;
+    else mainWrap.insertAdjacentHTML('afterbegin', html);
+    const newTabs = mainWrap.querySelector('.yhn-deck-wrap .yhn-deck-tabs');
+    if (newTabs && prevTabsScroll) newTabs.scrollLeft = prevTabsScroll;
+    const breadcrumb = modalOverlay.querySelector('.yhn-breadcrumb');
+    if (breadcrumb && !breadcrumb.querySelector('[data-modal-back]')) {
+      breadcrumb.insertAdjacentHTML('afterbegin', `<button type="button" class="yhn-modal-back-btn" data-modal-back="1">‹ 返回上帖</button>`);
+    }
+  }
+
   function renderPostDetail() {
     if (!modalOverlay) return;
     if (replyIframeObserver) {
@@ -2379,10 +2441,11 @@
       modalOverlay.innerHTML = `
         <div class="yhn-main">
           <div class="yhn-main-wrap" style="${state.config.postWidth ? 'width:' + escHtml(state.config.postWidth) : ''}">
+            ${renderModalDeckHtml()}
             <div class="yhn-box yhn-post-card">
               <div class="yhn-post-header">
                 <div class="yhn-breadcrumb">
-                  ${!state.isStandalone && state.modalHistoryStack.length ? `<button type="button" class="yhn-modal-back-btn" data-modal-back="1">‹ 返回上帖</button>` : ''}
+                  ${!state.isStandalone && state.modalDeck.length >= 2 ? `<button type="button" class="yhn-modal-back-btn" data-modal-back="1">‹ 返回上帖</button>` : ''}
                   <a href="/">妖火</a>
                   <span>›</span>
                   <a href="${escHtml(p.node.url || '/bbs/')}">${escHtml(p.node.title || '论坛')}</a>
@@ -2419,11 +2482,12 @@
       ${renderMobileProgressLineHtml()}
       <div class="yhn-main">
         <div class="yhn-main-wrap" style="${state.config.postWidth ? 'width:' + escHtml(state.config.postWidth) : ''}">
+          ${renderModalDeckHtml()}
           <!-- 帖子主卡片 -->
           <div class="yhn-box yhn-post-card">
             <div class="yhn-post-header">
               <div class="yhn-breadcrumb">
-                ${!state.isStandalone && state.modalHistoryStack.length ? `<button type="button" class="yhn-modal-back-btn" data-modal-back="1">‹ 返回上帖</button>` : ''}
+                ${!state.isStandalone && state.modalDeck.length >= 2 ? `<button type="button" class="yhn-modal-back-btn" data-modal-back="1">‹ 返回上帖</button>` : ''}
                 <a href="/">妖火</a>
                 <span>›</span>
                 <a href="${escHtml(p.node.url || '/bbs/')}">${escHtml(p.node.title || '论坛')}</a>
@@ -3074,18 +3138,35 @@
   }
 
   async function openPostDetail(id, href, title = '', fromCurrentDoc = false, isRefresh = false, navOpts = {}) {
-    const prevPost = state.showDetail && state.post && state.post.id ? state.post : null;
-    const prevScrollTop = modalOverlay ? modalOverlay.scrollTop : 0;
     if (!state.isStandalone) {
-      if (navOpts.pushToStack && prevPost && String(prevPost.id) !== String(id)) {
-        state.modalHistoryStack.push({
-          id: prevPost.id,
-          href: prevPost.href,
-          title: prevPost.title,
-          scrollTop: prevScrollTop
-        });
-      } else if (!navOpts.fromHistoryBack && !isRefresh && !navOpts.pushToStack) {
-        state.modalHistoryStack = [];
+      const curTab = state.modalActiveIdx >= 0 ? state.modalDeck[state.modalActiveIdx] : null;
+      if (curTab && state.post && String(curTab.id) === String(state.post.id)) {
+        curTab.scrollTop = modalOverlay ? modalOverlay.scrollTop : 0;
+        if (state.post.title) curTab.title = state.post.title;
+      }
+      if (navOpts.pushToStack) {
+        const existIdx = state.modalDeck.findIndex((t) => String(t.id) === String(id));
+        if (existIdx >= 0) {
+          state.modalActiveIdx = existIdx;
+        } else {
+          if (state.modalDeck.length >= 6) {
+            const removeIdx = state.modalActiveIdx === 0 ? 1 : 0;
+            state.modalDeck.splice(removeIdx, 1);
+            if (removeIdx < state.modalActiveIdx) state.modalActiveIdx -= 1;
+          }
+          state.modalDeck.push({ id: String(id), href: href || `${location.origin}/bbs-${id}.html`, title: title || '加载中...', scrollTop: 0 });
+          state.modalActiveIdx = state.modalDeck.length - 1;
+        }
+      } else if (typeof navOpts.switchDeckIdx === 'number') {
+        state.modalActiveIdx = navOpts.switchDeckIdx;
+      } else if (navOpts.fromHistoryBack) {
+        if (state.modalActiveIdx < 0 || state.modalActiveIdx >= state.modalDeck.length) {
+          state.modalActiveIdx = Math.max(0, state.modalDeck.length - 1);
+        }
+      } else if (!isRefresh) {
+        state.modalDeck = [{ id: String(id), href: href || `${location.origin}/bbs-${id}.html`, title: title || '加载中...', scrollTop: 0 }];
+        state.modalActiveIdx = 0;
+        if (!window.history.state?.yhnModal) state.modalHistoryDepth = 0;
       }
     }
     resetDetailJobs();
@@ -3108,18 +3189,28 @@
     if (!state.isStandalone && !navOpts.fromHistoryBack) {
       state.ignoreNextPopstate = false;
       clearTimeout(ignorePopstateTimer);
-      const depth = state.modalHistoryStack.length;
       if (!window.history.state?.yhnModal || navOpts.pushToStack) {
-        window.history.pushState({ yhnModal: true, postId: String(id), depth }, '', post.href);
+        state.modalHistoryDepth += 1;
+        window.history.pushState({ yhnModal: true, postId: String(id), depth: state.modalHistoryDepth }, '', post.href);
       } else {
-        window.history.replaceState({ yhnModal: true, postId: String(id), depth }, '', post.href);
+        window.history.replaceState({ yhnModal: true, postId: String(id), depth: state.modalHistoryDepth }, '', post.href);
       }
     }
+    const restoreDeckScroll = () => {
+      if (typeof navOpts.restoreScrollTop === 'number' && navOpts.restoreScrollTop > 0) {
+        post._userScrolled = true;
+        if (modalOverlay) modalOverlay.scrollTop = navOpts.restoreScrollTop;
+      }
+    };
     try {
       let doc = document;
       if (!fromCurrentDoc) {
         renderPostDetail();
-        if (modalOverlay) modalOverlay.scrollTop = 0;
+        if (typeof navOpts.restoreScrollTop === 'number' && navOpts.restoreScrollTop > 0) {
+          restoreDeckScroll();
+        } else if (modalOverlay) {
+          modalOverlay.scrollTop = 0;
+        }
         // 超过 3.5 秒仍未返回时在转圈下方提示，允许随时重试或新标签直达
         slowLoadingTimer = setTimeout(() => {
           if (!isCurrent(post) || !state.detailLoading) return;
@@ -3138,6 +3229,7 @@
         doc = parseHtmlToDoc(html);
       }
       const replies = YaohuoParser.parsePostDocument(doc, post);
+      syncActiveDeckTitle(post);
       if (post.actions.replyForm || post.actions.favForm) state.user.isLogin = true;
       if (post.unavailableNotice) {
         if (state.cache[id]) { delete state.cache[id]; savePostCache(state.cache); }
@@ -3153,6 +3245,7 @@
       state.detailLoading = false;
       state.bgFetchingPages = !!post.classid && post.hasMorePages && (missingFirst || autoLimit() > 1);
       renderPostDetail();
+      restoreDeckScroll();
       resetPostScrollTop(post);
       scheduleAutoReplyPolling(post);
       if (state.bgFetchingPages) return loadPages('auto');
@@ -3244,21 +3337,50 @@
     else if (mode === 'all') showToast(`已加载全部 ${post.totalPages} 页回复`, 'success');
   }
 
+  function switchModalDeckTab(idx) {
+    if (idx < 0 || idx >= state.modalDeck.length || idx === state.modalActiveIdx) return;
+    const tab = state.modalDeck[idx];
+    if (!tab) return;
+    openPostDetail(tab.id, tab.href, tab.title, false, false, { switchDeckIdx: idx, restoreScrollTop: tab.scrollTop });
+  }
+
+  function closeModalDeckTab(idx) {
+    if (state.modalDeck.length <= 1) {
+      closePostDetail();
+      return;
+    }
+    if (idx < 0 || idx >= state.modalDeck.length) return;
+    const wasActive = idx === state.modalActiveIdx;
+    state.modalDeck.splice(idx, 1);
+    if (!wasActive) {
+      if (idx < state.modalActiveIdx) state.modalActiveIdx -= 1;
+      refreshModalDeckUI();
+      return;
+    }
+    const nextIdx = Math.min(idx, state.modalDeck.length - 1);
+    const nextTab = state.modalDeck[nextIdx];
+    if (!nextTab) {
+      closePostDetail();
+      return;
+    }
+    openPostDetail(nextTab.id, nextTab.href, nextTab.title, false, false, { switchDeckIdx: nextIdx, restoreScrollTop: nextTab.scrollTop });
+  }
+
   function closePostDetail(fromHistory = false) {
     if (state.isStandalone || !state.showDetail) return;
-    const histDepth = window.history.state?.yhnModal
-      ? Math.max(0, Number(window.history.state.depth) || state.modalHistoryStack.length || 0)
-      : 0;
-    state.modalHistoryStack = [];
+    const stepsBack = state.modalHistoryDepth || (window.history.state?.yhnModal ? 1 : 0);
+    state.modalDeck = [];
+    state.modalActiveIdx = -1;
+    state.modalHistoryDepth = 0;
     state.showDetail = false;
     resetDetailJobs();
     if (modalOverlay) modalOverlay.scrollTop = 0;
     renderPostDetail();
-    if (!fromHistory && window.history.state?.yhnModal) {
+    if (!fromHistory && stepsBack > 0 && window.history.state?.yhnModal) {
       state.ignoreNextPopstate = true;
       clearTimeout(ignorePopstateTimer);
       ignorePopstateTimer = setTimeout(() => { state.ignoreNextPopstate = false; }, 400);
-      window.history.go(-(histDepth + 1));
+      window.history.go(-stepsBack);
     }
   }
 
@@ -8025,7 +8147,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-modal-back],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
+      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -8041,18 +8163,27 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      if (btn.dataset.closeModal) return closePostDetail();
-      if (btn.dataset.modalBack) {
-        if (window.history.state?.yhnModal && (Number(window.history.state.depth) || 0) > 0) {
-          window.history.back();
-        } else if (state.modalHistoryStack.length) {
-          const prev = state.modalHistoryStack.pop();
-          if (prev) openPostDetail(prev.id, prev.href, prev.title, false, false, { fromHistoryBack: true });
+      if (btn.dataset.deckClose !== undefined) {
+        stopEvent(e);
+        closeModalDeckTab(Number(btn.dataset.deckClose));
+        return;
+      }
+      if (btn.dataset.deckSwitch !== undefined) {
+        stopEvent(e);
+        switchModalDeckTab(Number(btn.dataset.deckSwitch));
+        return;
+      }
+      if (btn.dataset.deckPrev !== undefined || btn.dataset.modalBack !== undefined) {
+        stopEvent(e);
+        if (state.modalActiveIdx > 0 || state.modalDeck.length > 1) {
+          const prevIdx = state.modalActiveIdx > 0 ? state.modalActiveIdx - 1 : state.modalDeck.length - 1;
+          switchModalDeckTab(prevIdx);
         } else {
           closePostDetail();
         }
         return;
       }
+      if (btn.dataset.closeModal) return closePostDetail();
       if (btn.dataset.exitStandalone) return exitStandalonePost();
       if (btn.dataset.openNewtab) return gmOpenInTab(state.post.href || `${location.origin}/bbs-${state.post.id}.html`, state.config.newTabOpenActive);
       if (btn.dataset.openSave) return openSaveModal();
@@ -9303,10 +9434,20 @@ ${endNoticeStyle}</style>
         return;
       }
       if (state.showDetail && !state.isStandalone) {
-        if (e.state && e.state.yhnModal && state.modalHistoryStack.length > 0) {
-          const prev = state.modalHistoryStack.pop();
-          if (prev) {
-            openPostDetail(prev.id, prev.href, prev.title, false, false, { fromHistoryBack: true });
+        state.modalHistoryDepth = Math.max(0, state.modalHistoryDepth - 1);
+        if (e.state && e.state.yhnModal && state.modalDeck.length > 1) {
+          const curTab = state.modalActiveIdx >= 0 ? state.modalDeck[state.modalActiveIdx] : null;
+          if (curTab && state.post && String(curTab.id) === String(state.post.id)) {
+            curTab.scrollTop = modalOverlay ? modalOverlay.scrollTop : 0;
+            if (state.post.title) curTab.title = state.post.title;
+          }
+          let targetIdx = state.modalDeck.findIndex((t) => String(t.id) === String(e.state.postId));
+          if (targetIdx < 0) targetIdx = state.modalActiveIdx > 0 ? state.modalActiveIdx - 1 : 0;
+          if (targetIdx < 0 || targetIdx >= state.modalDeck.length) targetIdx = 0;
+          state.modalActiveIdx = targetIdx;
+          const tab = state.modalDeck[targetIdx];
+          if (tab) {
+            openPostDetail(tab.id, tab.href, tab.title, false, false, { fromHistoryBack: true, restoreScrollTop: tab.scrollTop });
             return;
           }
         }
@@ -9835,6 +9976,155 @@ ${endNoticeStyle}</style>
       transition: background 0.14s ease;
     }
     .yhn-modal-back-btn:hover { background: rgba(0, 122, 255, 0.18); }
+    /* 多帖层叠书页 + 顶部轻量书签栏 */
+    .yhn-deck-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-bottom: -16px;
+    }
+    .yhn-deck-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      margin-bottom: 10px;
+      border-radius: 13px;
+      background: var(--yhn-card);
+      border: 1px solid var(--yhn-border);
+      box-shadow: var(--yhn-shadow);
+    }
+    .yhn-deck-count {
+      flex-shrink: 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--yhn-primary);
+      background: rgba(0, 122, 255, 0.10);
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .yhn-deck-tabs {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+    .yhn-deck-tabs::-webkit-scrollbar { display: none; }
+    .yhn-deck-tab {
+      flex: none;
+      max-width: 190px;
+      height: 28px;
+      padding: 0 6px 0 10px;
+      border-radius: 999px;
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text-sub);
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .yhn-deck-tab:hover {
+      color: var(--yhn-text);
+      border-color: var(--yhn-border);
+    }
+    .yhn-deck-tab.is-active {
+      background: #007aff;
+      color: #fff;
+      font-weight: 600;
+    }
+    #yh-next-app.yhn-dark .yhn-deck-tab.is-active {
+      background: #0a84ff;
+    }
+    .yhn-deck-tab-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .yhn-deck-tab-x {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: inherit;
+      opacity: 0.7;
+      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      padding: 0;
+    }
+    .yhn-deck-tab-x:hover {
+      opacity: 1;
+      background: rgba(0, 0, 0, 0.12);
+    }
+    .yhn-deck-tab.is-active .yhn-deck-tab-x:hover {
+      background: rgba(255, 255, 255, 0.22);
+    }
+    .yhn-deck-close-all {
+      flex-shrink: 0;
+      border: none;
+      background: transparent;
+      color: var(--yhn-text-muted);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 6px;
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .yhn-deck-close-all:hover {
+      color: #ff3b30;
+      background: rgba(255, 59, 48, 0.10);
+    }
+    .yhn-deck-layers {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      pointer-events: auto;
+    }
+    .yhn-deck-edge {
+      flex: none;
+    }
+    .yhn-deck-edge.is-back2 {
+      width: calc(100% - 44px);
+      height: 6px;
+      border-radius: 12px 12px 0 0;
+      background: var(--yhn-card);
+      border: 1px solid var(--yhn-border);
+      border-bottom: none;
+      opacity: 0.52;
+      cursor: pointer;
+    }
+    .yhn-deck-edge.is-back1 {
+      width: calc(100% - 22px);
+      height: 7px;
+      border-radius: 12px 12px 0 0;
+      background: var(--yhn-card);
+      border: 1px solid var(--yhn-border);
+      border-bottom: none;
+      opacity: 0.85;
+      cursor: pointer;
+      transition: opacity 0.14s ease;
+    }
+    .yhn-deck-edge:hover {
+      opacity: 1;
+    }
     .yhn-back-origin {
       margin-left: auto; cursor: pointer; color: var(--yhn-primary); font-size: 12px;
       padding: 2px 8px; border-radius: 4px; background: var(--yhn-card-alt);
@@ -13571,6 +13861,9 @@ ${endNoticeStyle}</style>
         max-width: 100% !important;
         gap: 10px;
       }
+      .yhn-deck-wrap { margin-bottom: -10px; }
+      .yhn-deck-bar { padding: 6px 8px; gap: 6px; border-radius: 12px; }
+      .yhn-deck-tab { max-width: 150px; height: 30px; font-size: 13px; }
       .yhn-post-header { padding: 14px 14px 10px; }
       .yhn-post-title { font-size: var(--yhn-fs-mb-title, 19px); line-height: 1.36; }
       .yhn-post-body { padding: 14px; font-size: var(--yhn-fs-mb-body, 16px); line-height: 1.72; }
