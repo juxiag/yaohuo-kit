@@ -5048,7 +5048,10 @@ ${parts.scriptsHtml || ''}
     if (pop) pop.classList.remove('is-visible');
   }
 
-  function updateProgressRail() {
+  let progressRailLastTextAt = 0;
+  let progressRailTextTimer = 0;
+
+  function updateProgressRail(forceText = false) {
     if (progressRailDragging) return;
     if (!modalOverlay || !state.showDetail) return;
     if (!progressRailEligible()) {
@@ -5067,16 +5070,21 @@ ${parts.scriptsHtml || ''}
     const mbPillEl = modalOverlay.querySelector('.yhn-mb-progress-pill');
     const mbRangeEl = modalOverlay.querySelector('.yhn-mb-scrubber-range');
     const mbInfoEl = modalOverlay.querySelector('.yhn-mb-scrubber-info');
+    if (mbPillEl) {
+      const digits = String(Math.max(1, visibleTotal)).length;
+      const fixedW = digits <= 2 ? '64px' : (digits === 3 ? '78px' : '92px');
+      if (mbPillEl.style.width !== fixedW) mbPillEl.style.width = fixedW;
+    }
     if (!visibleTotal) {
-      if (countEl) countEl.textContent = '0 / 0';
-      if (pctEl) pctEl.textContent = '0%';
+      if (countEl && countEl.textContent !== '0 / 0') countEl.textContent = '0 / 0';
+      if (pctEl && pctEl.textContent !== '0%') pctEl.textContent = '0%';
       if (fillEl) fillEl.style.height = '0%';
       if (thumbEl) thumbEl.style.top = '0%';
       if (mbFillEl) mbFillEl.style.width = '0%';
-      if (mbPillEl) mbPillEl.textContent = '0 / 0';
+      if (mbPillEl && mbPillEl.textContent !== '0 / 0') mbPillEl.textContent = '0 / 0';
       if (!mbScrubDragging) {
         if (mbRangeEl) mbRangeEl.value = '0';
-        if (mbInfoEl) mbInfoEl.textContent = '第 0 / 0 条';
+        if (mbInfoEl && mbInfoEl.textContent !== '第 0 / 0 条') mbInfoEl.textContent = '第 0 / 0 条';
       }
       return;
     }
@@ -5090,37 +5098,58 @@ ${parts.scriptsHtml || ''}
     const viewHeight = isStandalone ? window.innerHeight : modalOverlay.clientHeight;
     const topOffset = isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
     const refY = topOffset + Math.min(viewHeight * 0.38, 220);
+    // 按 DOM 顺序单调扫描 r.top <= refY，彻底避免楼中楼嵌套间隙回跳父楼导致数字闪烁
     let idx = 0;
     for (let i = 0; i < nodes.length; i++) {
       const r = nodes[i].getBoundingClientRect();
-      if (r.bottom <= refY) continue;
-      if (r.top <= refY) {
-        idx = i;
-        continue;
-      }
-      if (i > 0 && Math.abs(r.top - refY) < Math.abs(nodes[i - 1].getBoundingClientRect().bottom - refY)) idx = i;
-      break;
+      if (r.top <= refY) idx = i;
+      else break;
     }
     if (scrollTop <= 2) idx = 0;
     else if (scrollTop >= scrollMax - 2) idx = nodes.length - 1;
-    // 采用真实连续滚动进度，避免补页或高低楼层交替时滑块生硬跳格
+    // 进度条保持 60/120fps 顺滑跟随
     const frac = Math.max(0, Math.min(1, scrollTop / scrollMax));
+    const pctStr = `${(frac * 100).toFixed(1)}%`;
+    if (fillEl) fillEl.style.height = pctStr;
+    if (thumbEl) thumbEl.style.top = pctStr;
+    if (mbFillEl) mbFillEl.style.width = pctStr;
+
+    // 楼层数字做 90ms 节流 + 停滚尾帧校正，避免快速滑动时高频闪烁
+    const now = performance.now ? performance.now() : Date.now();
+    if (!forceText && now - progressRailLastTextAt < 90) {
+      if (!progressRailTextTimer) {
+        progressRailTextTimer = setTimeout(() => {
+          progressRailTextTimer = 0;
+          updateProgressRail(true);
+        }, 100);
+      }
+      return;
+    }
+    progressRailLastTextAt = now;
+    if (progressRailTextTimer) {
+      clearTimeout(progressRailTextTimer);
+      progressRailTextTimer = 0;
+    }
+
     const pctNum = Math.round(frac * 100);
     const floor = nodes[idx].dataset.floor || String(idx + 1);
     const curIdx = Math.max(0, Math.min(idx, visibleTotal - 1));
-    if (countEl) countEl.textContent = `${curIdx + 1} / ${visibleTotal}`;
-    if (floorEl) floorEl.textContent = `#${floor}`;
-    if (pctEl) pctEl.textContent = `${pctNum}%`;
-    if (fillEl) fillEl.style.height = `${(frac * 100).toFixed(1)}%`;
-    if (thumbEl) thumbEl.style.top = `${(frac * 100).toFixed(1)}%`;
-    if (mbFillEl) mbFillEl.style.width = `${(frac * 100).toFixed(1)}%`;
-    if (mbPillEl) mbPillEl.textContent = `${curIdx + 1} / ${visibleTotal}`;
+    const countText = `${curIdx + 1} / ${visibleTotal}`;
+    const floorText = `#${floor}`;
+    const pctText = `${pctNum}%`;
+    if (countEl && countEl.textContent !== countText) countEl.textContent = countText;
+    if (floorEl && floorEl.textContent !== floorText) floorEl.textContent = floorText;
+    if (pctEl && pctEl.textContent !== pctText) pctEl.textContent = pctText;
+    if (mbPillEl && mbPillEl.textContent !== countText) mbPillEl.textContent = countText;
     if (!mbScrubDragging) {
       if (mbRangeEl) {
-        mbRangeEl.max = String(Math.max(0, visibleTotal - 1));
-        mbRangeEl.value = String(curIdx);
+        const maxStr = String(Math.max(0, visibleTotal - 1));
+        const valStr = String(curIdx);
+        if (mbRangeEl.max !== maxStr) mbRangeEl.max = maxStr;
+        if (mbRangeEl.value !== valStr) mbRangeEl.value = valStr;
       }
-      if (mbInfoEl) mbInfoEl.textContent = `第 ${curIdx + 1} / ${visibleTotal} 条 · #${floor}楼`;
+      const infoText = `第 ${curIdx + 1} / ${visibleTotal} 条 · #${floor}楼`;
+      if (mbInfoEl && mbInfoEl.textContent !== infoText) mbInfoEl.textContent = infoText;
     }
   }
 
@@ -15470,9 +15499,13 @@ ${endNoticeStyle}</style>
       }
       .yhn-mb-progress-pill {
         display: inline-flex;
-        width: auto;
-        min-width: 50px;
-        padding: 0 9px;
+        justify-content: center;
+        width: 64px;
+        min-width: 64px;
+        padding: 0 8px;
+        white-space: nowrap;
+        flex-shrink: 0;
+        box-sizing: border-box;
         font-size: 12px;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
