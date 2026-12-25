@@ -324,25 +324,6 @@
     return `${TOOL_ICON_STAR_FILLED}<span>${label}</span>`;
   }
 
-  function renderPostBannerHtml(rawHtml, kind) {
-    if (!rawHtml) return '';
-    const plain = rawHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-    if (kind === 'paibi') {
-      const mTotal = plain.match(/礼金\s*(\d+)/);
-      const mRemain = plain.match(/(?:余|剩余)\s*(\d+)/);
-      const total = mTotal ? Number(mTotal[1]) : 0;
-      const remain = mRemain ? Number(mRemain[1]) : -1;
-      const isEmpty = remain === 0 || /已派完|已领完|余\s*0\b/.test(plain);
-      const hasBar = total > 0 && remain >= 0;
-      const pct = hasBar ? Math.max(0, Math.min(100, Math.round((remain / total) * 100))) : 0;
-      return `<div class="yhn-banner is-paibi${isEmpty ? ' is-empty' : ''}"><div class="yhn-banner-body">${rawHtml}</div>${hasBar ? `<div class="yhn-banner-bar" aria-hidden="true"><div class="yhn-banner-bar-fill" style="width:${pct}%"></div></div>` : ''}</div>`;
-    }
-    if (kind === 'xuanshang') {
-      return `<div class="yhn-banner is-xuanshang"><div class="yhn-banner-body">${rawHtml}</div></div>`;
-    }
-    return `<div class="yhn-banner">${rawHtml}</div>`;
-  }
-
   function getListPageTopics() {
     const seen = new Set();
     const list = [];
@@ -2716,8 +2697,8 @@
                 ${(p.createDate || p.clickCount) ? `<span class="yhn-post-meta-stats">${p.createDate ? `<span>${escHtml(p.createDate)}</span>` : ''}${p.createDate && p.clickCount ? `<span>·</span>` : ''}${p.clickCount ? `<span>${escHtml(p.clickCount)} 阅</span>` : ''}</span>` : ''}
                 ${renderUserTagsHtml(opTagKey, p.member.username)}
               </div>
-              ${renderPostBannerHtml(p.paibiHtml, 'paibi')}
-              ${renderPostBannerHtml(p.xuanshangHtml, 'xuanshang')}
+              ${p.paibiHtml ? `<div class="yhn-banner">${p.paibiHtml}</div>` : ''}
+              ${p.xuanshangHtml ? `<div class="yhn-banner">${p.xuanshangHtml}</div>` : ''}
             </div>
 
             <div class="yhn-post-body">
@@ -11735,50 +11716,7 @@ ${endNoticeStyle}</style>
     .yhn-post-title { margin: 10px 0 8px; font-size: var(--yhn-fs-title, 21px); font-weight: 700; line-height: 1.38; letter-spacing: 0; color: var(--yhn-text); }
     .yhn-post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--yhn-text-sub); }
     .yhn-post-meta-stats { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-    .yhn-banner { position: relative; overflow: hidden; margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: var(--yhn-card-alt); font-size: 13px; border: 1px solid var(--yhn-border); }
-    .yhn-banner-body { position: relative; z-index: 1; }
-    .yhn-banner.is-paibi {
-      background: rgba(245, 158, 11, 0.08);
-      border-color: rgba(217, 119, 6, 0.2);
-      border-left: 3px solid #d97706;
-      color: #92400e;
-    }
-    .yhn-banner.is-paibi.is-empty {
-      background: var(--yhn-card-alt);
-      border-color: var(--yhn-border);
-      border-left: 3px solid var(--yhn-text-muted);
-      color: var(--yhn-text-muted);
-    }
-    .yhn-banner.is-xuanshang {
-      background: rgba(59, 130, 246, 0.07);
-      border-color: rgba(59, 130, 246, 0.2);
-      border-left: 3px solid var(--yhn-primary);
-    }
-    .yhn-banner-bar {
-      position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
-      background: rgba(217, 119, 6, 0.14);
-    }
-    .yhn-banner-bar-fill {
-      height: 100%; background: rgba(217, 119, 6, 0.65); transition: width 0.25s ease;
-    }
-    #yh-next-app.yhn-dark .yhn-banner.is-paibi {
-      background: rgba(245, 158, 11, 0.08);
-      border-color: rgba(245, 158, 11, 0.18);
-      border-left-color: #f59e0b;
-      color: #fcd34d;
-    }
-    #yh-next-app.yhn-dark .yhn-banner.is-paibi.is-empty {
-      background: var(--yhn-card-alt);
-      border-color: var(--yhn-border);
-      border-left-color: var(--yhn-text-muted);
-      color: var(--yhn-text-muted);
-    }
-    #yh-next-app.yhn-dark .yhn-banner-bar { background: rgba(245, 158, 11, 0.12); }
-    #yh-next-app.yhn-dark .yhn-banner-bar-fill { background: rgba(245, 158, 11, 0.55); }
-    #yh-next-app.yhn-dark .yhn-banner.is-xuanshang {
-      background: rgba(59, 130, 246, 0.09);
-      border-color: rgba(59, 130, 246, 0.2);
-    }
+    .yhn-banner { margin-top: 10px; padding: 8px 12px; border-radius: 6px; background: var(--yhn-card-alt); font-size: 13px; }
     .yhn-post-body { padding: 22px 24px; font-size: var(--yhn-fs-body, 16px); line-height: 1.78; letter-spacing: 0; word-break: break-word; color: var(--yhn-text); background: var(--yhn-card); }
     .yhn-post-content-body p { margin: 0 0 0.75em; }
     .yhn-post-content-body p:last-child { margin-bottom: 0; }
