@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.14-beta.5
+// @version      1.11.14-beta.6
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.14-beta.5';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.14-beta.6';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -10761,11 +10761,28 @@ ${endNoticeStyle}</style>
     html.yhn-site-theme a:not(#yh-next-app a) {
       color: var(--yhn-site-link) !important;
     }
+    html.yhn-site-theme .listdata:not(#yh-next-app *),
+    html.yhn-site-theme .line1:not(#yh-next-app *),
+    html.yhn-site-theme .line2:not(#yh-next-app *) {
+      color: var(--yhn-site-muted) !important;
+    }
+    html.yhn-site-theme .line1 a.topic-link:not(#yh-next-app a),
+    html.yhn-site-theme .line2 a.topic-link:not(#yh-next-app a),
+    html.yhn-site-theme .listdata a.topic-link:not(#yh-next-app a),
+    html.yhn-site-theme div.list a:not(#yh-next-app a) {
+      color: var(--yhn-site-fg) !important;
+    }
+    html.yhn-site-theme .line1 a.topic-link:hover:not(#yh-next-app a),
+    html.yhn-site-theme .line2 a.topic-link:hover:not(#yh-next-app a),
+    html.yhn-site-theme div.list a:hover:not(#yh-next-app a) {
+      color: var(--yhn-site-primary) !important;
+    }
     html.yhn-site-theme a.topic-link:visited:not(#yh-next-app a),
     html.yhn-site-theme div.list a:visited:not(#yh-next-app a),
-    html.yhn-site-theme .listdata a:visited:not(#yh-next-app a),
+    html.yhn-site-theme .listdata a.topic-link:visited:not(#yh-next-app a),
     html.yhn-site-theme .modern-list-item-title:visited:not(#yh-next-app a) {
-      color: var(--yhn-site-visited) !important;
+      color: var(--yhn-site-sub) !important;
+      opacity: 0.82;
     }
     html.yhn-site-theme .list:not(#yh-next-app *) {
       background-color: var(--yhn-site-bg) !important;
@@ -10798,9 +10815,16 @@ ${endNoticeStyle}</style>
     html.yhn-site-theme .logo:not(#yh-next-app *) {
       background-color: var(--yhn-site-bg) !important;
     }
+    html.yhn-site-theme .line2:not(#yh-next-app *) {
+      background-color: var(--yhn-site-sidebar) !important;
+    }
+    html.yhn-site-theme .listdata:not(#yh-next-app *),
+    html.yhn-site-theme .line1:not(#yh-next-app *),
+    html.yhn-site-theme .line2:not(#yh-next-app *) {
+      color: var(--yhn-site-muted) !important;
+    }
     html.yhn-site-theme .top1:not(#yh-next-app *),
     html.yhn-site-theme .top2:not(#yh-next-app *),
-    html.yhn-site-theme .line2:not(#yh-next-app *),
     html.yhn-site-theme .subtitle:not(#yh-next-app *),
     html.yhn-site-theme .title:not(#yh-next-app *) {
       background-color: var(--yhn-site-card-alt) !important;

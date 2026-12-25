@@ -10761,11 +10761,28 @@ ${endNoticeStyle}</style>
     html.yhn-site-theme a:not(#yh-next-app a) {
       color: var(--yhn-site-link) !important;
     }
+    html.yhn-site-theme .listdata:not(#yh-next-app *),
+    html.yhn-site-theme .line1:not(#yh-next-app *),
+    html.yhn-site-theme .line2:not(#yh-next-app *) {
+      color: var(--yhn-site-muted) !important;
+    }
+    html.yhn-site-theme .line1 a.topic-link:not(#yh-next-app a),
+    html.yhn-site-theme .line2 a.topic-link:not(#yh-next-app a),
+    html.yhn-site-theme .listdata a.topic-link:not(#yh-next-app a),
+    html.yhn-site-theme div.list a:not(#yh-next-app a) {
+      color: var(--yhn-site-fg) !important;
+    }
+    html.yhn-site-theme .line1 a.topic-link:hover:not(#yh-next-app a),
+    html.yhn-site-theme .line2 a.topic-link:hover:not(#yh-next-app a),
+    html.yhn-site-theme div.list a:hover:not(#yh-next-app a) {
+      color: var(--yhn-site-primary) !important;
+    }
     html.yhn-site-theme a.topic-link:visited:not(#yh-next-app a),
     html.yhn-site-theme div.list a:visited:not(#yh-next-app a),
-    html.yhn-site-theme .listdata a:visited:not(#yh-next-app a),
+    html.yhn-site-theme .listdata a.topic-link:visited:not(#yh-next-app a),
     html.yhn-site-theme .modern-list-item-title:visited:not(#yh-next-app a) {
-      color: var(--yhn-site-visited) !important;
+      color: var(--yhn-site-sub) !important;
+      opacity: 0.82;
     }
     html.yhn-site-theme .list:not(#yh-next-app *) {
       background-color: var(--yhn-site-bg) !important;
@@ -10798,9 +10815,16 @@ ${endNoticeStyle}</style>
     html.yhn-site-theme .logo:not(#yh-next-app *) {
       background-color: var(--yhn-site-bg) !important;
     }
+    html.yhn-site-theme .line2:not(#yh-next-app *) {
+      background-color: var(--yhn-site-sidebar) !important;
+    }
+    html.yhn-site-theme .listdata:not(#yh-next-app *),
+    html.yhn-site-theme .line1:not(#yh-next-app *),
+    html.yhn-site-theme .line2:not(#yh-next-app *) {
+      color: var(--yhn-site-muted) !important;
+    }
     html.yhn-site-theme .top1:not(#yh-next-app *),
     html.yhn-site-theme .top2:not(#yh-next-app *),
-    html.yhn-site-theme .line2:not(#yh-next-app *),
     html.yhn-site-theme .subtitle:not(#yh-next-app *),
     html.yhn-site-theme .title:not(#yh-next-app *) {
       background-color: var(--yhn-site-card-alt) !important;
