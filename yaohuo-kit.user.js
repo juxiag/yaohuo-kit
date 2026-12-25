@@ -1099,12 +1099,12 @@
       chips.push({ kind, label, amount });
     };
 
-    // 结构化数字字段优先（兼容新版 JSON 字段）
+    // 结构化数字字段优先（精准兼容妖火 QuickReplyAjax JSON：earnedExperience / earnedMoney）
     if (payload && typeof payload === 'object') {
-      const expVal = Number(payload.exp ?? payload.addExp ?? payload.experience ?? 0);
-      if (expVal > 0) pushChip('exp', '经验', `+${expVal}`);
-      const moneyVal = Number(payload.money ?? payload.yaojing ?? payload.addMoney ?? payload.rewardMoney ?? 0);
+      const moneyVal = Number(payload.earnedMoney ?? payload.money ?? payload.yaojing ?? payload.addMoney ?? payload.rewardMoney ?? 0);
       if (moneyVal > 0) pushChip('coin', '妖晶', `+${moneyVal}`);
+      const expVal = Number(payload.earnedExperience ?? payload.exp ?? payload.addExp ?? payload.experience ?? 0);
+      if (expVal > 0) pushChip('exp', '经验', `+${expVal}`);
     }
 
     // 文本正则提取（兼容原版回帖提示：经验+30 / 获得经验30 / 妖晶+50 / 抢到50妖晶 / 礼金+20 等）
@@ -3567,12 +3567,21 @@
         keepNativeReplyBoxAlive(state.replyIframeUrl === prevIframeUrl);
         const newestFloor = parsed[0].floor;
         const rewardMsg = (payload.toast || payload.message || '').replace(/<[^>]+>/g, '').trim();
+        // 清理原版 #retip 避免与美化奖励胶囊重复弹出
+        try {
+          const nativeTip = ev.currentTarget && ev.currentTarget.getElementById && ev.currentTarget.getElementById('retip');
+          if (nativeTip) nativeTip.remove();
+        } catch (_) {}
         showReplyRewardToast(newestFloor, rewardMsg, payload);
         setTimeout(() => isCurrent(p) && jumpToFloor(newestFloor), 120);
         return;
       }
     }
-    // 兜底：若事件中未带 reply.html（如审核中/特殊形态），走动态接口拉取最新第 1 页
+    // 兜底：若事件中未带 reply.html（如审核中/特殊形态），依然先展示奖励提示再拉取最新第 1 页
+    if (payload && (Number(payload.earnedMoney) > 0 || Number(payload.earnedExperience) > 0 || payload.message)) {
+      const floorHint = payload.reply && payload.reply.floor ? payload.reply.floor : '';
+      showReplyRewardToast(floorHint, (payload.message || '').replace(/<[^>]+>/g, '').trim(), payload);
+    }
     schedulePostReplyRefresh();
   }
 
