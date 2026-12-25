@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.14-beta.9
+// @version      1.11.14-beta.10
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.14-beta.9';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.14-beta.10';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1268,7 +1268,9 @@
       const raised = mixHex('#FFFFFF', bg, strong ? 0.07 : 0.056);
       const selected = mixHex('#FFFFFF', bg, strong ? 0.11 : 0.096);
       const keySurface = mixHex('#FFFFFF', bg, strong ? 0.13 : 0.114);
-      const border = hexToRgba('#FFFFFF', strong ? 0.12 : 0.06);
+      const border = hexToRgba('#FFFFFF', strong ? 0.11 : 0.06);
+      const cardBorder = hexToRgba('#FFFFFF', strong ? 0.13 : 0.08);
+      const glassHi = hexToRgba('#FFFFFF', strong ? 0.11 : 0.075);
       const borderSolid = mixHex('#FFFFFF', bg, strong ? 0.14 : 0.08);
       const guide = mixHex('#FFFFFF', card, strong ? 0.16 : 0.10);
       const textSub = mixHex(fg, bg, strong ? 0.91 : 0.73);
@@ -1298,6 +1300,8 @@
         link: mixHex(primary, fg, 0.84),
         visited: textMuted,
         border,
+        cardBorder,
+        glassHi,
         borderSolid,
         guide,
         primary,
@@ -1305,7 +1309,7 @@
         danger: '#DE5555',
         success: '#7AAE66',
         warning: '#F3C949',
-        floorBg: selected,
+        floorBg: well,
         quoteBg: well,
         codeBg: well,
         codeFg,
@@ -1313,8 +1317,8 @@
         selectionBg: hexToRgba(primary, 0.40),
         glass: hexToRgba(card, 0.92),
         shadow: strong
-          ? '0 6px 24px rgba(0, 0, 0, 0.50), 0 0 0 0.5px rgba(255, 255, 255, 0.10)'
-          : '0 4px 18px rgba(0, 0, 0, 0.36), 0 0 0 0.5px rgba(255, 255, 255, 0.05)'
+          ? `0 8px 28px rgba(0, 0, 0, 0.54), inset 0 1px 0 ${glassHi}`
+          : `0 4px 20px rgba(0, 0, 0, 0.38), inset 0 1px 0 ${glassHi}`
       };
     }
     // 严格对齐 Antigravity Onyx 亮色表面派生（用主题自身 fg 墨色微混，避免暖纸主题发灰发脏）
@@ -1325,7 +1329,9 @@
     const raised = mixHex(fg, bg, strong ? 0.075 : 0.045);
     const selected = mixHex(fg, sidebar, strong ? 0.095 : 0.06);
     const keySurface = mixHex(fg, bg, strong ? 0.105 : 0.07);
-    const border = hexToRgba(fg, strong ? 0.14 : 0.08);
+    const border = hexToRgba(fg, strong ? 0.11 : 0.065);
+    const cardBorder = hexToRgba(fg, strong ? 0.14 : 0.085);
+    const glassHi = 'rgba(255, 255, 255, 0.85)';
     const borderSolid = mixHex(fg, bg, strong ? 0.15 : 0.09);
     const guide = mixHex(fg, card, strong ? 0.22 : 0.14);
     const textSub = mixHex(fg, bg, strong ? 0.88 : 0.78);
@@ -1355,6 +1361,8 @@
       link: primary,
       visited: textMuted,
       border,
+      cardBorder,
+      glassHi,
       borderSolid,
       guide,
       primary,
@@ -1362,7 +1370,7 @@
       danger: '#F05151',
       success: '#58983F',
       warning: '#AC830B',
-      floorBg: selected,
+      floorBg: well,
       quoteBg: well,
       codeBg: well,
       codeFg,
@@ -1370,8 +1378,8 @@
       selectionBg: hexToRgba(primary, 0.34),
       glass: hexToRgba(card, 0.94),
       shadow: strong
-        ? '0 3px 14px rgba(10, 10, 12, 0.10), 0 0 0 0.5px rgba(10, 10, 12, 0.08)'
-        : '0 2px 12px rgba(10, 10, 12, 0.06), 0 1px 3px rgba(10, 10, 12, 0.03)'
+        ? `0 3px 14px rgba(10, 10, 12, 0.10), inset 0 1px 0 ${glassHi}`
+        : `0 2px 12px rgba(10, 10, 12, 0.055), inset 0 1px 0 ${glassHi}`
     };
   }
 
@@ -1403,6 +1411,8 @@
       '--yhn-nick-op': tokens.nickOp,
       '--yhn-link': tokens.link,
       '--yhn-border': tokens.border,
+      '--yhn-card-border': tokens.cardBorder,
+      '--yhn-glass-hi': tokens.glassHi,
       '--yhn-border-solid': tokens.borderSolid,
       '--yhn-guide': tokens.guide,
       '--yhn-primary': tokens.primary,
@@ -4254,7 +4264,7 @@
         }
         .ubb-bar,
         .ubb-toolbar {
-          background: ${t.sidebar} !important;
+          background: ${t.card} !important;
           border-bottom: 1px solid ${t.border} !important;
           border-radius: 12px 12px 0 0 !important;
           padding: 5px 10px !important;
@@ -16381,12 +16391,22 @@ ${endNoticeStyle}</style>
       .yhn-preview-nav.next { right: 8px; }
     }
 
-    /* ==================== 全组件 Onyx 主题变量统一协调层 ==================== */
-    /* 确保 Dock、多帖层叠页签、收藏选择器、顶部 HUD 提示、信箱、设置、表情工作室、开关与主按钮 100% 跟随当前所选主题色系 */
+    /* ==================== 全组件 Onyx 4 层景深 + 1px 顶部微高光统一层 ==================== */
+    /* 第 1 层浮起卡片：清晰 card-border + 顶部 1px glass-highlight，深色黑而不闷、浅色通透立体 */
+    #yh-next-app .yhn-box,
+    #yh-next-app .yhn-setting-box,
+    #yh-next-app .yhn-ap-group,
+    #yh-next-app .yhn-side-btn,
+    #yh-next-app .yhn-progress-rail {
+      background: var(--yhn-card);
+      border-color: var(--yhn-card-border);
+      box-shadow: var(--yhn-shadow);
+    }
     #yh-next-app .yhn-dock,
     #yh-next-app .yhn-dock-pop {
       background: var(--yhn-glass);
-      border-color: var(--yhn-border);
+      border-color: var(--yhn-card-border);
+      box-shadow: var(--yhn-shadow);
       color: var(--yhn-text);
     }
     #yh-next-app .yhn-dock-item { color: var(--yhn-text-sub); }
@@ -16506,14 +16526,34 @@ ${endNoticeStyle}</style>
       color: var(--yhn-text-sub) !important;
       border-left: 3px solid var(--yhn-primary) !important;
     }
-    /* 帖子工具栏用极轻 1 阶 --yhn-sidebar 与正文区自然分层，卡片主体 --yhn-card 浮于画布之上；Reddit 引导线走主题色系 */
+    /* 卡片内部工具栏回归纯净卡片底色 + 0.5px/1px 极细分割线，去掉异色横条；内凹小控件（悬赏条/引用块/分段槽）用 --yhn-well */
     #yh-next-app .yhn-toolbar {
-      background: var(--yhn-sidebar) !important;
+      background: var(--yhn-card) !important;
       border-top: 1px solid var(--yhn-border);
     }
     #yh-next-app .yhn-banner {
       background: var(--yhn-well);
       border: 1px solid var(--yhn-border);
+    }
+    #yh-next-app .yhn-dt-seg,
+    #yh-next-app .yhn-ap-seg {
+      background: var(--yhn-well);
+      border-color: var(--yhn-border);
+    }
+    #yh-next-app .yhn-dt-seg-btn.active,
+    #yh-next-app .yhn-ap-seg-btn.active {
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14), inset 0 1px 0 var(--yhn-glass-hi);
+    }
+    #yh-next-app.yhn-dark .yhn-dt-seg-btn.active,
+    #yh-next-app.yhn-dark .yhn-ap-seg-btn.active {
+      background: var(--yhn-selected);
+    }
+    #yh-next-app .yhn-msg,
+    #yh-next-app .yhn-reward-toast {
+      border-color: var(--yhn-card-border);
+      box-shadow: var(--yhn-shadow);
     }
     #yh-next-app.yhn-style-reddit {
       --yhn-rd-line: var(--yhn-guide);
