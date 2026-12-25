@@ -18,7 +18,7 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_xmlhttpRequest
 // @connect      *
-// @run-at       document-end
+// @run-at       document-start
 // ==/UserScript==
 
 (function () {
@@ -10467,18 +10467,20 @@ ${endNoticeStyle}</style>
       html.yh-theme-system { --c-text-3: #98989d; }
     }
     html.yh-theme-dark { --c-text-3: #98989d; }
+    html.yh-font-sans body,
+    html.yh-font-system body,
     html body,
-    html .list,
-    html .listdata,
-    html .line1,
-    html .line2,
-    html .title,
-    html .top,
-    html .top2,
-    html input,
-    html textarea,
-    html select,
-    html button {
+    html body .list,
+    html body .listdata,
+    html body .line1,
+    html body .line2,
+    html body .title,
+    html body .top,
+    html body .top2,
+    html body input,
+    html body textarea,
+    html body select,
+    html body button {
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif !important;
       -webkit-font-smoothing: auto;
       text-rendering: auto;
@@ -10487,11 +10489,11 @@ ${endNoticeStyle}</style>
     html body a {
       text-shadow: none !important;
     }
-    html .list,
-    html .listdata,
-    html .line1,
-    html .line2,
-    html .favlist-page .vh-group {
+    html body .list,
+    html body .listdata,
+    html body .line1,
+    html body .line2,
+    html body .favlist-page .vh-group {
       letter-spacing: 0 !important;
     }
     #yh-next-app, #yh-next-app * { box-sizing: border-box; }
@@ -16055,6 +16057,7 @@ ${endNoticeStyle}</style>
   // ==================== 启动挂载 ====================
   function bootstrap() {
     if (document.getElementById('yh-next-app')) return;
+    state.user = detectCurrentUser();
 
     appRoot = document.createElement('div');
     appRoot.id = 'yh-next-app';

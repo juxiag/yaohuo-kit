@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.15-beta.5
+// @version      1.11.15-beta.6
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -18,7 +18,7 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_xmlhttpRequest
 // @connect      *
-// @run-at       document-end
+// @run-at       document-start
 // ==/UserScript==
 
 (function () {
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.15-beta.5';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.15-beta.6';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -10467,18 +10467,20 @@ ${endNoticeStyle}</style>
       html.yh-theme-system { --c-text-3: #98989d; }
     }
     html.yh-theme-dark { --c-text-3: #98989d; }
+    html.yh-font-sans body,
+    html.yh-font-system body,
     html body,
-    html .list,
-    html .listdata,
-    html .line1,
-    html .line2,
-    html .title,
-    html .top,
-    html .top2,
-    html input,
-    html textarea,
-    html select,
-    html button {
+    html body .list,
+    html body .listdata,
+    html body .line1,
+    html body .line2,
+    html body .title,
+    html body .top,
+    html body .top2,
+    html body input,
+    html body textarea,
+    html body select,
+    html body button {
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif !important;
       -webkit-font-smoothing: auto;
       text-rendering: auto;
@@ -10487,11 +10489,11 @@ ${endNoticeStyle}</style>
     html body a {
       text-shadow: none !important;
     }
-    html .list,
-    html .listdata,
-    html .line1,
-    html .line2,
-    html .favlist-page .vh-group {
+    html body .list,
+    html body .listdata,
+    html body .line1,
+    html body .line2,
+    html body .favlist-page .vh-group {
       letter-spacing: 0 !important;
     }
     #yh-next-app, #yh-next-app * { box-sizing: border-box; }
@@ -16055,6 +16057,7 @@ ${endNoticeStyle}</style>
   // ==================== 启动挂载 ====================
   function bootstrap() {
     if (document.getElementById('yh-next-app')) return;
+    state.user = detectCurrentUser();
 
     appRoot = document.createElement('div');
     appRoot.id = 'yh-next-app';
