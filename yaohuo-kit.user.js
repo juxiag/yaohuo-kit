@@ -2625,7 +2625,8 @@
         btn.classList.add('is-stolen');
         btn.innerHTML = `${QR_ICON_CHECK}<span>已偷</span>`;
       });
-      const track = modalOverlay.querySelector('#yhn-qr-track');
+      const trackSel = (newItem.thumb || /\[img\]/i.test(newItem.ubb || '')) ? '#yhn-qr-track-emoji' : '#yhn-qr-track-text';
+      const track = modalOverlay.querySelector(trackSel) || modalOverlay.querySelector('.yhn-qr-track');
       if (track) setTimeout(() => { track.scrollLeft = track.scrollWidth; }, 40);
     }
     showToast(`已偷进快捷回复：${newItem.text || '[表情包]'}`, 'success');
@@ -2765,6 +2766,11 @@
     fillQuickReplyIntoEditor(finalUbb);
   }
 
+  function isMediaQuickReplyItem(item) {
+    if (!item) return false;
+    return !!(item.thumb || /\[img\]/i.test(String(item.ubb || '')));
+  }
+
   function renderQuickReplyBarHtml() {
     if (state.config.enableQuickReply === false) return '';
     if (!state.user.isLogin || !state.post || !state.post.actions || !state.post.actions.replyForm) return '';
@@ -2772,11 +2778,20 @@
     const instant = !!state.config.quickReplyInstantSend;
     const randEmoji = state.config.quickReplyRandomEmoji !== false;
 
-    const chipsHtml = list.map((item, idx) => {
+    const textEntries = [];
+    const emojiEntries = [];
+    list.forEach((item, idx) => {
+      if (isMediaQuickReplyItem(item)) emojiEntries.push({ item, idx });
+      else textEntries.push({ item, idx });
+    });
+
+    const renderChip = ({ item, idx }) => {
       const label = item.text ? escHtml(item.text) : '表情';
       const thumbAttr = item.thumb ? ` data-qr-thumb="${escHtml(item.thumb)}"` : '';
       return `<button type="button" class="yhn-qr-chip" data-qr-idx="${idx}"${thumbAttr} title="${instant ? '点击直接发送' : '点击填入回复框'}"><span>${label}</span></button>`;
-    }).join('');
+    };
+    const textChipsHtml = textEntries.map(renderChip).join('');
+    const emojiChipsHtml = emojiEntries.map(renderChip).join('');
 
     const poolCount = state.randomEmojiPool ? state.randomEmojiPool.length : 0;
     const editorHtml = state.qrEditorOpen ? `
@@ -2816,13 +2831,25 @@
       </div>
     ` : '';
 
+    const emojiRowHtml = emojiEntries.length ? `
+      <div class="yhn-qr-row is-emoji-row">
+        <span class="yhn-qr-row-tag" title="表情快捷回复（悬停可预览）">${QR_ICON_SMILE}<span>表情</span></span>
+        <div class="yhn-qr-track-wrap">
+          <div id="yhn-qr-track-emoji" class="yhn-qr-track">${emojiChipsHtml}</div>
+        </div>
+      </div>
+    ` : '';
+
     return `
       <div class="yhn-qr-wrap ${instant ? 'is-instant' : ''}">
-        ${instant ? `<span class="yhn-qr-mode-tag" title="已开启点击直接发送">${QR_ICON_BOLT}<span>直发</span></span>` : ''}
-        <div class="yhn-qr-track-wrap">
-          <div id="yhn-qr-track" class="yhn-qr-track">${chipsHtml}</div>
+        <div class="yhn-qr-row is-text-row">
+          ${instant ? `<span class="yhn-qr-mode-tag" title="已开启点击直接发送">${QR_ICON_BOLT}<span>直发</span></span>` : ''}
+          <div class="yhn-qr-track-wrap">
+            <div id="yhn-qr-track-text" class="yhn-qr-track">${textChipsHtml}</div>
+          </div>
+          <button type="button" class="yhn-qr-gear ${state.qrEditorOpen ? 'active' : ''}" data-qr-gear="1" title="自定义快捷回复与开关">${QR_ICON_GEAR}</button>
         </div>
-        <button type="button" class="yhn-qr-gear ${state.qrEditorOpen ? 'active' : ''}" data-qr-gear="1" title="自定义快捷回复与开关">${QR_ICON_GEAR}</button>
+        ${emojiRowHtml}
       </div>
       ${editorHtml}
     `;
@@ -10348,9 +10375,9 @@ ${endNoticeStyle}</style>
     modalOverlay.addEventListener('touchend', finishMbScrubDrag, { passive: true });
     modalOverlay.addEventListener('pointercancel', finishMbScrubDrag);
 
-    // PC 端滚轮横向滚动快捷回复栏
+    // PC 端滚轮横向滚动快捷回复栏（文字行与表情行均支持）
     modalOverlay.addEventListener('wheel', (e) => {
-      const track = e.target && e.target.closest && e.target.closest('#yhn-qr-track');
+      const track = e.target && e.target.closest && e.target.closest('.yhn-qr-track');
       if (track && Math.abs(e.deltaY) > Math.abs(e.deltaX) && track.scrollWidth > track.clientWidth) {
         e.preventDefault();
         track.scrollLeft += e.deltaY;
@@ -14029,15 +14056,43 @@ ${endNoticeStyle}</style>
       color: #4ade80;
     }
 
-    /* 快捷回复单行胶囊栏（高质感现代风格，零脏黄边框） */
+    /* 快捷回复栏（文字行 + 表情行分两行清晰展示） */
     .yhn-qr-wrap {
       position: relative;
       display: flex;
-      align-items: center;
-      gap: 8px;
+      flex-direction: column;
+      gap: 6px;
       padding: 8px 14px;
       border-bottom: 1px solid var(--yhn-border);
       background: var(--yhn-card-alt);
+    }
+    .yhn-qr-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .yhn-qr-row.is-emoji-row {
+      padding-top: 6px;
+      border-top: 1px dashed var(--yhn-border);
+    }
+    .yhn-qr-row-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1;
+      white-space: nowrap;
+      flex-shrink: 0;
+      color: var(--yhn-text-muted);
+      background: rgba(118, 118, 128, 0.08);
+    }
+    #yh-next-app.yhn-dark .yhn-qr-row-tag {
+      background: rgba(255, 255, 255, 0.06);
     }
     .yhn-qr-mode-tag {
       display: inline-flex;
