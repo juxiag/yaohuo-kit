@@ -5350,6 +5350,7 @@ ${parts.scriptsHtml || ''}
   const FAV_LAST_CAT_KEY = STORAGE_PREFIX + 'fav-last-cat';
   let favPickerPost = null;
   let favPickerBusy = false;
+  let favPickerJustAdded = false;
   let favPickerVvCleanup = null;
   let favPickerSavedScroll = null;
 
@@ -5454,7 +5455,7 @@ ${parts.scriptsHtml || ''}
     }
   }
 
-  function closeFavPicker() {
+  function closeFavPicker(silent = false) {
     if (favPickerVvCleanup) {
       favPickerVvCleanup();
       favPickerVvCleanup = null;
@@ -5463,9 +5464,11 @@ ${parts.scriptsHtml || ''}
       try { document.activeElement.blur(); } catch (e) {}
     }
     const saved = favPickerSavedScroll;
+    const wasJustAdded = favPickerJustAdded;
     favPickerSavedScroll = null;
     favPickerPost = null;
     favPickerBusy = false;
+    favPickerJustAdded = false;
     if (favPickerOverlay) {
       favPickerOverlay.style.display = 'none';
       favPickerOverlay.style.top = '';
@@ -5484,9 +5487,12 @@ ${parts.scriptsHtml || ''}
         else if (modalOverlay && state.showDetail) modalOverlay.scrollTop = saved.top;
       });
     }
+    if (wasJustAdded && !silent) {
+      showToast('已收藏至「未分类」', 'success');
+    }
   }
 
-  function openFavPicker(post, anchorEl) {
+  function openFavPicker(post, anchorEl, justAdded = false) {
     if (!favPickerOverlay || !post || !post.favMeta) return;
     const meta = post.favMeta;
     const cats = Array.isArray(meta.categories) ? meta.categories : [];
@@ -5497,6 +5503,7 @@ ${parts.scriptsHtml || ''}
     }
     favPickerPost = post;
     favPickerBusy = false;
+    favPickerJustAdded = !!justAdded;
     favPickerSavedScroll = {
       isStandalone: !!state.isStandalone,
       top: state.isStandalone ? window.scrollY : (modalOverlay ? modalOverlay.scrollTop : 0)
@@ -5647,7 +5654,8 @@ ${parts.scriptsHtml || ''}
     const meta = post.favMeta;
     const nextId = String(catId || '0');
     if (nextId === String(meta.typeId || '0')) {
-      closeFavPicker();
+      closeFavPicker(true);
+      showToast(nextId === '0' ? '已收藏至「未分类」' : `已收藏至「${catName}」`, 'success');
       return;
     }
     favPickerBusy = true;
@@ -5662,7 +5670,7 @@ ${parts.scriptsHtml || ''}
       post.favCatName = nextId === '0' ? '' : (catName || '');
       if (nextId !== '0') setLastFavCatId(nextId);
       if (isCurrent(post)) syncFavToolbarBtn(post);
-      closeFavPicker();
+      closeFavPicker(true);
       showToast(nextId === '0' ? '已移至「未分类」' : `已移入「${catName}」`, 'success');
     } catch (e) {
       favPickerBusy = false;
@@ -5710,7 +5718,7 @@ ${parts.scriptsHtml || ''}
       }
       post.favCatName = name;
       if (isCurrent(post)) syncFavToolbarBtn(post);
-      closeFavPicker();
+      closeFavPicker(true);
       showToast(`已新建并移入「${name}」`, 'success');
     } catch (e) {
       favPickerBusy = false;
@@ -5749,7 +5757,7 @@ ${parts.scriptsHtml || ''}
         if (bgItem) bgItem.remove();
       }
       if (isCurrent(post)) syncFavToolbarBtn(post);
-      closeFavPicker();
+      closeFavPicker(true);
       showToast('已取消收藏', 'success');
     } catch (e) {
       favPickerBusy = false;
@@ -5825,7 +5833,7 @@ ${parts.scriptsHtml || ''}
           syncFavToolbarBtn(post);
 
           if (categories.length > 0 && post.favMeta.favId) {
-            openFavPicker(post, modalOverlay && modalOverlay.querySelector('[data-toggle-fav]'));
+            openFavPicker(post, modalOverlay && modalOverlay.querySelector('[data-toggle-fav]'), r.code !== 'REPEAT');
             return;
           }
           // 没有自定义分类：绝不弹窗，仅轻量提示
