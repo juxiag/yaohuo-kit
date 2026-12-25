@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.11.13
+// @version      1.11.14
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.14';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -10225,53 +10225,6 @@ ${endNoticeStyle}</style>
     html .favlist-page .vh-group {
       letter-spacing: 0 !important;
     }
-    html .list,
-    html .listdata,
-    html .line1,
-    html .line2 {
-      color: #1d1d1f;
-    }
-    html .list a,
-    html .listdata a,
-    html .line1 a.topic-link,
-    html .line2 a.topic-link {
-      color: #1d4ed8;
-    }
-    html .list a:hover,
-    html .listdata a:hover,
-    html .line1 a.topic-link:hover,
-    html .line2 a.topic-link:hover {
-      color: #1e40af;
-    }
-    html a.topic-link:visited,
-    html div.list a:visited,
-    html .listdata a:visited {
-      color: #6e6e73 !important;
-    }
-    @media (prefers-color-scheme: dark) {
-      html.yh-theme-system .list,
-      html.yh-theme-system .listdata,
-      html.yh-theme-system .line1,
-      html.yh-theme-system .line2 { color: #e5e5ea; }
-      html.yh-theme-system .list a,
-      html.yh-theme-system .listdata a,
-      html.yh-theme-system .line1 a.topic-link,
-      html.yh-theme-system .line2 a.topic-link { color: #60a5fa; }
-      html.yh-theme-system a.topic-link:visited,
-      html.yh-theme-system div.list a:visited,
-      html.yh-theme-system .listdata a:visited { color: #8e8e93 !important; }
-    }
-    html.yh-theme-dark .list,
-    html.yh-theme-dark .listdata,
-    html.yh-theme-dark .line1,
-    html.yh-theme-dark .line2 { color: #e5e5ea; }
-    html.yh-theme-dark .list a,
-    html.yh-theme-dark .listdata a,
-    html.yh-theme-dark .line1 a.topic-link,
-    html.yh-theme-dark .line2 a.topic-link { color: #60a5fa; }
-    html.yh-theme-dark a.topic-link:visited,
-    html.yh-theme-dark div.list a:visited,
-    html.yh-theme-dark .listdata a:visited { color: #8e8e93 !important; }
     #yh-next-app, #yh-next-app * { box-sizing: border-box; }
     #yh-next-app a { font-size: inherit; }
     #yh-next-app.yhn-dark {
