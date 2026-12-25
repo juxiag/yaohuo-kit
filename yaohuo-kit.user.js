@@ -27,6 +27,27 @@
   if (window.__YAOHUO_NEXT_LOADED__) return;
   window.__YAOHUO_NEXT_LOADED__ = true;
 
+  // 同步首帧字体与字距锁定：直接挂载到 <html>，绕开 Tampermonkey MV3 中 GM_addStyle 异步落盘导致的刷新闪跳
+  (function injectEarlyTypoStyle() {
+    try {
+      const root = document.documentElement;
+      if (!root || document.getElementById('yhn-early-typo')) return;
+      const s = document.createElement('style');
+      s.id = 'yhn-early-typo';
+      s.textContent =
+        'html.yh-font-sans body,html.yh-font-system body,' +
+        'html body,html body .list,html body .listdata,html body .line1,html body .line2,' +
+        'html body .title,html body .top,html body .top2,' +
+        'html body input,html body textarea,html body select,html body button{' +
+        'font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","HarmonyOS Sans SC","MiSans","Segoe UI","Microsoft YaHei",sans-serif!important;' +
+        '-webkit-font-smoothing:auto;text-rendering:auto;text-shadow:none!important;}' +
+        'html body a{text-shadow:none!important;}' +
+        'html body .list,html body .listdata,html body .line1,html body .line2,html body .favlist-page .vh-group{' +
+        'letter-spacing:0!important;}';
+      root.appendChild(s);
+    } catch (_) {}
+  })();
+
   // ==================== 常量与枚举 ====================
   const PageType = {
     Home: 'Home',
