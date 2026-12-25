@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.3
+// @version      1.11.16-beta.4
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.3';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.4';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -2192,6 +2192,7 @@
 
     const rawHtml = c.hideCallUserReplyContent || c.reply_content || '';
     if (!rawHtml) return empty;
+    if (c._repeatCacheHtml === rawHtml && c._repeatCacheRes) return c._repeatCacheRes;
 
     const box = document.createElement('div');
     box.innerHTML = rawHtml;
@@ -2248,17 +2249,22 @@
     const cleanText = plainText.replace(/\s+/g, ' ').trim();
     const ubb = ubbParts.join('').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 
-    if (stickerCount > 2) return empty; // ≥3 张多图晒图自动隐藏
-    if (cleanText.length > 100) return empty; // >100 字长文自动隐藏
-    if (!ubb) return empty;
+    if (stickerCount > 2 || cleanText.length > 100 || !ubb) {
+      c._repeatCacheHtml = rawHtml;
+      c._repeatCacheRes = empty;
+      return empty;
+    }
 
-    return {
+    const res = {
       ok: true,
       ubb,
       text: cleanText.slice(0, 60),
       thumb: firstThumb,
       hasMedia: (emojiCount + stickerCount) > 0
     };
+    c._repeatCacheHtml = rawHtml;
+    c._repeatCacheRes = res;
+    return res;
   }
 
   function quickReplySig(item) {
@@ -5824,30 +5830,35 @@
     const renderKey = `${mode}#${activeTabIdx}#${emojiStudioPickMode}#${poolSig}#${itemSig}#${emptyText}`;
     const needRender = !emojiStudioCtx || emojiStudioCtx.doc !== doc || emojiStudioCtx.renderKey !== renderKey;
 
-    // 同步底部模式按钮与提示语
-    const poolCount = state.randomEmojiPool.length;
-    const clearPoolBtn = studio.querySelector('.yhn-es-clear-pool');
-    if (clearPoolBtn) clearPoolBtn.style.display = (emojiStudioPickMode === 'randomPool' && poolCount > 0) ? 'inline-flex' : 'none';
-    studio.querySelectorAll('.yhn-es-mode-btn').forEach((b) => {
-      const m = b.dataset.esMode;
-      b.classList.toggle('is-active', emojiStudioPickMode === m);
-      if (m === 'randomPool') {
-        const sp = b.querySelector('span');
-        if (sp) sp.textContent = poolCount ? `随机池(${poolCount})` : '随机池';
-      }
-    });
-    if (hintEl && !hintEl.classList.contains('is-flash')) {
-      if (emojiStudioPickMode === 'randomPool') {
-        hintEl.textContent = poolCount ? `已勾选 ${poolCount} 个随机表情` : '点击表情勾选进随机池';
-      } else if (emojiStudioPickMode === 'addQuick') {
-        hintEl.textContent = '点选表情并命名，变为纯文字快捷回复';
-      }
-    }
-    if (keepWrap) {
-      keepWrap.style.display = emojiStudioPickMode === 'insert' ? '' : 'none';
-    }
-
     if (needRender) {
+      // 仅在 renderKey 真正变化时同步底部模式按钮与提示语，防止无条件写 DOM 触发 MutationObserver 死循环
+      const poolCount = state.randomEmojiPool.length;
+      const clearPoolBtn = studio.querySelector('.yhn-es-clear-pool');
+      const nextClearDisp = (emojiStudioPickMode === 'randomPool' && poolCount > 0) ? 'inline-flex' : 'none';
+      if (clearPoolBtn && clearPoolBtn.style.display !== nextClearDisp) clearPoolBtn.style.display = nextClearDisp;
+      studio.querySelectorAll('.yhn-es-mode-btn').forEach((b) => {
+        const m = b.dataset.esMode;
+        b.classList.toggle('is-active', emojiStudioPickMode === m);
+        if (m === 'randomPool') {
+          const sp = b.querySelector('span');
+          const nextTxt = poolCount ? `随机池(${poolCount})` : '随机池';
+          if (sp && sp.textContent !== nextTxt) sp.textContent = nextTxt;
+        }
+      });
+      if (hintEl && !hintEl.classList.contains('is-flash')) {
+        if (emojiStudioPickMode === 'randomPool') {
+          const nextHint = poolCount ? `已勾选 ${poolCount} 个随机表情` : '点击表情勾选进随机池';
+          if (hintEl.textContent !== nextHint) hintEl.textContent = nextHint;
+        } else if (emojiStudioPickMode === 'addQuick') {
+          const nextHint = '点选表情并命名，变为纯文字快捷回复';
+          if (hintEl.textContent !== nextHint) hintEl.textContent = nextHint;
+        }
+      }
+      if (keepWrap) {
+        const nextKeepDisp = emojiStudioPickMode === 'insert' ? '' : 'none';
+        if (keepWrap.style.display !== nextKeepDisp) keepWrap.style.display = nextKeepDisp;
+      }
+
       if (mode === 'ubb') {
         tabsEl.innerHTML = nativeTabs.map((t, i) => `
           <button type="button" class="yhn-es-tab ${t.classList.contains('on') ? 'is-active' : ''}" data-es-tab="${i}">${escHtml((t.textContent || '').trim())}</button>
@@ -5859,13 +5870,16 @@
       }
 
       if (nativeItems.length) {
+        const pickedSet = emojiStudioPickMode === 'randomPool'
+          ? new Set(state.randomEmojiPool.map((x) => String(x.ubb || '').trim().toLowerCase()))
+          : null;
         gridEl.innerHTML = nativeItems.map((item, i) => {
           const img = item.tagName === 'IMG' ? item : item.querySelector('img');
           if (!img) return '';
           const src = getNativeImgUrl(img);
           const alt = (item.querySelector('div')?.getAttribute('title')) || img.getAttribute('alt') || img.getAttribute('title') || '';
-          const entry = emojiStudioPickMode === 'randomPool' ? extractNativeEmojiEntry(item, mode) : null;
-          const picked = !!(entry && isInRandomEmojiPool(entry.ubb));
+          const entry = pickedSet ? extractNativeEmojiEntry(item, mode) : null;
+          const picked = !!(entry && pickedSet.has(String(entry.ubb || '').trim().toLowerCase()));
           return `<button type="button" class="yhn-es-item ${picked ? 'is-picked' : ''}" data-es-item="${i}" title="${escHtml(alt)}"><img src="${escHtml(src)}" alt="${escHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">${picked ? `<span class="yhn-es-picked-badge">${QR_ICON_CHECK}</span>` : ''}</button>`;
         }).join('');
       } else {
@@ -5899,8 +5913,13 @@
         syncEmojiStudioFromDoc(doc, iframeEl);
       });
     };
+    const isIgnoredMutationTarget = (node) => {
+      const el = node && (node.nodeType === 1 ? node : node.parentElement);
+      if (!el || !el.closest) return false;
+      return !!el.closest('#yhn-emoji-studio, #yhn-qr-slot, .yhn-qr-hover-pop, .yhn-toast');
+    };
     const obs = new MutationObserver((records) => {
-      if (records.every((r) => r.target && r.target.closest && r.target.closest('#yhn-emoji-studio'))) return;
+      if (records.every((r) => isIgnoredMutationTarget(r.target))) return;
       triggerSync();
     });
     obs.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'src'] });
