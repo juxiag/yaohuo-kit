@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.15-beta.9
+// @version      1.11.16-beta.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.15-beta.9';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.1';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -58,9 +58,25 @@
     TAGS: STORAGE_PREFIX + 'tags-v1',
     CACHE: STORAGE_PREFIX + 'post-cache-v1',
     UPDATE: STORAGE_PREFIX + 'update-v1',
+    QUICK_REPLIES: STORAGE_PREFIX + 'quick-replies-v1',
     UID: STORAGE_PREFIX + 'uid',
     USERNAME: STORAGE_PREFIX + 'uname'
   };
+  const DEFAULT_QUICK_REPLIES = [
+    { text: '已阅' },
+    { text: '又偷撸' },
+    { text: '牛逼' },
+    { text: '插眼cy' },
+    { text: '我有一个朋友' },
+    { text: '+30' },
+    { text: '谢谢分享' },
+    { text: '射射谢了' }
+  ];
+  const FALLBACK_YAOHUO_FACES = [
+    'face/1.gif', 'face/2.gif', 'face/3.gif', 'face/4.gif', 'face/5.gif',
+    'face/6.gif', 'face/7.gif', 'face/8.gif', 'face/9.gif', 'face/10.gif',
+    'face/11.gif', 'face/12.gif', 'face/13.gif', 'face/14.gif', 'face/15.gif'
+  ];
   const FAV_STORAGE_KEY = STORAGE_PREFIX + 'favs-v1';
 
   function loadFavIds() {
@@ -139,6 +155,10 @@
       autoCollapseImages: true,
       groupDuplicateReplies: true,
       collapseEatMeatReplies: true,
+      enablePlus1: true,
+      enableQuickReply: true,
+      quickReplyInstantSend: false,
+      quickReplyRandomEmoji: true,
       voteAutoPreview: false,
       voteAutoSort: true,
       autoRefreshReplies: true,
@@ -181,6 +201,43 @@
 
   function saveConfig(cfg) {
     try { localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(cfg)); } catch (e) {}
+  }
+
+  function normalizeQuickReplyItem(raw) {
+    if (!raw) return null;
+    if (typeof raw === 'string') {
+      const text = raw.trim().slice(0, 60);
+      return text ? { text } : null;
+    }
+    const text = String(raw.text || '').trim().slice(0, 60);
+    const ubb = String(raw.ubb || '').trim().slice(0, 600);
+    const thumb = String(raw.thumb || '').trim().slice(0, 500);
+    if (!text && !ubb) return null;
+    const item = { text };
+    if (ubb && ubb !== text) item.ubb = ubb;
+    if (thumb) item.thumb = thumb;
+    return item;
+  }
+
+  function loadQuickReplies() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.QUICK_REPLIES);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const clean = parsed.map(normalizeQuickReplyItem).filter(Boolean);
+          if (clean.length) return clean;
+        }
+      }
+    } catch (e) {}
+    return DEFAULT_QUICK_REPLIES.map((x) => ({ ...x }));
+  }
+
+  function saveQuickReplies(list) {
+    try {
+      const clean = (Array.isArray(list) ? list : []).map(normalizeQuickReplyItem).filter(Boolean).slice(0, 50);
+      localStorage.setItem(STORAGE_KEYS.QUICK_REPLIES, JSON.stringify(clean));
+    } catch (e) {}
   }
 
   function loadTags() {
@@ -1103,9 +1160,13 @@
     collapsedFloors: new Set(),
     hiddenFloors: new Set(),
     expandedDupGroups: new Set(),
+    plus1SentKeys: new Set(),
     dupCollapsedCount: 0,
     eatMeatItems: [],
     eatMeatExpanded: false,
+    quickReplies: loadQuickReplies(),
+    qrEditorOpen: false,
+    quickSendCooldownUntil: 0,
     nativeStickyEl: null,
     nativeReplyAnchor: null,
     replyIframeEl: null,
@@ -1650,6 +1711,19 @@
     const dupItems = c._dupItems || [];
     const dupGroupKey = c._dupGroupKey || '';
     const dupExpanded = dupGroupKey && state.expandedDupGroups.has(dupGroupKey);
+    const repeatCheck = extractRepeatablePayload(c);
+    const plus1Key = dupGroupKey || `floor-${c.floor}`;
+    const plus1Done = state.plus1SentKeys.has(plus1Key);
+    const stolenDone = repeatCheck.ok && isQuickReplyStolen(repeatCheck);
+    const stealBtnHtml = repeatCheck.ok
+      ? `<button type="button" class="yhn-steal-btn ${stolenDone ? 'is-stolen' : ''}" data-steal-floor="${c.floor}" ${stolenDone ? 'disabled' : ''} title="${stolenDone ? '已在快捷回复中' : '收到我的快捷回复'}">${stolenDone ? '✓ 已偷' : '偷'}</button>`
+      : '';
+    const plus1BtnHtml = repeatCheck.ok
+      ? `<button type="button" class="yhn-plus1-btn ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '直接发送同样回复'}">${plus1Done ? '✓ 已+1' : '+1'}</button>`
+      : '';
+    const dupPlus1BtnHtml = repeatCheck.ok
+      ? `<button type="button" class="yhn-plus1-btn in-dup ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '直接发送同样回复'}">${plus1Done ? '✓ 已+1' : '+1'}</button>`
+      : '';
     let dupBarHtml = '';
     if (!collapsed && dupItems.length) {
       const sampleNames = Array.from(new Set(dupItems.map((d) => d.username))).slice(0, 3).join('、');
@@ -1658,6 +1732,7 @@
         <div class="yhn-dup-box ${dupExpanded ? 'is-open' : ''}">
           <div class="yhn-dup-bar" data-toggle-dup="${escHtml(dupGroupKey)}">
             <span class="yhn-dup-badge">🔁 +${dupItems.length} 条相同回复</span>
+            ${dupPlus1BtnHtml}
             <span class="yhn-dup-names">${escHtml(sampleNames)}${escHtml(moreTail)}</span>
             <span class="yhn-dup-toggle">${dupExpanded ? '收起 ▴' : '展开全部 ▾'}</span>
           </div>
@@ -1695,7 +1770,9 @@
             ${renderUserTagsHtml(tagKey, c.username)}
           </div>
           <div class="yhn-author-right">
-            <div class="yhn-author-tools">
+            <div class="yhn-author-tools ${plus1Done ? 'keep-visible' : ''}">
+              ${stealBtnHtml}
+              ${plus1BtnHtml}
               ${state.user.isLogin ? `<span class="yhn-tool" data-reply-floor="${c.floor}">回复</span>` : ''}
             </div>
             <span class="yhn-floor">#${c.floor}</span>
@@ -1709,6 +1786,8 @@
               <div class="yhn-mb-meta-bar">
                 ${renderReplyDateHtml(c.date, 'yhn-mb-date')}
                 <span class="yhn-mb-acts">
+                  ${stealBtnHtml}
+                  ${plus1BtnHtml}
                   ${state.user.isLogin ? `<span class="yhn-mb-act primary" data-reply-floor="${c.floor}">回复</span>` : ''}
                 </span>
               </div>
@@ -2032,6 +2111,608 @@
     }
   }
 
+  // ==================== +1 复读机直发、偷词 & 自定义快捷回复 ====================
+  function isCurrentUserComment(c) {
+    if (!c || !state.user || !state.user.isLogin) return false;
+    if (state.user.uid && c.uid && String(state.user.uid) === String(c.uid)) return true;
+    if (state.user.username && c.username && String(state.user.username).trim() === String(c.username).trim()) return true;
+    return false;
+  }
+
+  function isYaohuoEmojiImg(img) {
+    if (!img) return false;
+    const src = String(img.getAttribute('data-src') || img.getAttribute('src') || '').trim();
+    if (/face\/|emoji|emoticon/i.test(src)) return true;
+    if (img.classList && (img.classList.contains('ubbemoji') || img.classList.contains('is-inline') || img.classList.contains('yhn-emoji'))) return true;
+    return false;
+  }
+
+  function normalizeImgSrcForUbb(rawSrc) {
+    const s = String(rawSrc || '').trim();
+    if (!s || s.startsWith('data:') || s.startsWith('blob:')) return '';
+    if (/^face\//i.test(s)) return s;
+    if (/^\/face\//i.test(s)) return s.slice(1);
+    try {
+      const u = new URL(s, location.origin);
+      if (u.origin === location.origin && /^\/face\//i.test(u.pathname)) {
+        return u.pathname.slice(1) + (u.search || '');
+      }
+      return u.href;
+    } catch (_) {
+      return s;
+    }
+  }
+
+  function extractRepeatablePayload(c) {
+    const empty = { ok: false, ubb: '', text: '', thumb: '', hasMedia: false };
+    if (!c || state.config.enablePlus1 === false) return empty;
+    if (!state.user || !state.user.isLogin || !state.post || !state.post.actions || !state.post.actions.replyForm) return empty;
+    if (isCurrentUserComment(c)) return empty;
+
+    const rawHtml = c.hideCallUserReplyContent || c.reply_content || '';
+    if (!rawHtml) return empty;
+
+    const box = document.createElement('div');
+    box.innerHTML = rawHtml;
+    box.querySelectorAll('.reply-quote, .replay-other, .recolon, .reply-quote-chat, script, style').forEach((el) => el.remove());
+    if (box.querySelector('.CodeContainer, pre, .yhn-attach-card, .yhn-attach-list')) return empty;
+
+    let plainText = '';
+    let ubbParts = [];
+    let emojiCount = 0;
+    let stickerCount = 0;
+    let firstThumb = '';
+
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        const t = node.nodeValue || '';
+        if (t) {
+          plainText += t;
+          ubbParts.push(t);
+        }
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const tag = node.tagName;
+      if (tag === 'BR') {
+        plainText += '\n';
+        ubbParts.push('\n');
+        return;
+      }
+      if (tag === 'IMG') {
+        const rawSrc = node.getAttribute('data-orig-src') || node.getAttribute('data-src') || node.getAttribute('src') || '';
+        const ubbAttr = (node.getAttribute('data-u') || '').trim();
+        const normSrc = normalizeImgSrcForUbb(rawSrc);
+        if (!ubbAttr && !normSrc) return;
+        const isEmoji = isYaohuoEmojiImg(node);
+        if (isEmoji) emojiCount += 1;
+        else stickerCount += 1;
+        if (!firstThumb) {
+          try {
+            firstThumb = new URL(rawSrc, location.origin).href;
+          } catch (_) {
+            firstThumb = rawSrc;
+          }
+        }
+        ubbParts.push(ubbAttr || `[img]${normSrc}[/img]`);
+        return;
+      }
+      for (let child = node.firstChild; child; child = child.nextSibling) {
+        walk(child);
+      }
+    };
+    walk(box);
+
+    const cleanText = plainText.replace(/\s+/g, ' ').trim();
+    const ubb = ubbParts.join('').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+
+    if (stickerCount > 2) return empty; // ≥3 张多图晒图自动隐藏
+    if (cleanText.length > 100) return empty; // >100 字长文自动隐藏
+    if (!ubb) return empty;
+
+    return {
+      ok: true,
+      ubb,
+      text: cleanText.slice(0, 60),
+      thumb: firstThumb,
+      hasMedia: (emojiCount + stickerCount) > 0
+    };
+  }
+
+  function quickReplySig(item) {
+    if (!item) return '';
+    const u = String(item.ubb || item.text || '').trim();
+    return u.toLowerCase();
+  }
+
+  function isQuickReplyStolen(payload) {
+    if (!payload || !payload.ubb) return false;
+    const sig = String(payload.ubb).trim().toLowerCase();
+    return state.quickReplies.some((q) => quickReplySig(q) === sig);
+  }
+
+  function collectYaohuoEmojiPool() {
+    const pool = [];
+    const seen = new Set();
+    const scanDoc = (doc) => {
+      if (!doc || !doc.querySelectorAll) return;
+      doc.querySelectorAll('.ubb-pop.emoji img[data-u], #emoticon-container img, .emoticon-popup img').forEach((img) => {
+        const dataU = (img.getAttribute('data-u') || '').trim();
+        const src = normalizeImgSrcForUbb(img.getAttribute('data-src') || img.getAttribute('src') || '');
+        const code = dataU || (src ? `[img]${src}[/img]` : '');
+        if (code && !seen.has(code)) {
+          seen.add(code);
+          pool.push(code);
+        }
+      });
+    };
+    try { scanDoc(document); } catch (_) {}
+    try { if (state.replyIframeEl && state.replyIframeEl.contentDocument) scanDoc(state.replyIframeEl.contentDocument); } catch (_) {}
+    if (pool.length) return pool;
+    return FALLBACK_YAOHUO_FACES.map((f) => `[img]${f}[/img]`);
+  }
+
+  function pickRandomYaohuoEmoji() {
+    const pool = collectYaohuoEmojiPool();
+    return pool[Math.floor(Math.random() * pool.length)] || '[img]face/1.gif[/img]';
+  }
+
+  function getActiveReplyFormContext() {
+    let liveForm = null;
+    try {
+      if (state.isStandalone && state.nativeStickyEl) {
+        liveForm = state.nativeStickyEl.querySelector('form[name="f"]');
+      } else if (state.replyIframeEl && state.replyIframeEl.contentDocument) {
+        liveForm = state.replyIframeEl.contentDocument.querySelector('form[name="f"]');
+      }
+    } catch (_) {}
+
+    const baseForm = state.post && state.post.actions && state.post.actions.replyForm;
+    const action = (liveForm && liveForm.getAttribute('action')) || (baseForm && baseForm.action) || '';
+    const fields = Object.assign({}, (baseForm && baseForm.fields) || {});
+    if (liveForm) {
+      liveForm.querySelectorAll('input[type="hidden"]').forEach((inp) => {
+        if (inp.name) fields[inp.name] = inp.value;
+      });
+    }
+    return { action, fields };
+  }
+
+  async function silentRefreshAfterDirectReply(post, baseMaxFloor) {
+    try {
+      const p = post;
+      if (!p || !p.id || !isCurrent(p)) return;
+      const url = p.classid
+        ? `${location.origin}/bbs/book_re.aspx?action=class&siteid=${p.siteid || '1000'}&classid=${p.classid}&id=${p.id}&ot=0&page=1&_yhn_ts=${Date.now()}`
+        : `${p.href || `${location.origin}/bbs-${p.id}.html`}${(p.href || '').includes('?') ? '&' : '?'}_yhn_ts=${Date.now()}`;
+      const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok || !isCurrent(p)) return;
+      const doc = parseHtmlToDoc(await res.text());
+      if (!isCurrent(p)) return;
+      const freshPage1 = YaohuoParser.parseRepliesFromDoc(doc, p.member.uid);
+      if (!freshPage1.length) return;
+      const merged = freshPage1.concat(p.replyList);
+      YaohuoParser.buildReplyTrees(p, merged);
+      p.totalReplies = Math.max(p.totalReplies, p.replyList.length);
+      const newMaxFloor = p.replyList.length ? Math.max(...p.replyList.map((r) => r.floor)) : 0;
+      if (newMaxFloor > baseMaxFloor) {
+        renderCommentsOnly();
+      }
+    } catch (_) {}
+  }
+
+  async function sendDirectReply(ubbContent, opts = {}) {
+    const { replyTarget = null, label = '已发送' } = opts;
+    const left = Math.ceil((state.quickSendCooldownUntil - Date.now()) / 1000);
+    if (left > 0) {
+      showToast(`发帖冷却中，请 ${left} 秒后再发`, 'error');
+      return { ok: false, reason: 'cooldown' };
+    }
+
+    const post = state.post;
+    if (!post || !post.id || !state.user.isLogin) {
+      showToast('请先登录妖火网', 'error');
+      return { ok: false, reason: 'unauth' };
+    }
+
+    const { action, fields } = getActiveReplyFormContext();
+    if (!action) {
+      showToast('当前帖子无法回复或已关闭', 'error');
+      return { ok: false, reason: 'no_form' };
+    }
+
+    const params = new URLSearchParams();
+    Object.entries(fields).forEach(([k, v]) => {
+      if (k === 'reply' || k === 'touserid' || k === 'content') return;
+      params.set(k, v == null ? '' : String(v));
+    });
+    if (!params.has('siteid')) params.set('siteid', String(post.siteid || '1000'));
+    if (!params.has('classid')) params.set('classid', String(post.classid || '0'));
+    if (!params.has('id')) params.set('id', String(post.id));
+    if (!params.has('action')) params.set('action', 'add');
+    if (replyTarget && replyTarget.floor > 0) {
+      params.set('reply', String(replyTarget.floor));
+      if (replyTarget.uid) params.set('touserid', String(replyTarget.uid));
+    }
+    params.set('content', ubbContent);
+
+    const baseMaxFloor = post.replyList.length ? Math.max(...post.replyList.map((r) => r.floor)) : 0;
+    try {
+      const targetUrl = safeResolveUrl(action, location.origin);
+      const res = await fetch(targetUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: params.toString()
+      });
+      const rawText = await res.text();
+      if (!res.ok) {
+        showToast(`发送失败 (HTTP ${res.status})`, 'error');
+        return { ok: false, reason: 'http' };
+      }
+
+      // 优先解析妖火 AJAX JSON 响应
+      let jsonPayload = null;
+      const trimmed = rawText.trim();
+      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+        try { jsonPayload = JSON.parse(trimmed); } catch (_) {}
+      }
+
+      if (jsonPayload) {
+        if (jsonPayload.success === false || jsonPayload.ok === false || jsonPayload.code === 0) {
+          const errMsg = String(jsonPayload.message || jsonPayload.msg || jsonPayload.toast || '发送失败').replace(/<[^>]+>/g, '').trim();
+          showToast(errMsg || '发送失败', 'error');
+          return { ok: false, reason: errMsg };
+        }
+        state.quickSendCooldownUntil = Date.now() + 5000;
+        const replyHtml = jsonPayload.reply && jsonPayload.reply.html;
+        if (replyHtml && isCurrent(post)) {
+          const fragDoc = parseHtmlToDoc(replyHtml);
+          const parsed = YaohuoParser.parseRepliesFromDoc(fragDoc, post.member.uid);
+          if (parsed.length) {
+            const existingFloors = new Set(post.replyList.map((r) => r.floor));
+            const newItems = parsed.filter((r) => !existingFloors.has(r.floor));
+            const merged = parsed.concat(post.replyList);
+            YaohuoParser.buildReplyTrees(post, merged);
+            post.totalReplies = Math.max(post.totalReplies + newItems.length, post.replyList.length);
+            renderCommentsOnly();
+            const rewardMsg = String(jsonPayload.toast || jsonPayload.message || '').replace(/<[^>]+>/g, '').trim();
+            showReplyRewardToast(parsed[0].floor, rewardMsg || label, jsonPayload);
+            return { ok: true, floor: parsed[0].floor };
+          }
+        }
+        const rewardMsg = String(jsonPayload.toast || jsonPayload.message || '').replace(/<[^>]+>/g, '').trim();
+        if (rewardMsg) showReplyRewardToast(jsonPayload.reply?.floor || '', rewardMsg, jsonPayload);
+        else showToast(`✓ ${label}`, 'success');
+        setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor), 700);
+        return { ok: true };
+      }
+
+      // 兼容传统 HTML 响应：提取错误或成功提示
+      const respDoc = parseHtmlToDoc(rawText);
+      const tipEl = respDoc.querySelector('.tip, .error, .warning, #retip, .content');
+      const tipText = (tipEl ? tipEl.textContent : respDoc.body?.textContent || '').replace(/\s+/g, ' ').trim();
+      const errMatch = tipText.match(/(说话太快[^。！!]*|请\d+秒后再[^。！!]*|不能重复[^。！!]*|内容不能为空[^。！!]*|已结帖[^。！!]*|已锁[^。！!]*|未登录[^。！!]*|请先登录[^。！!]*|权限不足[^。！!]*|字数[^。！!]*|回复失败[^。！!]*)/);
+      if (errMatch && !/回复成功|发表成功|成功！|获得/.test(tipText)) {
+        showToast(errMatch[1].trim(), 'error');
+        return { ok: false, reason: errMatch[1].trim() };
+      }
+
+      state.quickSendCooldownUntil = Date.now() + 5000;
+      const rewardMatch = tipText.match(/(回复成功[^！!。]*|获得[^！!。]*)/);
+      if (rewardMatch) showReplyRewardToast('', rewardMatch[1].trim(), null);
+      else showToast(`✓ ${label}`, 'success');
+      setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor), 750);
+      setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor), 2000);
+      return { ok: true };
+    } catch (err) {
+      showToast('网络异常，发送失败', 'error');
+      return { ok: false, reason: 'network' };
+    }
+  }
+
+  async function handlePlus1Click(key, floorNum) {
+    if (!key || state.plus1SentKeys.has(key)) return;
+    const target = state.post && state.post.byFloor ? state.post.byFloor.get(floorNum) : null;
+    if (!target) return;
+    const payload = extractRepeatablePayload(target);
+    if (!payload.ok) {
+      showToast('该楼层内容不支持 +1 复读', 'error');
+      return;
+    }
+
+    const selector = `[data-plus1-key="${key.replace(/["\\]/g, '\\$&')}"]`;
+    const allBtns = modalOverlay ? Array.from(modalOverlay.querySelectorAll(selector)) : [];
+    allBtns.forEach((b) => {
+      b.disabled = true;
+      b.classList.add('is-sending');
+      b.textContent = '…';
+    });
+
+    const res = await sendDirectReply(payload.ubb, {
+      replyTarget: null,
+      label: `已 +1 复读${payload.text ? `「${payload.text.slice(0, 14)}」` : '表情包'}`
+    });
+
+    if (res.ok) {
+      state.plus1SentKeys.add(key);
+      const freshBtns = modalOverlay ? Array.from(modalOverlay.querySelectorAll(selector)) : [];
+      freshBtns.forEach((b) => {
+        b.disabled = true;
+        b.classList.remove('is-sending');
+        b.classList.add('is-done');
+        b.textContent = '✓ 已+1';
+        const tools = b.closest('.yhn-author-tools');
+        if (tools) tools.classList.add('keep-visible');
+      });
+    } else {
+      allBtns.forEach((b) => {
+        if (!b.isConnected) return;
+        b.disabled = false;
+        b.classList.remove('is-sending');
+        b.textContent = '+1';
+      });
+    }
+  }
+
+  function stealCommentToQuickReply(floorNum) {
+    const target = state.post && state.post.byFloor ? state.post.byFloor.get(floorNum) : null;
+    if (!target) return;
+    const payload = extractRepeatablePayload(target);
+    if (!payload.ok) {
+      showToast('该楼层内容无法收进快捷回复', 'error');
+      return;
+    }
+    if (isQuickReplyStolen(payload)) {
+      showToast('快捷回复里已经有这条了', 'info');
+      return;
+    }
+    const newItem = normalizeQuickReplyItem({
+      text: payload.text,
+      ubb: payload.ubb,
+      thumb: payload.thumb
+    });
+    if (!newItem) return;
+    state.quickReplies.push(newItem);
+    saveQuickReplies(state.quickReplies);
+    updateQuickReplySlot();
+    if (modalOverlay) {
+      modalOverlay.querySelectorAll(`[data-steal-floor="${floorNum}"]`).forEach((btn) => {
+        btn.disabled = true;
+        btn.classList.add('is-stolen');
+        btn.textContent = '✓ 已偷';
+      });
+      const track = modalOverlay.querySelector('#yhn-qr-track');
+      if (track) setTimeout(() => { track.scrollLeft = track.scrollWidth; }, 40);
+    }
+    showToast(`已偷进快捷回复：${newItem.text || '[表情包]'}`, 'success');
+  }
+
+  function fillQuickReplyIntoEditor(ubbContent) {
+    const content = String(ubbContent || '').trim();
+    if (!content) return false;
+
+    let doc = null;
+    if (state.isStandalone) {
+      doc = document;
+    } else if (state.replyIframeEl && state.replyIframeEl.contentDocument && state.replyIframeEl.contentDocument.querySelector('form[name="f"]')) {
+      doc = state.replyIframeEl.contentDocument;
+    } else {
+      if (state.post) state.post._pendingQuickFill = content;
+      mountNativeReplyIframe();
+      scrollReplyBoxIntoFullView(true);
+      showToast('正在加载回复框，稍后自动填入…', 'info');
+      return false;
+    }
+
+    const root = state.isStandalone ? (document.getElementById('yhn-native-reply-mount') || doc) : doc;
+    const wys = root.querySelector('.ubb-wys');
+    const ta = root.querySelector('textarea[name="content"], textarea');
+    if (!wys && !ta) return false;
+
+    const getCur = () => {
+      if (ta && ta.value) return ta.value;
+      if (wys) return wys.textContent || '';
+      return '';
+    };
+    const curVal = getCur().trim();
+    let nextVal = content;
+    if (curVal) {
+      if (curVal === content) {
+        showToast('回复框已有相同内容', 'info');
+        if (!isMobileViewport()) focusReplyEditorNow();
+        return true;
+      }
+      nextVal = `${curVal} ${content}`;
+    }
+
+    if (ta) {
+      ta.value = nextVal;
+      try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {}
+      try { ta.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
+    }
+    if (wys) {
+      // 将 [img]url[/img] 转为可视化缩略图节点，同时保留文本，确保 UbbToolbar.js 双向同步不丢表情
+      const parts = nextVal.split(/(\[img\][^\[]+\[\/img\])/gi);
+      wys.innerHTML = '';
+      parts.forEach((part) => {
+        const m = part.match(/^\[img\](.+)\[\/img\]$/i);
+        if (m) {
+          const img = doc.createElement('img');
+          const rawUrl = m[1].trim();
+          img.src = /^face\//i.test(rawUrl) ? `/${rawUrl}` : rawUrl;
+          img.setAttribute('data-u', part);
+          img.className = 'ubbemoji';
+          img.style.maxHeight = '28px';
+          img.style.verticalAlign = 'middle';
+          wys.appendChild(img);
+        } else if (part) {
+          wys.appendChild(doc.createTextNode(part));
+        }
+      });
+      wys.classList.remove('is-empty');
+      try { wys.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {}
+    }
+
+    if (isMobileViewport()) {
+      // 移动端填入后不弹软键盘，直接露出「快速回复」按钮
+      blurActiveEditor(doc);
+      scrollReplyBoxIntoFullView(true);
+    } else {
+      const ed = wys || ta;
+      if (ed) {
+        try { ed.focus({ preventScroll: true }); } catch (_) { try { ed.focus(); } catch (__) {} }
+        if (ed === ta && typeof ta.setSelectionRange === 'function') {
+          try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (_) {}
+        } else if (ed === wys && doc.defaultView) {
+          try {
+            const range = doc.createRange();
+            range.selectNodeContents(wys);
+            range.collapse(false);
+            const sel = doc.defaultView.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+          } catch (_) {}
+        }
+      }
+    }
+    return true;
+  }
+
+  async function handleQuickReplyChipClick(idx, chipEl) {
+    const item = state.quickReplies[idx];
+    if (!item) return;
+
+    const baseUbb = String(item.ubb || item.text || '').trim();
+    if (!baseUbb) return;
+    const hasOwnMedia = /\[img\]/i.test(baseUbb) || !!item.thumb;
+    const appendEmoji = !hasOwnMedia && state.config.quickReplyRandomEmoji !== false;
+    const finalUbb = appendEmoji ? `${baseUbb} ${pickRandomYaohuoEmoji()}` : baseUbb;
+
+    if (state.config.quickReplyInstantSend) {
+      if (!chipEl || chipEl.classList.contains('is-sending')) return;
+      const origHtml = chipEl.innerHTML;
+      chipEl.classList.add('is-sending');
+      chipEl.textContent = '…';
+      const res = await sendDirectReply(finalUbb, {
+        replyTarget: state.replyTarget,
+        label: `快捷直发「${item.text || '表情包'}」`
+      });
+      if (!chipEl.isConnected) return;
+      chipEl.classList.remove('is-sending');
+      if (res.ok) {
+        if (state.replyTarget) {
+          state.replyTarget = null;
+          updateReplyBox();
+        }
+        chipEl.classList.add('is-sent');
+        chipEl.textContent = '✓ 已发';
+        setTimeout(() => {
+          if (chipEl.isConnected) {
+            chipEl.classList.remove('is-sent');
+            chipEl.innerHTML = origHtml;
+          }
+        }, 1200);
+      } else {
+        chipEl.innerHTML = origHtml;
+      }
+      return;
+    }
+
+    fillQuickReplyIntoEditor(finalUbb);
+  }
+
+  function renderQuickReplyBarHtml() {
+    if (state.config.enableQuickReply === false) return '';
+    if (!state.user.isLogin || !state.post || !state.post.actions || !state.post.actions.replyForm) return '';
+    const list = state.quickReplies || [];
+    const instant = !!state.config.quickReplyInstantSend;
+    const randEmoji = state.config.quickReplyRandomEmoji !== false;
+
+    const chipsHtml = list.map((item, idx) => {
+      const thumbHtml = item.thumb
+        ? `<img class="yhn-qr-chip-thumb" src="${escHtml(item.thumb)}" alt="" loading="lazy" />`
+        : '';
+      const label = item.text ? escHtml(item.text) : '表情包';
+      return `<button type="button" class="yhn-qr-chip" data-qr-idx="${idx}" title="${instant ? '点击直接发送' : '点击填入回复框'}">${thumbHtml}<span>${label}</span></button>`;
+    }).join('');
+
+    const editorHtml = state.qrEditorOpen ? `
+      <div class="yhn-qr-editor">
+        <div class="yhn-qr-add-row">
+          <input id="yhn-qr-new-input" class="yhn-qr-input" type="text" maxlength="60" placeholder="输入新的快捷回复（回车添加，最多 60 字）" />
+          <button type="button" class="yhn-qr-btn primary" data-qr-add="1">添加</button>
+        </div>
+        <div class="yhn-qr-manage-list">
+          ${list.map((item, idx) => `
+            <span class="yhn-qr-manage-item">
+              <span class="yhn-qr-manage-text" data-qr-edit="${idx}" title="点击修改文字">${item.thumb ? `<img class="yhn-qr-chip-thumb" src="${escHtml(item.thumb)}" alt="" />` : ''}${escHtml(item.text || '表情包')}</span>
+              <button type="button" class="yhn-qr-mini-act" data-qr-move="${idx}" data-dir="-1" title="左移" ${idx === 0 ? 'disabled' : ''}>←</button>
+              <button type="button" class="yhn-qr-mini-act" data-qr-move="${idx}" data-dir="1" title="右移" ${idx === list.length - 1 ? 'disabled' : ''}>→</button>
+              <button type="button" class="yhn-qr-mini-act del" data-qr-del="${idx}" title="删除">×</button>
+            </span>
+          `).join('')}
+        </div>
+        <div class="yhn-qr-switches">
+          <div class="yhn-qr-sw-group">
+            <span class="yhn-qr-sw-label" data-qr-toggle-cfg="quickReplyInstantSend">
+              <span class="yhn-switch ${instant ? 'active' : ''}"></span>
+              <span>点击直接发送</span>
+            </span>
+            <span class="yhn-qr-sw-label" data-qr-toggle-cfg="quickReplyRandomEmoji">
+              <span class="yhn-switch ${randEmoji ? 'active' : ''}"></span>
+              <span>附带随机表情</span>
+            </span>
+          </div>
+          <div class="yhn-qr-foot-btns">
+            <button type="button" class="yhn-qr-btn" data-qr-reset="1">恢复默认</button>
+            <button type="button" class="yhn-qr-btn primary" data-qr-done="1">完成</button>
+          </div>
+        </div>
+      </div>
+    ` : '';
+
+    return `
+      <div class="yhn-qr-wrap ${instant ? 'is-instant' : ''}">
+        ${instant ? `<span class="yhn-qr-mode-tag" title="已开启点击直接发送">⚡ 直发</span>` : ''}
+        <div class="yhn-qr-track-wrap">
+          <div id="yhn-qr-track" class="yhn-qr-track">${chipsHtml}</div>
+        </div>
+        <button type="button" class="yhn-qr-gear ${state.qrEditorOpen ? 'active' : ''}" data-qr-gear="1" title="自定义快捷回复与开关">⚙</button>
+      </div>
+      ${editorHtml}
+    `;
+  }
+
+  function updateQuickReplySlot() {
+    if (!modalOverlay) return;
+    const slot = modalOverlay.querySelector('#yhn-qr-slot');
+    if (slot) slot.innerHTML = renderQuickReplyBarHtml();
+  }
+
+  function addQuickReplyFromEditorInput() {
+    const inp = modalOverlay && modalOverlay.querySelector('#yhn-qr-new-input');
+    if (!inp) return;
+    const val = inp.value.trim().slice(0, 60);
+    if (!val) return;
+    const newItem = normalizeQuickReplyItem({ text: val });
+    if (!newItem) return;
+    if (state.quickReplies.some((q) => quickReplySig(q) === quickReplySig(newItem))) {
+      showToast('该快捷回复已存在', 'error');
+      return;
+    }
+    state.quickReplies.push(newItem);
+    saveQuickReplies(state.quickReplies);
+    updateQuickReplySlot();
+    const nextInp = modalOverlay && modalOverlay.querySelector('#yhn-qr-new-input');
+    if (nextInp && !isMobileViewport()) nextInp.focus();
+    showToast(`已添加「${val}」`, 'success');
+  }
+
   function replyHeading() {
     const target = state.replyTarget;
     return `<span>${target
@@ -2144,11 +2825,14 @@
         updateVoteSlot();
       }
     }
-    if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','groupDuplicateReplies','collapseEatMeatReplies','showToolbar','commentDisplayType','replyTimeFormat','redditLineMode'].includes(key)) {
+    if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','groupDuplicateReplies','collapseEatMeatReplies','enablePlus1','showToolbar','commentDisplayType','replyTimeFormat','redditLineMode'].includes(key)) {
       renderCommentsOnly();
       if (key === 'replyTimeFormat' && state.showRelation && state.relationTarget) {
         updateRelationPanel(state.relationTarget);
       }
+    }
+    if (['enableQuickReply', 'quickReplyInstantSend', 'quickReplyRandomEmoji'].includes(key)) {
+      updateQuickReplySlot();
     }
   }
 
@@ -2730,10 +3414,11 @@
             ${renderCommentBoxInnerHtml()}
           </div>
 
-          <!-- 底部回复框：100% 复用妖火原版回复框（独立页直接挂载原版 DOM；弹框页同源内嵌原版回复框并美化样式，绝不自动提交） -->
+          <!-- 底部回复框：100% 复用妖火原版回复框（独立页直接挂载原版 DOM；弹框页同源内嵌原版回复框并美化样式） -->
           ${state.user.isLogin && p.actions.replyForm ? `
             <div class="yhn-box yhn-reply-box ${state.isSticky ? 'sticky' : ''}">
               <div class="yhn-cell yhn-flex-between">${replyHeading()}</div>
+              <div id="yhn-qr-slot">${renderQuickReplyBarHtml()}</div>
               <div class="yhn-pad" id="yhn-reply-slot">
                 <div id="yhn-native-reply-mount"></div>
               </div>
@@ -3326,6 +4011,8 @@
     }
     state.bgFetchingPages = state.loadingMore = state.iframeSubmitted = false;
     state.showRelation = false;
+    state.qrEditorOpen = false;
+    state.plus1SentKeys.clear();
     state.relationTarget = state.replyTarget = state.replyIframeEl = null;
     state.replyIframeUrl = '';
     displayedRoots = [];
@@ -4996,6 +5683,11 @@ ${parts.scriptsHtml || ''}
             if (sticky) syncNativeReplyTargetInputs(sticky);
           } catch (_) {}
         }
+        if (state.post && state.post._pendingQuickFill) {
+          const pendingFill = state.post._pendingQuickFill;
+          state.post._pendingQuickFill = '';
+          setTimeout(() => fillQuickReplyIntoEditor(pendingFill), 60);
+        }
         if (state.post && state.post._wantReplyFocus) {
           setTimeout(() => {
             if (state.post && state.post._wantReplyFocus && focusReplyEditorNow()) {
@@ -6185,6 +6877,10 @@ ${parts.scriptsHtml || ''}
         <div class="yhn-row"><span>多图自动折叠为类 TG 宫格（支持灯箱切图）</span>${sw('autoCollapseImages', c.autoCollapseImages)}</div>
         <div class="yhn-row"><span>相同/复读回复自动聚合折叠（≥3条生效）</span>${sw('groupDuplicateReplies', c.groupDuplicateReplies)}</div>
         <div class="yhn-row"><span>派币帖自动折叠「吃肉」灌水回复</span>${sw('collapseEatMeatReplies', c.collapseEatMeatReplies)}</div>
+        <div class="yhn-row"><span>显示楼层「+1」复读与「偷」快捷回复按钮</span>${sw('enablePlus1', c.enablePlus1 !== false)}</div>
+        <div class="yhn-row"><span>回复框顶部显示快捷回复栏</span>${sw('enableQuickReply', c.enableQuickReply !== false)}</div>
+        <div class="yhn-row"><span>快捷回复点击直接发送</span>${sw('quickReplyInstantSend', !!c.quickReplyInstantSend)}</div>
+        <div class="yhn-row"><span>快捷回复自动附带随机表情</span>${sw('quickReplyRandomEmoji', c.quickReplyRandomEmoji !== false)}</div>
         <div class="yhn-row"><span>投票帖未投票时默认预览结果</span>${sw('voteAutoPreview', c.voteAutoPreview)}</div>
         <div class="yhn-row"><span>投票结果默认按票数从多到少排序</span>${sw('voteAutoSort', c.voteAutoSort)}</div>
         <div class="yhn-row"><span>打开帖子时自动刷新新回复</span>${sw('autoRefreshReplies', c.autoRefreshReplies)}</div>
@@ -8943,7 +9639,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
+      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -8986,6 +9682,108 @@ ${endNoticeStyle}</style>
           switchModalDeckTab(state.modalActiveIdx - 1);
         } else {
           closePostDetail();
+        }
+        return;
+      }
+      if (btn.dataset.plus1Key) {
+        stopEvent(e);
+        handlePlus1Click(btn.dataset.plus1Key, Number(btn.dataset.plus1Floor));
+        return;
+      }
+      if (btn.dataset.stealFloor) {
+        stopEvent(e);
+        stealCommentToQuickReply(Number(btn.dataset.stealFloor));
+        return;
+      }
+      if (btn.dataset.qrIdx !== undefined) {
+        stopEvent(e);
+        handleQuickReplyChipClick(Number(btn.dataset.qrIdx), btn);
+        return;
+      }
+      if (btn.dataset.qrGear) {
+        stopEvent(e);
+        state.qrEditorOpen = !state.qrEditorOpen;
+        updateQuickReplySlot();
+        if (state.qrEditorOpen && !isMobileViewport()) {
+          const inp = modalOverlay.querySelector('#yhn-qr-new-input');
+          if (inp) inp.focus();
+        }
+        return;
+      }
+      if (btn.dataset.qrDone) {
+        stopEvent(e);
+        state.qrEditorOpen = false;
+        updateQuickReplySlot();
+        return;
+      }
+      if (btn.dataset.qrAdd) {
+        stopEvent(e);
+        addQuickReplyFromEditorInput();
+        return;
+      }
+      if (btn.dataset.qrDel !== undefined) {
+        stopEvent(e);
+        const idx = Number(btn.dataset.qrDel);
+        if (idx >= 0 && idx < state.quickReplies.length) {
+          state.quickReplies.splice(idx, 1);
+          saveQuickReplies(state.quickReplies);
+          updateQuickReplySlot();
+          renderCommentsOnly();
+        }
+        return;
+      }
+      if (btn.dataset.qrMove !== undefined) {
+        stopEvent(e);
+        const idx = Number(btn.dataset.qrMove);
+        const targetIdx = idx + Number(btn.dataset.dir || 0);
+        if (idx >= 0 && targetIdx >= 0 && targetIdx < state.quickReplies.length) {
+          const tmp = state.quickReplies[idx];
+          state.quickReplies[idx] = state.quickReplies[targetIdx];
+          state.quickReplies[targetIdx] = tmp;
+          saveQuickReplies(state.quickReplies);
+          updateQuickReplySlot();
+        }
+        return;
+      }
+      if (btn.dataset.qrEdit !== undefined) {
+        stopEvent(e);
+        const idx = Number(btn.dataset.qrEdit);
+        const item = state.quickReplies[idx];
+        if (item) {
+          const updated = window.prompt('修改快捷回复文字：', item.text || '');
+          if (updated !== null) {
+            const clean = updated.trim().slice(0, 60);
+            if (clean || item.thumb) {
+              if (!item.thumb && item.ubb === item.text) delete item.ubb;
+              item.text = clean;
+              if (!item.ubb) item.ubb = clean;
+              saveQuickReplies(state.quickReplies);
+              updateQuickReplySlot();
+              renderCommentsOnly();
+            }
+          }
+        }
+        return;
+      }
+      if (btn.dataset.qrReset) {
+        stopEvent(e);
+        state.quickReplies = DEFAULT_QUICK_REPLIES.map((x) => ({ ...x }));
+        saveQuickReplies(state.quickReplies);
+        updateQuickReplySlot();
+        renderCommentsOnly();
+        showToast('已恢复默认 8 条快捷回复', 'success');
+        return;
+      }
+      if (btn.dataset.qrToggleCfg) {
+        stopEvent(e);
+        const key = btn.dataset.qrToggleCfg;
+        state.config[key] = !state.config[key];
+        saveConfig(state.config);
+        updateQuickReplySlot();
+        if (key === 'quickReplyInstantSend') {
+          showToast(state.config[key] ? '⚡ 已开启快捷回复「点击直接发送」' : '已切换为「点击填入回复框」', 'info');
+        } else if (key === 'quickReplyRandomEmoji') {
+          showToast(state.config[key] ? '🎲 已开启「快捷回复附带随机表情」' : '已关闭随机表情', 'info');
         }
         return;
       }
@@ -9124,8 +9922,15 @@ ${endNoticeStyle}</style>
       }
     });
 
-    // 弹框内楼层跳转回车 / ESC 关闭气泡
+    // 弹框内楼层跳转回车 / ESC 关闭气泡 / 快捷回复回车添加
     modalOverlay.addEventListener('keydown', (e) => {
+      if (e.target && e.target.id === 'yhn-qr-new-input') {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addQuickReplyFromEditorInput();
+        }
+        return;
+      }
       if (e.target.classList.contains('yhn-jump-input')) {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -9237,6 +10042,15 @@ ${endNoticeStyle}</style>
     modalOverlay.addEventListener('pointerup', finishMbScrubDrag);
     modalOverlay.addEventListener('touchend', finishMbScrubDrag, { passive: true });
     modalOverlay.addEventListener('pointercancel', finishMbScrubDrag);
+
+    // PC 端滚轮横向滚动快捷回复栏
+    modalOverlay.addEventListener('wheel', (e) => {
+      const track = e.target && e.target.closest && e.target.closest('#yhn-qr-track');
+      if (track && Math.abs(e.deltaY) > Math.abs(e.deltaX) && track.scrollWidth > track.clientWidth) {
+        e.preventDefault();
+        track.scrollLeft += e.deltaY;
+      }
+    }, { passive: false });
 
     // 划词 Base64 解码
     modalOverlay.addEventListener('mouseup', (e) => {
@@ -12766,6 +13580,336 @@ ${endNoticeStyle}</style>
     .yhn-dup-row:last-child { border-bottom: none; }
     .yhn-dup-row .yhn-floor { margin-left: auto; }
     .yhn-dup-reply { font-size: 12px; padding: 1px 6px; }
+
+    /* +1 复读按钮、偷词按钮与快捷回复栏 */
+    .yhn-author-tools.keep-visible { opacity: 1 !important; visibility: visible !important; }
+    .yhn-steal-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 21px;
+      padding: 0 7px;
+      border-radius: 999px;
+      border: 1px dashed var(--yhn-border);
+      background: transparent;
+      color: var(--yhn-text-muted);
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1;
+      cursor: pointer;
+      user-select: none;
+      touch-action: manipulation;
+      transition: all 0.14s ease;
+      flex-shrink: 0;
+    }
+    .yhn-steal-btn:hover:not(:disabled) {
+      border-style: solid;
+      border-color: #d97706;
+      background: rgba(217, 119, 6, 0.12);
+      color: #d97706;
+    }
+    #yh-next-app.yhn-dark .yhn-steal-btn:hover:not(:disabled),
+    #yh-next-app.yhn-dark .yhn-steal-btn.is-stolen {
+      border-color: rgba(251, 191, 36, 0.35);
+      background: rgba(251, 191, 36, 0.16);
+      color: #fbbf24;
+    }
+    .yhn-steal-btn.is-stolen {
+      border-style: solid;
+      border-color: transparent;
+      background: rgba(217, 119, 6, 0.12);
+      color: #d97706;
+      cursor: default;
+    }
+    .yhn-plus1-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 21px;
+      min-width: 32px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text-sub);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1;
+      cursor: pointer;
+      user-select: none;
+      touch-action: manipulation;
+      font-variant-numeric: tabular-nums;
+      transition: transform 0.12s ease, background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+      flex-shrink: 0;
+    }
+    .yhn-plus1-btn:hover:not(:disabled) {
+      border-color: var(--yhn-primary);
+      background: rgba(37, 99, 235, 0.10);
+      color: var(--yhn-primary);
+    }
+    .yhn-plus1-btn:active:not(:disabled) { transform: scale(0.94); }
+    .yhn-plus1-btn.is-sending {
+      opacity: 0.72;
+      cursor: wait;
+      border-color: var(--yhn-primary);
+      color: var(--yhn-primary);
+    }
+    .yhn-plus1-btn.is-done {
+      border-color: transparent;
+      background: rgba(22, 163, 74, 0.12);
+      color: #16a34a;
+      cursor: default;
+    }
+    #yh-next-app.yhn-dark .yhn-plus1-btn.is-done {
+      background: rgba(34, 197, 94, 0.16);
+      color: #22c55e;
+    }
+    .yhn-plus1-btn.in-dup {
+      border-color: transparent;
+      background: rgba(37, 99, 235, 0.10);
+      color: var(--yhn-primary);
+      padding: 0 9px;
+    }
+    .yhn-plus1-btn.in-dup:hover:not(:disabled) {
+      background: rgba(37, 99, 235, 0.18);
+    }
+    .yhn-plus1-btn.in-dup.is-done {
+      background: rgba(22, 163, 74, 0.12);
+      color: #16a34a;
+    }
+    #yh-next-app.yhn-dark .yhn-plus1-btn.in-dup.is-done {
+      background: rgba(34, 197, 94, 0.16);
+      color: #22c55e;
+    }
+
+    /* 快捷回复单行胶囊栏 */
+    .yhn-qr-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-bottom: 1px solid var(--yhn-border);
+      background: var(--yhn-card);
+    }
+    .yhn-qr-mode-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+      background: rgba(217, 119, 6, 0.12);
+      color: #d97706;
+    }
+    #yh-next-app.yhn-dark .yhn-qr-mode-tag {
+      background: rgba(251, 191, 36, 0.16);
+      color: #fbbf24;
+    }
+    .yhn-qr-track-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+    }
+    .yhn-qr-track {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      scroll-behavior: smooth;
+      padding-right: 18px;
+    }
+    .yhn-qr-track::-webkit-scrollbar { display: none; }
+    .yhn-qr-track-wrap::after {
+      content: "";
+      position: absolute;
+      top: 0; right: 0; bottom: 0;
+      width: 24px;
+      pointer-events: none;
+      background: linear-gradient(90deg, transparent, var(--yhn-card));
+    }
+    .yhn-qr-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text-sub);
+      font-size: 12px;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+      flex-shrink: 0;
+      touch-action: manipulation;
+      transition: transform 0.12s ease, border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+    }
+    .yhn-qr-wrap.is-instant .yhn-qr-chip {
+      border-color: rgba(217, 119, 6, 0.30);
+    }
+    .yhn-qr-chip:hover {
+      border-color: var(--yhn-primary);
+      background: rgba(37, 99, 235, 0.10);
+      color: var(--yhn-primary);
+    }
+    .yhn-qr-chip:active { transform: scale(0.95); }
+    .yhn-qr-chip.is-sending { opacity: 0.65; pointer-events: none; }
+    .yhn-qr-chip.is-sent {
+      border-color: transparent;
+      background: rgba(22, 163, 74, 0.12);
+      color: #16a34a;
+    }
+    #yh-next-app.yhn-dark .yhn-qr-chip.is-sent {
+      background: rgba(34, 197, 94, 0.16);
+      color: #22c55e;
+    }
+    .yhn-qr-chip-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      object-fit: contain;
+      flex-shrink: 0;
+    }
+    .yhn-qr-gear {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text-sub);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      font-size: 13px;
+      padding: 0;
+      transition: all 0.14s ease;
+    }
+    .yhn-qr-gear:hover,
+    .yhn-qr-gear.active {
+      border-color: var(--yhn-primary);
+      background: rgba(37, 99, 235, 0.10);
+      color: var(--yhn-primary);
+    }
+    .yhn-qr-editor {
+      padding: 10px 14px;
+      background: var(--yhn-card-alt);
+      border-bottom: 1px solid var(--yhn-border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .yhn-qr-add-row { display: flex; gap: 6px; }
+    .yhn-qr-input {
+      flex: 1;
+      min-width: 0;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+      font-size: 12px;
+      outline: none;
+    }
+    .yhn-qr-input:focus { border-color: var(--yhn-primary); }
+    .yhn-qr-btn {
+      height: 28px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card);
+      color: var(--yhn-text-sub);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.14s ease;
+    }
+    .yhn-qr-btn:hover { border-color: var(--yhn-primary); color: var(--yhn-primary); }
+    .yhn-qr-btn.primary {
+      background: var(--yhn-primary);
+      border-color: var(--yhn-primary);
+      color: #fff;
+    }
+    .yhn-qr-btn.primary:hover { opacity: 0.9; color: #fff; }
+    .yhn-qr-manage-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .yhn-qr-manage-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px 6px 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card);
+      font-size: 12px;
+      color: var(--yhn-text);
+    }
+    .yhn-qr-manage-text {
+      cursor: pointer;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .yhn-qr-manage-text:hover { color: var(--yhn-primary); text-decoration: underline; }
+    .yhn-qr-mini-act {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: var(--yhn-text-muted);
+      font-size: 11px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+    .yhn-qr-mini-act:disabled { opacity: 0.3; cursor: default; }
+    .yhn-qr-mini-act:hover:not(:disabled) { background: var(--yhn-card-alt); color: var(--yhn-primary); }
+    .yhn-qr-mini-act.del:hover { color: #ef4444; }
+    .yhn-qr-switches {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--yhn-border);
+    }
+    .yhn-qr-sw-group { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+    .yhn-qr-sw-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--yhn-text-sub);
+      cursor: pointer;
+      user-select: none;
+    }
+    .yhn-qr-foot-btns { display: flex; align-items: center; gap: 6px; }
+    @media (max-width: 640px) {
+      .yhn-qr-wrap { padding: 7px 10px; }
+      .yhn-qr-chip { height: 28px; padding: 0 11px; }
+      .yhn-qr-editor { padding: 10px; }
+      .yhn-plus1-btn, .yhn-steal-btn { height: 24px; padding: 0 9px; }
+    }
     .yhn-eat-summary {
       font-size: 12px;
       padding: 2px 9px;
