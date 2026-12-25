@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.13-beta.11
+// @version      1.11.13-beta.12
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13-beta.11';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13-beta.12';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1057,11 +1057,23 @@
 
   function showToast(text, type = 'info') {
     if (!toastBox) return;
+    // 同类普通提示直接替换，避免连续操作堆叠遮挡视线
+    toastBox.querySelectorAll('.yhn-msg').forEach((old) => old.remove());
+    const iconMap = {
+      success: '<svg width="11" height="11" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M2.6 7.4L5.6 10.4L11.4 3.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      warning: '<svg width="11" height="11" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M7 3.2V7.8M7 10.5H7.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+      error: '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M2.2 2.2L7.8 7.8M7.8 2.2L2.2 7.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+      info: '<svg width="11" height="11" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M7 6.2V10.6M7 3.6H7.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>'
+    };
+    const kind = iconMap[type] ? type : 'info';
     const el = document.createElement('div');
-    el.className = `yhn-msg ${type}`;
-    el.textContent = text;
+    el.className = `yhn-msg ${kind}`;
+    el.innerHTML = `<span class="yhn-msg-icon">${iconMap[kind]}</span><span class="yhn-msg-text">${escHtml(text)}</span>`;
     toastBox.appendChild(el);
-    setTimeout(() => el.remove(), 3000);
+    setTimeout(() => {
+      el.classList.add('is-leaving');
+      setTimeout(() => el.remove(), 220);
+    }, 2200);
   }
 
   function parseReplyRewards(rawText = '', payload = null) {
@@ -5804,7 +5816,6 @@ ${parts.scriptsHtml || ''}
           syncFavToolbarBtn(post);
 
           if (categories.length > 0 && post.favMeta.favId) {
-            if (r.code !== 'REPEAT') showToast('已收藏，可选择分类', 'success');
             openFavPicker(post, modalOverlay && modalOverlay.querySelector('[data-toggle-fav]'));
             return;
           }
@@ -14649,19 +14660,76 @@ ${endNoticeStyle}</style>
     }
     .yhn-b64-res { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 
-    .yhn-msgs {
-      position: fixed; left: 0; right: 0; margin: 0 auto; width: max-content; bottom: 24px; z-index: 100100;
-      display: flex; flex-direction: column; gap: 8px; pointer-events: none; max-width: 90vw;
-    }
-    .yhn-msg { padding: 9px 18px; border-radius: 8px; color: #fff; font-size: 13px; box-shadow: var(--yhn-shadow); background: #3370ff; text-align: center; word-break: break-word; }
-    .yhn-msg.success { background: #16a34a; }
-    .yhn-msg.warning { background: #d97706; }
-    .yhn-msg.error { background: #dc2626; }
-    /* 回帖成功奖励毛玻璃胶囊（经验+30 / 妖晶+xx 美化展示） */
-    @keyframes yhnRewardIn {
-      0% { opacity: 0; transform: translateY(14px) scale(0.94); }
+    /* 统一 iOS 18 顶部悬浮毛玻璃 HUD 提示（永不遮挡底部抽屉、工具条与评论框） */
+    @keyframes yhnToastTopIn {
+      0% { opacity: 0; transform: translateY(-12px) scale(0.95); }
       100% { opacity: 1; transform: translateY(0) scale(1); }
     }
+    .yhn-msgs {
+      position: fixed;
+      left: 0;
+      right: 0;
+      top: calc(16px + env(safe-area-inset-top, 0px));
+      margin: 0 auto;
+      width: max-content;
+      max-width: calc(100vw - 32px);
+      z-index: 100100;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .yhn-msg {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 15px 8px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      border: 0.5px solid rgba(60, 60, 67, 0.12);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.05);
+      color: #1c1c1e;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.35;
+      text-align: left;
+      word-break: break-word;
+      animation: yhnToastTopIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    #yh-next-app.yhn-dark .yhn-msg {
+      background: rgba(36, 36, 40, 0.92);
+      border-color: rgba(255, 255, 255, 0.12);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.22);
+      color: #f5f5f7;
+    }
+    .yhn-msg.is-leaving {
+      opacity: 0;
+      transform: translateY(-8px) scale(0.96);
+    }
+    .yhn-msg-icon {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      flex-shrink: 0;
+      background: #007aff;
+    }
+    .yhn-msg.success .yhn-msg-icon { background: #34c759; }
+    .yhn-msg.warning .yhn-msg-icon { background: #ff9500; }
+    .yhn-msg.error .yhn-msg-icon { background: #ff3b30; }
+    #yh-next-app.yhn-dark .yhn-msg.info .yhn-msg-icon { background: #0a84ff; }
+    #yh-next-app.yhn-dark .yhn-msg.success .yhn-msg-icon { background: #30d158; }
+    #yh-next-app.yhn-dark .yhn-msg.warning .yhn-msg-icon { background: #ff9f0a; }
+    #yh-next-app.yhn-dark .yhn-msg.error .yhn-msg-icon { background: #ff453a; }
+    .yhn-msg-text { min-width: 0; }
+    /* 回帖成功奖励毛玻璃胶囊（经验+30 / 妖晶+xx 美化展示） */
     .yhn-reward-toast {
       display: inline-flex;
       align-items: center;
@@ -14670,20 +14738,20 @@ ${endNoticeStyle}</style>
       gap: 7px;
       padding: 8px 14px 8px 10px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.90);
-      backdrop-filter: blur(18px) saturate(160%);
-      -webkit-backdrop-filter: blur(18px) saturate(160%);
-      border: 1px solid rgba(15, 23, 42, 0.08);
-      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.06);
-      color: #0f172a;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      border: 0.5px solid rgba(60, 60, 67, 0.12);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.05);
+      color: #1c1c1e;
       font-size: 13px;
       line-height: 1.3;
-      animation: yhnRewardIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
-      transition: opacity 0.24s ease, transform 0.24s ease;
+      animation: yhnToastTopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition: opacity 0.22s ease, transform 0.22s ease;
     }
     .yhn-reward-toast.is-leaving {
       opacity: 0;
-      transform: translateY(-6px) scale(0.96);
+      transform: translateY(-8px) scale(0.96);
     }
     #yh-next-app.yhn-dark .yhn-reward-toast {
       background: rgba(28, 32, 42, 0.88);
