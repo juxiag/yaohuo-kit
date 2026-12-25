@@ -4254,7 +4254,7 @@
         }
         .ubb-bar,
         .ubb-toolbar {
-          background: ${t.card} !important;
+          background: ${t.sidebar} !important;
           border-bottom: 1px solid ${t.border} !important;
           border-radius: 12px 12px 0 0 !important;
           padding: 5px 10px !important;
@@ -10757,8 +10757,12 @@ ${endNoticeStyle}</style>
       background-color: var(--yhn-site-bg) !important;
       color: var(--yhn-site-fg) !important;
     }
-    /* 1. 全站所有内容区、顶栏、导航条、标题栏与列表行统一纯平 --yhn-site-bg，彻底零斑马纹、零杂色块 */
+    /* 1. 全站主画布统一纯平 --yhn-site-bg，彻底零斑马纹（.line1 与 .line2 完全同色，仅靠极细分割线分隔） */
     html.yhn-site-theme .logo:not(#yh-next-app *),
+    html.yhn-site-theme .top:not(#yh-next-app *),
+    html.yhn-site-theme .top1:not(#yh-next-app *),
+    html.yhn-site-theme .top2:not(#yh-next-app *),
+    html.yhn-site-theme .head:not(#yh-next-app *),
     html.yhn-site-theme .list:not(#yh-next-app *),
     html.yhn-site-theme .listdata:not(#yh-next-app *),
     html.yhn-site-theme .line1:not(#yh-next-app *),
@@ -10767,47 +10771,60 @@ ${endNoticeStyle}</style>
     html.yhn-site-theme .search:not(#yh-next-app *),
     html.yhn-site-theme .showpage:not(#yh-next-app *),
     html.yhn-site-theme .favlist-page:not(#yh-next-app *),
-    html.yhn-site-theme .modern-list-items:not(#yh-next-app *),
-    html.yhn-site-theme .modern-list-item:not(#yh-next-app *),
-    html.yhn-site-theme .top:not(#yh-next-app *),
-    html.yhn-site-theme .top1:not(#yh-next-app *),
-    html.yhn-site-theme .top2:not(#yh-next-app *),
-    html.yhn-site-theme .head:not(#yh-next-app *),
+    html.yhn-site-theme .bt:not(#yh-next-app *),
+    html.yhn-site-theme .bt1:not(#yh-next-app *),
+    html.yhn-site-theme .bt2:not(#yh-next-app *) {
+      background-color: var(--yhn-site-bg) !important;
+      background-image: none !important;
+      border-color: var(--yhn-site-border) !important;
+    }
+    html.yhn-site-theme .top2:not(#yh-next-app *) {
+      border-bottom: 1px solid var(--yhn-site-border) !important;
+    }
+    html.yhn-site-theme .listdata:not(#yh-next-app *),
+    html.yhn-site-theme .line1:not(#yh-next-app *),
+    html.yhn-site-theme .line2:not(#yh-next-app *) {
+      border-bottom: 1px solid var(--yhn-site-border) !important;
+    }
+    /* 2. 仅真正的「结构标题栏 / 导航条」使用轻盈 1 阶微层 --yhn-site-sidebar + 细边框，建立清晰空间层次 */
     html.yhn-site-theme .daohang:not(#yh-next-app *),
     html.yhn-site-theme .menu:not(#yh-next-app *),
     html.yhn-site-theme .nav:not(#yh-next-app *),
     html.yhn-site-theme .title:not(#yh-next-app *),
     html.yhn-site-theme .subtitle:not(#yh-next-app *),
-    html.yhn-site-theme .bt:not(#yh-next-app *),
-    html.yhn-site-theme .bt1:not(#yh-next-app *),
-    html.yhn-site-theme .bt2:not(#yh-next-app *),
     html.yhn-site-theme .tip:not(#yh-next-app *),
     html.yhn-site-theme .myinfo:not(#yh-next-app *),
     html.yhn-site-theme .welcome:not(#yh-next-app *),
     html.yhn-site-theme .modern-bar:not(#yh-next-app *),
     html.yhn-site-theme .fav-cats:not(#yh-next-app *),
     html.yhn-site-theme .fav-switch:not(#yh-next-app *),
+    html.yhn-site-theme .favlist-footer:not(#yh-next-app *) {
+      background-color: var(--yhn-site-sidebar) !important;
+      background-image: none !important;
+      color: var(--yhn-site-fg) !important;
+      border-color: var(--yhn-site-border) !important;
+    }
+    html.yhn-site-theme .title:not(#yh-next-app *),
+    html.yhn-site-theme .subtitle:not(#yh-next-app *) {
+      border-top: 1px solid var(--yhn-site-border) !important;
+      border-bottom: 1px solid var(--yhn-site-border) !important;
+      font-weight: 600 !important;
+    }
+    /* Modern 新版页真实卡片容器轻浮于 --yhn-site-bg 之上 */
+    html.yhn-site-theme .modern-list-items:not(#yh-next-app *),
+    html.yhn-site-theme .modern-list-item:not(#yh-next-app *),
     html.yhn-site-theme .modern-search-form:not(#yh-next-app *),
     html.yhn-site-theme .modern-pagination:not(#yh-next-app *),
-    html.yhn-site-theme .favlist-footer:not(#yh-next-app *),
     html.yhn-site-theme .favcat-list:not(#yh-next-app *),
     html.yhn-site-theme .favcat-item:not(#yh-next-app *),
     html.yhn-site-theme .myfile-card:not(#yh-next-app *) {
-      background-color: var(--yhn-site-bg) !important;
-      background-image: none !important;
+      background-color: var(--yhn-site-card) !important;
+      color: var(--yhn-site-fg) !important;
       border-color: var(--yhn-site-border) !important;
     }
     html.yhn-site-theme .top:not(#yh-next-app *),
     html.yhn-site-theme .top1:not(#yh-next-app *),
-    html.yhn-site-theme .top2:not(#yh-next-app *),
-    html.yhn-site-theme .daohang:not(#yh-next-app *),
-    html.yhn-site-theme .menu:not(#yh-next-app *),
-    html.yhn-site-theme .nav:not(#yh-next-app *),
-    html.yhn-site-theme .title:not(#yh-next-app *),
-    html.yhn-site-theme .subtitle:not(#yh-next-app *),
-    html.yhn-site-theme .welcome:not(#yh-next-app *),
-    html.yhn-site-theme .modern-bar:not(#yh-next-app *),
-    html.yhn-site-theme .myfile-card:not(#yh-next-app *) {
+    html.yhn-site-theme .top2:not(#yh-next-app *) {
       color: var(--yhn-site-fg) !important;
     }
     html.yhn-site-theme .list:not(#yh-next-app *),
@@ -16489,10 +16506,14 @@ ${endNoticeStyle}</style>
       color: var(--yhn-text-sub) !important;
       border-left: 3px solid var(--yhn-primary) !important;
     }
-    /* 帖子工具栏与卡片共用纯平 --yhn-card，去掉脏灰/土黄横条；Reddit 引导线走主题色系 */
+    /* 帖子工具栏用极轻 1 阶 --yhn-sidebar 与正文区自然分层，卡片主体 --yhn-card 浮于画布之上；Reddit 引导线走主题色系 */
     #yh-next-app .yhn-toolbar {
-      background: var(--yhn-card) !important;
+      background: var(--yhn-sidebar) !important;
       border-top: 1px solid var(--yhn-border);
+    }
+    #yh-next-app .yhn-banner {
+      background: var(--yhn-well);
+      border: 1px solid var(--yhn-border);
     }
     #yh-next-app.yhn-style-reddit {
       --yhn-rd-line: var(--yhn-guide);
