@@ -6450,14 +6450,23 @@ ${parts.scriptsHtml || ''}
         const n = parseInt(countEl.textContent, 10);
         if (!isNaN(n)) return Math.max(0, n);
       }
-      const links = document.querySelectorAll('a[href*="/bbs/messagelist.aspx"]');
-      for (const a of links) {
-        if (a.closest('#yh-next-app')) continue;
-        const txt = (a.textContent || '').trim();
-        const m = txt.match(/[(（](\d+)[)）]/) || txt.match(/(?:新消息|未读|信箱|飞鸽)[^\d]{0,3}(\d+)/);
+      // 优先精准识别妖火经典页/列表页顶部的「收到X封飞鸽传书」提醒条（数字在「飞鸽」之前！）
+      const bannerNodes = document.querySelectorAll('.newMessage, a[href*="/bbs/messagelist.aspx"]');
+      for (const el of bannerNodes) {
+        if (el.closest('#yh-next-app')) continue;
+        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!txt) continue;
+        const m =
+          txt.match(/收到\s*(\d+)\s*(?:封|条)?\s*(?:飞鸽|新消息|短消息|站内信)/) ||
+          txt.match(/(\d+)\s*(?:封|条)\s*(?:飞鸽|未读|新消息)/) ||
+          txt.match(/[(（]\s*(\d+)\s*[)）]/) ||
+          txt.match(/(?:新消息|未读|信箱|飞鸽)[^\d]{0,3}(\d+)/);
         if (m) {
           const n = parseInt(m[1], 10);
-          if (!isNaN(n)) return Math.max(0, n);
+          if (!isNaN(n) && n > 0) return n;
+        }
+        if (el.classList && el.classList.contains('newMessage') && /飞鸽|新消息|未读/.test(txt)) {
+          return 1;
         }
       }
       const cached = JSON.parse(sessionStorage.getItem(INBOX_UNREAD_SESSION_KEY) || 'null');
@@ -6472,20 +6481,28 @@ ${parts.scriptsHtml || ''}
     const n = Math.max(0, Number(count) || 0);
     state.inboxUnread = n;
     try { sessionStorage.setItem(INBOX_UNREAD_SESSION_KEY, JSON.stringify({ n, ts: Date.now() })); } catch (_) {}
-    if (!bottomNavBar) return;
-    bottomNavBar.querySelectorAll('[data-dock-inbox]').forEach((el) => {
-      let badge = el.querySelector('.yhn-dock-badge');
-      if (n > 0) {
-        if (!badge) {
-          badge = document.createElement('span');
-          badge.className = 'yhn-dock-badge';
-          el.appendChild(badge);
+    const scope = appRoot || bottomNavBar;
+    if (scope) {
+      scope.querySelectorAll('[data-dock-inbox]').forEach((el) => {
+        let badge = el.querySelector('.yhn-dock-badge');
+        if (n > 0) {
+          if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'yhn-dock-badge';
+            el.appendChild(badge);
+          }
+          badge.textContent = n > 99 ? '99+' : String(n);
+        } else if (badge) {
+          badge.remove();
         }
-        badge.textContent = n > 99 ? '99+' : String(n);
-      } else if (badge) {
-        badge.remove();
-      }
-    });
+      });
+    }
+    // 当用户在弹框里把未读清零后，顺手隐藏原站顶部的旧「收到X封飞鸽传书」提示条
+    if (n === 0) {
+      document.querySelectorAll('.newMessage').forEach((el) => {
+        if (!el.closest('#yh-next-app')) el.style.display = 'none';
+      });
+    }
   }
 
   function parseInboxListDoc(doc, types) {
