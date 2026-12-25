@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.1
+// @version      1.11.16-beta.2
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.1';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.2';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1716,13 +1716,13 @@
     const plus1Done = state.plus1SentKeys.has(plus1Key);
     const stolenDone = repeatCheck.ok && isQuickReplyStolen(repeatCheck);
     const stealBtnHtml = repeatCheck.ok
-      ? `<button type="button" class="yhn-steal-btn ${stolenDone ? 'is-stolen' : ''}" data-steal-floor="${c.floor}" ${stolenDone ? 'disabled' : ''} title="${stolenDone ? '已在快捷回复中' : '收到我的快捷回复'}">${stolenDone ? '✓ 已偷' : '偷'}</button>`
+      ? `<button type="button" class="yhn-steal-btn ${stolenDone ? 'is-stolen' : ''}" data-steal-floor="${c.floor}" ${stolenDone ? 'disabled' : ''} title="${stolenDone ? '已在快捷回复中' : '收到我的快捷回复'}">${stolenDone ? `${QR_ICON_CHECK}<span>已偷</span>` : `${QR_ICON_STEAL}<span>偷</span>`}</button>`
       : '';
     const plus1BtnHtml = repeatCheck.ok
-      ? `<button type="button" class="yhn-plus1-btn ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '直接发送同样回复'}">${plus1Done ? '✓ 已+1' : '+1'}</button>`
+      ? `<button type="button" class="yhn-plus1-btn ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '直接发送同样回复'}">${plus1Done ? `${QR_ICON_CHECK}<span>已+1</span>` : '+1'}</button>`
       : '';
     const dupPlus1BtnHtml = repeatCheck.ok
-      ? `<button type="button" class="yhn-plus1-btn in-dup ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '直接发送同样回复'}">${plus1Done ? '✓ 已+1' : '+1'}</button>`
+      ? `<button type="button" class="yhn-plus1-btn in-dup ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '直接发送同样回复'}">${plus1Done ? `${QR_ICON_CHECK}<span>已+1</span>` : '+1'}</button>`
       : '';
     let dupBarHtml = '';
     if (!collapsed && dupItems.length) {
@@ -2112,6 +2112,14 @@
   }
 
   // ==================== +1 复读机直发、偷词 & 自定义快捷回复 ====================
+  const QR_ICON_BOLT = '<svg class="yhn-qr-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>';
+  const QR_ICON_GEAR = '<svg class="yhn-qr-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>';
+  const QR_ICON_CHECK = '<svg class="yhn-qr-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+  const QR_ICON_STEAL = '<svg class="yhn-qr-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>';
+  const QR_ICON_LEFT = '<svg class="yhn-qr-ico xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>';
+  const QR_ICON_RIGHT = '<svg class="yhn-qr-ico xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>';
+  const QR_ICON_CLOSE = '<svg class="yhn-qr-ico xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
+
   function isCurrentUserComment(c) {
     if (!c || !state.user || !state.user.isLogin) return false;
     if (state.user.uid && c.uid && String(state.user.uid) === String(c.uid)) return true;
@@ -2387,7 +2395,7 @@
         }
         const rewardMsg = String(jsonPayload.toast || jsonPayload.message || '').replace(/<[^>]+>/g, '').trim();
         if (rewardMsg) showReplyRewardToast(jsonPayload.reply?.floor || '', rewardMsg, jsonPayload);
-        else showToast(`✓ ${label}`, 'success');
+        else showToast(label, 'success');
         setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor), 700);
         return { ok: true };
       }
@@ -2405,7 +2413,7 @@
       state.quickSendCooldownUntil = Date.now() + 5000;
       const rewardMatch = tipText.match(/(回复成功[^！!。]*|获得[^！!。]*)/);
       if (rewardMatch) showReplyRewardToast('', rewardMatch[1].trim(), null);
-      else showToast(`✓ ${label}`, 'success');
+      else showToast(label, 'success');
       setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor), 750);
       setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor), 2000);
       return { ok: true };
@@ -2445,7 +2453,7 @@
         b.disabled = true;
         b.classList.remove('is-sending');
         b.classList.add('is-done');
-        b.textContent = '✓ 已+1';
+        b.innerHTML = `${QR_ICON_CHECK}<span>已+1</span>`;
         const tools = b.closest('.yhn-author-tools');
         if (tools) tools.classList.add('keep-visible');
       });
@@ -2484,7 +2492,7 @@
       modalOverlay.querySelectorAll(`[data-steal-floor="${floorNum}"]`).forEach((btn) => {
         btn.disabled = true;
         btn.classList.add('is-stolen');
-        btn.textContent = '✓ 已偷';
+        btn.innerHTML = `${QR_ICON_CHECK}<span>已偷</span>`;
       });
       const track = modalOverlay.querySelector('#yhn-qr-track');
       if (track) setTimeout(() => { track.scrollLeft = track.scrollWidth; }, 40);
@@ -2610,7 +2618,7 @@
           updateReplyBox();
         }
         chipEl.classList.add('is-sent');
-        chipEl.textContent = '✓ 已发';
+        chipEl.innerHTML = `${QR_ICON_CHECK}<span>已发</span>`;
         setTimeout(() => {
           if (chipEl.isConnected) {
             chipEl.classList.remove('is-sent');
@@ -2651,9 +2659,9 @@
           ${list.map((item, idx) => `
             <span class="yhn-qr-manage-item">
               <span class="yhn-qr-manage-text" data-qr-edit="${idx}" title="点击修改文字">${item.thumb ? `<img class="yhn-qr-chip-thumb" src="${escHtml(item.thumb)}" alt="" />` : ''}${escHtml(item.text || '表情包')}</span>
-              <button type="button" class="yhn-qr-mini-act" data-qr-move="${idx}" data-dir="-1" title="左移" ${idx === 0 ? 'disabled' : ''}>←</button>
-              <button type="button" class="yhn-qr-mini-act" data-qr-move="${idx}" data-dir="1" title="右移" ${idx === list.length - 1 ? 'disabled' : ''}>→</button>
-              <button type="button" class="yhn-qr-mini-act del" data-qr-del="${idx}" title="删除">×</button>
+              <button type="button" class="yhn-qr-mini-act" data-qr-move="${idx}" data-dir="-1" title="左移" ${idx === 0 ? 'disabled' : ''}>${QR_ICON_LEFT}</button>
+              <button type="button" class="yhn-qr-mini-act" data-qr-move="${idx}" data-dir="1" title="右移" ${idx === list.length - 1 ? 'disabled' : ''}>${QR_ICON_RIGHT}</button>
+              <button type="button" class="yhn-qr-mini-act del" data-qr-del="${idx}" title="删除">${QR_ICON_CLOSE}</button>
             </span>
           `).join('')}
         </div>
@@ -2678,11 +2686,11 @@
 
     return `
       <div class="yhn-qr-wrap ${instant ? 'is-instant' : ''}">
-        ${instant ? `<span class="yhn-qr-mode-tag" title="已开启点击直接发送">⚡ 直发</span>` : ''}
+        ${instant ? `<span class="yhn-qr-mode-tag" title="已开启点击直接发送">${QR_ICON_BOLT}<span>直发</span></span>` : ''}
         <div class="yhn-qr-track-wrap">
           <div id="yhn-qr-track" class="yhn-qr-track">${chipsHtml}</div>
         </div>
-        <button type="button" class="yhn-qr-gear ${state.qrEditorOpen ? 'active' : ''}" data-qr-gear="1" title="自定义快捷回复与开关">⚙</button>
+        <button type="button" class="yhn-qr-gear ${state.qrEditorOpen ? 'active' : ''}" data-qr-gear="1" title="自定义快捷回复与开关">${QR_ICON_GEAR}</button>
       </div>
       ${editorHtml}
     `;
@@ -9781,9 +9789,9 @@ ${endNoticeStyle}</style>
         saveConfig(state.config);
         updateQuickReplySlot();
         if (key === 'quickReplyInstantSend') {
-          showToast(state.config[key] ? '⚡ 已开启快捷回复「点击直接发送」' : '已切换为「点击填入回复框」', 'info');
+          showToast(state.config[key] ? '已开启快捷回复「点击直接发送」' : '已切换为「点击填入回复框」', 'info');
         } else if (key === 'quickReplyRandomEmoji') {
-          showToast(state.config[key] ? '🎲 已开启「快捷回复附带随机表情」' : '已关闭随机表情', 'info');
+          showToast(state.config[key] ? '已开启「快捷回复附带随机表情」' : '已关闭随机表情', 'info');
         }
         return;
       }
@@ -13426,7 +13434,7 @@ ${endNoticeStyle}</style>
     .yhn-author { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 4px; }
     .yhn-author-left { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
     .yhn-author-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-    .yhn-author-tools { display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
+    .yhn-author-tools { display: inline-flex; align-items: center; gap: 4px; opacity: 0; transition: opacity 0.15s; }
     .yhn-comment:hover > .yhn-author .yhn-author-tools { opacity: 1; }
     .yhn-username { font-size: 13px; font-weight: 600; color: var(--yhn-nick); text-decoration: none; letter-spacing: 0; }
     .yhn-username.is-op { color: var(--yhn-nick-op); }
@@ -13582,72 +13590,69 @@ ${endNoticeStyle}</style>
     .yhn-dup-reply { font-size: 12px; padding: 1px 6px; }
 
     /* +1 复读按钮、偷词按钮与快捷回复栏 */
+    .yhn-qr-ico { width: 13px; height: 13px; display: block; flex-shrink: 0; }
+    .yhn-qr-ico.sm { width: 11px; height: 11px; }
+    .yhn-qr-ico.xs { width: 11px; height: 11px; }
     .yhn-author-tools.keep-visible { opacity: 1 !important; visibility: visible !important; }
-    .yhn-steal-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      height: 21px;
-      padding: 0 7px;
-      border-radius: 999px;
-      border: 1px dashed var(--yhn-border);
-      background: transparent;
-      color: var(--yhn-text-muted);
-      font-size: 11px;
-      font-weight: 500;
-      line-height: 1;
-      cursor: pointer;
-      user-select: none;
-      touch-action: manipulation;
-      transition: all 0.14s ease;
-      flex-shrink: 0;
-    }
-    .yhn-steal-btn:hover:not(:disabled) {
-      border-style: solid;
-      border-color: #d97706;
-      background: rgba(217, 119, 6, 0.12);
-      color: #d97706;
-    }
-    #yh-next-app.yhn-dark .yhn-steal-btn:hover:not(:disabled),
-    #yh-next-app.yhn-dark .yhn-steal-btn.is-stolen {
-      border-color: rgba(251, 191, 36, 0.35);
-      background: rgba(251, 191, 36, 0.16);
-      color: #fbbf24;
-    }
-    .yhn-steal-btn.is-stolen {
-      border-style: solid;
-      border-color: transparent;
-      background: rgba(217, 119, 6, 0.12);
-      color: #d97706;
-      cursor: default;
-    }
+    .yhn-mb-acts { display: inline-flex; align-items: center; gap: 6px; }
+    .yhn-steal-btn,
     .yhn-plus1-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      height: 21px;
-      min-width: 32px;
-      padding: 0 8px;
-      border-radius: 999px;
-      border: 1px solid var(--yhn-border);
-      background: var(--yhn-card-alt);
-      color: var(--yhn-text-sub);
-      font-size: 12px;
-      font-weight: 600;
+      gap: 3px;
+      height: 22px;
+      margin: 0;
+      padding: 0 7px;
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
       line-height: 1;
+      vertical-align: middle;
+      box-sizing: border-box;
       cursor: pointer;
       user-select: none;
       touch-action: manipulation;
-      font-variant-numeric: tabular-nums;
       transition: transform 0.12s ease, background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
       flex-shrink: 0;
     }
+    .yhn-steal-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--yhn-text-muted);
+    }
+    .yhn-steal-btn:hover:not(:disabled) {
+      border-color: var(--yhn-border);
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text);
+    }
+    .yhn-steal-btn.is-stolen {
+      border-color: transparent;
+      background: rgba(22, 163, 74, 0.10);
+      color: #16a34a;
+      cursor: default;
+    }
+    #yh-next-app.yhn-dark .yhn-steal-btn.is-stolen {
+      background: rgba(34, 197, 94, 0.14);
+      color: #4ade80;
+    }
+    .yhn-plus1-btn {
+      min-width: 30px;
+      padding: 0 8px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text-sub);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
     .yhn-plus1-btn:hover:not(:disabled) {
-      border-color: var(--yhn-primary);
-      background: rgba(37, 99, 235, 0.10);
+      border-color: rgba(37, 99, 235, 0.35);
+      background: rgba(37, 99, 235, 0.08);
       color: var(--yhn-primary);
     }
-    .yhn-plus1-btn:active:not(:disabled) { transform: scale(0.94); }
+    .yhn-plus1-btn:active:not(:disabled),
+    .yhn-steal-btn:active:not(:disabled) { transform: scale(0.95); }
     .yhn-plus1-btn.is-sending {
       opacity: 0.72;
       cursor: wait;
@@ -13656,59 +13661,62 @@ ${endNoticeStyle}</style>
     }
     .yhn-plus1-btn.is-done {
       border-color: transparent;
-      background: rgba(22, 163, 74, 0.12);
+      background: rgba(22, 163, 74, 0.10);
       color: #16a34a;
       cursor: default;
     }
     #yh-next-app.yhn-dark .yhn-plus1-btn.is-done {
-      background: rgba(34, 197, 94, 0.16);
-      color: #22c55e;
+      background: rgba(34, 197, 94, 0.14);
+      color: #4ade80;
     }
     .yhn-plus1-btn.in-dup {
+      height: 21px;
+      border-radius: 999px;
       border-color: transparent;
       background: rgba(37, 99, 235, 0.10);
       color: var(--yhn-primary);
       padding: 0 9px;
     }
     .yhn-plus1-btn.in-dup:hover:not(:disabled) {
-      background: rgba(37, 99, 235, 0.18);
+      background: rgba(37, 99, 235, 0.16);
     }
     .yhn-plus1-btn.in-dup.is-done {
-      background: rgba(22, 163, 74, 0.12);
+      background: rgba(22, 163, 74, 0.10);
       color: #16a34a;
     }
     #yh-next-app.yhn-dark .yhn-plus1-btn.in-dup.is-done {
-      background: rgba(34, 197, 94, 0.16);
-      color: #22c55e;
+      background: rgba(34, 197, 94, 0.14);
+      color: #4ade80;
     }
 
-    /* 快捷回复单行胶囊栏 */
+    /* 快捷回复单行胶囊栏（高质感现代风格，零脏黄边框） */
     .yhn-qr-wrap {
       position: relative;
       display: flex;
       align-items: center;
-      gap: 6px;
-      padding: 7px 14px;
+      gap: 8px;
+      padding: 8px 14px;
       border-bottom: 1px solid var(--yhn-border);
-      background: var(--yhn-card);
+      background: var(--yhn-card-alt);
     }
     .yhn-qr-mode-tag {
       display: inline-flex;
       align-items: center;
-      gap: 2px;
-      height: 22px;
-      padding: 0 7px;
-      border-radius: 6px;
-      font-size: 11px;
+      gap: 3px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 7px;
+      font-size: 11.5px;
       font-weight: 600;
+      line-height: 1;
       white-space: nowrap;
       flex-shrink: 0;
-      background: rgba(217, 119, 6, 0.12);
-      color: #d97706;
+      background: rgba(37, 99, 235, 0.10);
+      color: var(--yhn-primary);
     }
     #yh-next-app.yhn-dark .yhn-qr-mode-tag {
-      background: rgba(251, 191, 36, 0.16);
-      color: #fbbf24;
+      background: rgba(59, 130, 246, 0.16);
+      color: var(--yhn-primary);
     }
     .yhn-qr-track-wrap {
       position: relative;
@@ -13724,58 +13732,73 @@ ${endNoticeStyle}</style>
       scrollbar-width: none;
       -ms-overflow-style: none;
       scroll-behavior: smooth;
-      padding-right: 18px;
+      padding: 1px 22px 1px 0;
     }
     .yhn-qr-track::-webkit-scrollbar { display: none; }
     .yhn-qr-track-wrap::after {
       content: "";
       position: absolute;
       top: 0; right: 0; bottom: 0;
-      width: 24px;
+      width: 26px;
       pointer-events: none;
-      background: linear-gradient(90deg, transparent, var(--yhn-card));
+      background: linear-gradient(90deg, transparent, var(--yhn-card-alt));
     }
     .yhn-qr-chip {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 5px;
       height: 26px;
-      padding: 0 10px;
-      border-radius: 999px;
+      margin: 0;
+      padding: 0 11px;
+      border-radius: 7px;
       border: 1px solid var(--yhn-border);
-      background: var(--yhn-card-alt);
-      color: var(--yhn-text-sub);
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+      font-family: inherit;
       font-size: 12px;
+      font-weight: 500;
       line-height: 1;
       white-space: nowrap;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
       cursor: pointer;
       user-select: none;
       flex-shrink: 0;
       touch-action: manipulation;
-      transition: transform 0.12s ease, border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+      transition: transform 0.12s ease, border-color 0.15s ease, color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
     }
-    .yhn-qr-wrap.is-instant .yhn-qr-chip {
-      border-color: rgba(217, 119, 6, 0.30);
+    #yh-next-app.yhn-dark .yhn-qr-chip {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.09);
+      color: var(--yhn-text-body);
+      box-shadow: none;
     }
     .yhn-qr-chip:hover {
-      border-color: var(--yhn-primary);
-      background: rgba(37, 99, 235, 0.10);
+      border-color: rgba(37, 99, 235, 0.42);
+      background: rgba(37, 99, 235, 0.07);
       color: var(--yhn-primary);
+      box-shadow: 0 1px 4px rgba(37, 99, 235, 0.10);
     }
-    .yhn-qr-chip:active { transform: scale(0.95); }
+    #yh-next-app.yhn-dark .yhn-qr-chip:hover {
+      border-color: rgba(59, 130, 246, 0.45);
+      background: rgba(59, 130, 246, 0.14);
+      color: var(--yhn-primary);
+      box-shadow: none;
+    }
+    .yhn-qr-chip:active { transform: scale(0.96); }
     .yhn-qr-chip.is-sending { opacity: 0.65; pointer-events: none; }
     .yhn-qr-chip.is-sent {
       border-color: transparent;
       background: rgba(22, 163, 74, 0.12);
       color: #16a34a;
+      box-shadow: none;
     }
     #yh-next-app.yhn-dark .yhn-qr-chip.is-sent {
       background: rgba(34, 197, 94, 0.16);
-      color: #22c55e;
+      color: #4ade80;
     }
     .yhn-qr-chip-thumb {
-      width: 18px;
-      height: 18px;
+      width: 17px;
+      height: 17px;
       border-radius: 4px;
       object-fit: contain;
       flex-shrink: 0;
@@ -13783,27 +13806,33 @@ ${endNoticeStyle}</style>
     .yhn-qr-gear {
       width: 26px;
       height: 26px;
-      border-radius: 8px;
+      margin: 0;
+      border-radius: 7px;
       border: 1px solid var(--yhn-border);
-      background: var(--yhn-card-alt);
+      background: var(--yhn-card);
       color: var(--yhn-text-sub);
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       flex-shrink: 0;
-      font-size: 13px;
       padding: 0;
-      transition: all 0.14s ease;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      transition: all 0.15s ease;
+    }
+    #yh-next-app.yhn-dark .yhn-qr-gear {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.09);
+      box-shadow: none;
     }
     .yhn-qr-gear:hover,
     .yhn-qr-gear.active {
-      border-color: var(--yhn-primary);
-      background: rgba(37, 99, 235, 0.10);
+      border-color: rgba(37, 99, 235, 0.42);
+      background: rgba(37, 99, 235, 0.08);
       color: var(--yhn-primary);
     }
     .yhn-qr-editor {
-      padding: 10px 14px;
+      padding: 12px 14px;
       background: var(--yhn-card-alt);
       border-bottom: 1px solid var(--yhn-border);
       display: flex;
@@ -13816,21 +13845,25 @@ ${endNoticeStyle}</style>
       min-width: 0;
       height: 30px;
       padding: 0 10px;
-      border-radius: 8px;
+      border-radius: 7px;
       border: 1px solid var(--yhn-border);
       background: var(--yhn-card);
       color: var(--yhn-text);
+      font-family: inherit;
       font-size: 12px;
       outline: none;
+      box-sizing: border-box;
     }
     .yhn-qr-input:focus { border-color: var(--yhn-primary); }
     .yhn-qr-btn {
       height: 28px;
+      margin: 0;
       padding: 0 11px;
-      border-radius: 8px;
+      border-radius: 7px;
       border: 1px solid var(--yhn-border);
       background: var(--yhn-card);
       color: var(--yhn-text-sub);
+      font-family: inherit;
       font-size: 12px;
       font-weight: 500;
       cursor: pointer;
@@ -13850,7 +13883,7 @@ ${endNoticeStyle}</style>
       align-items: center;
       gap: 3px;
       padding: 3px 6px 3px 9px;
-      border-radius: 999px;
+      border-radius: 7px;
       border: 1px solid var(--yhn-border);
       background: var(--yhn-card);
       font-size: 12px;
@@ -13870,18 +13903,18 @@ ${endNoticeStyle}</style>
     .yhn-qr-mini-act {
       width: 18px;
       height: 18px;
-      border-radius: 50%;
+      margin: 0;
+      border-radius: 5px;
       border: none;
       background: transparent;
       color: var(--yhn-text-muted);
-      font-size: 11px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       padding: 0;
     }
-    .yhn-qr-mini-act:disabled { opacity: 0.3; cursor: default; }
+    .yhn-qr-mini-act:disabled { opacity: 0.28; cursor: default; }
     .yhn-qr-mini-act:hover:not(:disabled) { background: var(--yhn-card-alt); color: var(--yhn-primary); }
     .yhn-qr-mini-act.del:hover { color: #ef4444; }
     .yhn-qr-switches {
@@ -13905,10 +13938,10 @@ ${endNoticeStyle}</style>
     }
     .yhn-qr-foot-btns { display: flex; align-items: center; gap: 6px; }
     @media (max-width: 640px) {
-      .yhn-qr-wrap { padding: 7px 10px; }
+      .yhn-qr-wrap { padding: 8px 10px; gap: 6px; }
       .yhn-qr-chip { height: 28px; padding: 0 11px; }
       .yhn-qr-editor { padding: 10px; }
-      .yhn-plus1-btn, .yhn-steal-btn { height: 24px; padding: 0 9px; }
+      .yhn-plus1-btn, .yhn-steal-btn { height: 24px; padding: 0 8px; }
     }
     .yhn-eat-summary {
       font-size: 12px;
