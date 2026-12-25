@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.14-beta.1
+// @version      1.11.15-beta.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.14-beta.1';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.15-beta.1';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3811,7 +3811,14 @@
         html, body {
           margin: 0 !important;
           padding: 4px 2px !important;
-          background: transparent !important;
+          width: 100% !important;
+          max-width: none !important;
+          min-width: 0 !important;
+          box-sizing: border-box !important;
+          background: ${dark ? '#18202a' : '#ffffff'} !important;
+          background-color: ${dark ? '#18202a' : '#ffffff'} !important;
+          box-shadow: none !important;
+          border: none !important;
           color: ${dark ? '#f8fafc' : '#111827'} !important;
           text-shadow: none !important;
           overflow: hidden !important;
@@ -3837,6 +3844,9 @@
         .viewContent,
         .sticky {
           position: relative !important;
+          width: 100% !important;
+          max-width: none !important;
+          box-sizing: border-box !important;
           margin: 0 !important;
           padding: 0 !important;
           background: transparent !important;
@@ -3844,6 +3854,11 @@
           border: none !important;
           overflow: visible !important;
           color: ${dark ? '#f8fafc' : '#111827'} !important;
+        }
+        .sticky form {
+          width: 100% !important;
+          max-width: none !important;
+          box-sizing: border-box !important;
         }
         .sticky form,
         .sticky form > div,
@@ -12320,6 +12335,8 @@ ${endNoticeStyle}</style>
     .yhn-sub-hint { font-size: 12px; color: var(--yhn-text-sub); }
     .yhn-comment { padding: 8px 0 4px; transition: background 0.2s; }
     .yhn-comment.yhn-level-0 { padding: 16px 22px; border-bottom: 1px solid var(--yhn-border); }
+    .yhn-comment.yhn-level-0:last-child { border-bottom: none; }
+    .yhn-comment-box { overflow: hidden; }
     .yhn-comment.yhn-level-0:hover { background: rgba(37, 99, 235, 0.02); }
     .yhn-comment.yhn-ding { background: rgba(255, 215, 0, 0.28) !important; }
     .yhn-author { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 4px; }
@@ -12623,6 +12640,7 @@ ${endNoticeStyle}</style>
       width: 100%;
       min-height: 235px;
       border: none;
+      background: var(--yhn-card);
       display: block;
       background: transparent;
       overflow: hidden;
@@ -15031,6 +15049,7 @@ ${endNoticeStyle}</style>
       background: transparent;
       border: none;
       box-shadow: none;
+      overflow: visible;
     }
     #yh-next-app.yhn-style-card .yhn-comment-box > .yhn-cell {
       background: var(--yhn-card);
