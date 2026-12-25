@@ -2528,6 +2528,12 @@
     if (backdrop) backdrop.classList.toggle('is-open', state.deckSheetOpen);
   }
 
+  function renderThemeToggleIcon(dark) {
+    return dark
+      ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>'
+      : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+  }
+
   function renderPostDetail() {
     if (!modalOverlay) return;
     if (replyIframeObserver) {
@@ -2587,7 +2593,7 @@
             ${renderMobileDeckSideBtnHtml()}
             ${!state.isStandalone ? `<div class="yhn-side-btn" data-open-newtab="1" title="新标签打开原帖">↗</div>` : ''}
             <div class="yhn-side-btn" data-refresh-post="1" title="刷新帖子">↻</div>
-            <div class="yhn-side-btn" data-toggle-theme="1" title="切换深色/浅色模式">${isDarkMode(state.config.themeMode) ? '☀️' : '🌙'}</div>
+            <div class="yhn-side-btn" data-toggle-theme="1" title="切换深色/浅色模式">${renderThemeToggleIcon(isDarkMode(state.config.themeMode))}</div>
             <div class="yhn-side-btn" data-scroll-top="1" title="回到顶部">↑</div>
           </div>
         </div>
@@ -2685,7 +2691,7 @@
           </div>
           ${renderProgressRailHtml()}
           ${renderMobileProgressPillHtml()}
-          <div class="yhn-side-btn" data-toggle-theme="1" title="切换深色/浅色模式">${isDarkMode(state.config.themeMode) ? '☀️' : '🌙'}</div>
+          <div class="yhn-side-btn" data-toggle-theme="1" title="切换深色/浅色模式">${renderThemeToggleIcon(isDarkMode(state.config.themeMode))}</div>
           <div class="yhn-side-btn" data-scroll-top="1" title="回到顶部">↑</div>
         </div>
       </div>
@@ -3815,11 +3821,11 @@
           max-width: none !important;
           min-width: 0 !important;
           box-sizing: border-box !important;
-          background: ${dark ? '#18202a' : '#ffffff'} !important;
-          background-color: ${dark ? '#18202a' : '#ffffff'} !important;
+          background: ${dark ? '#161618' : '#ffffff'} !important;
+          background-color: ${dark ? '#161618' : '#ffffff'} !important;
           box-shadow: none !important;
           border: none !important;
-          color: ${dark ? '#f8fafc' : '#111827'} !important;
+          color: ${dark ? '#e4e4e7' : '#111827'} !important;
           text-shadow: none !important;
           overflow: hidden !important;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif !important;
@@ -3945,9 +3951,9 @@
         .sticky select,
         .sticky select[name="face"] {
           height: 28px !important;
-          background: ${dark ? '#1e2530' : '#f8fafc'} !important;
-          color: ${dark ? '#f8fafc' : '#111827'} !important;
-          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
+          background: ${dark ? '#1f1f23' : '#f8fafc'} !important;
+          color: ${dark ? '#e4e4e7' : '#111827'} !important;
+          border: 1px solid ${dark ? 'rgba(255, 255, 255, 0.10)' : '#cbd5e1'} !important;
           border-radius: 8px !important;
           padding: 0 10px !important;
           font-size: 14px !important;
@@ -3957,7 +3963,7 @@
           outline: none !important;
         }
         .sticky input[type="checkbox"] {
-          accent-color: ${dark ? '#0a84ff' : '#007aff'} !important;
+          accent-color: ${dark ? '#3b82f6' : '#007aff'} !important;
           width: 15px !important;
           height: 15px !important;
           vertical-align: middle !important;
@@ -3968,20 +3974,20 @@
           position: relative !important;
           margin: 0 !important;
           border-radius: 12px !important;
-          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
-          background: ${dark ? '#18202a' : '#ffffff'} !important;
-          box-shadow: 0 1px 2px ${dark ? 'rgba(0, 0, 0, 0.22)' : 'rgba(15, 23, 42, 0.03)'} !important;
+          border: 1px solid ${dark ? 'rgba(255, 255, 255, 0.09)' : '#cbd5e1'} !important;
+          background: ${dark ? '#1b1b1e' : '#ffffff'} !important;
+          box-shadow: ${dark ? 'inset 0 1px 0 rgba(255, 255, 255, 0.04)' : '0 1px 2px rgba(15, 23, 42, 0.03)'} !important;
           overflow: visible !important;
           transition: border-color 0.16s ease, box-shadow 0.16s ease !important;
         }
         .ubb-box.reply:focus-within {
-          border-color: ${dark ? '#60a5fa' : '#007aff'} !important;
-          box-shadow: 0 0 0 3px ${dark ? 'rgba(96, 165, 250, 0.16)' : 'rgba(0, 122, 255, 0.11)'} !important;
+          border-color: ${dark ? 'rgba(59, 130, 246, 0.65)' : '#007aff'} !important;
+          box-shadow: 0 0 0 3px ${dark ? 'rgba(59, 130, 246, 0.16)' : 'rgba(0, 122, 255, 0.11)'} !important;
         }
         .ubb-bar,
         .ubb-toolbar {
-          background: ${dark ? '#1e2733' : '#f8fafc'} !important;
-          border-bottom: 1px solid ${dark ? '#2b3646' : '#e2e8f0'} !important;
+          background: ${dark ? '#1b1b1e' : '#f8fafc'} !important;
+          border-bottom: 1px solid ${dark ? 'rgba(255, 255, 255, 0.07)' : '#e2e8f0'} !important;
           border-radius: 12px 12px 0 0 !important;
           padding: 5px 10px !important;
           gap: 2px !important;
@@ -3989,7 +3995,7 @@
         .ubb-bar button,
         .ubb-toolbar button,
         .ubb-btn {
-          color: ${dark ? '#e2e8f0' : '#1e293b'} !important;
+          color: ${dark ? '#a1a1aa' : '#1e293b'} !important;
           border-radius: 7px !important;
           opacity: 1 !important;
           transition: background 0.14s ease, color 0.14s ease !important;
@@ -3997,14 +4003,14 @@
         .ubb-bar button:hover,
         .ubb-toolbar button:hover,
         .ubb-btn:hover {
-          background: ${dark ? 'rgba(96, 165, 250, 0.14)' : 'rgba(0, 122, 255, 0.08)'} !important;
-          color: ${dark ? '#60a5fa' : '#007aff'} !important;
+          background: ${dark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(0, 122, 255, 0.08)'} !important;
+          color: ${dark ? '#f4f4f5' : '#007aff'} !important;
         }
         .ubb-wys,
         .sticky textarea {
           min-height: 112px !important;
           padding: 12px 14px !important;
-          color: ${dark ? '#f8fafc' : '#111827'} !important;
+          color: ${dark ? '#e4e4e7' : '#111827'} !important;
           background: transparent !important;
           font-size: 15px !important;
           line-height: 1.65 !important;
@@ -4013,12 +4019,12 @@
           left: 14px !important;
           top: 12px !important;
           right: 14px !important;
-          color: ${dark ? '#94a3b8' : '#64748b'} !important;
+          color: ${dark ? '#71717a' : '#64748b'} !important;
           opacity: 1 !important;
         }
         .ubb-wys:empty::before,
         .sticky textarea::placeholder {
-          color: ${dark ? '#94a3b8' : '#64748b'} !important;
+          color: ${dark ? '#71717a' : '#64748b'} !important;
           opacity: 1 !important;
         }
         /* 底部提交操作行：Apple HIG 左右对称布局（左：次要文件回帖，右：主操作快速回复） */
@@ -8710,7 +8716,7 @@ ${endNoticeStyle}</style>
         state.config.themeMode = nextDark ? 'dark' : 'light';
         saveConfig(state.config);
         applyThemeAndStyle();
-        modalOverlay.querySelectorAll('[data-toggle-theme]').forEach((el) => { el.textContent = nextDark ? '☀️' : '🌙'; });
+        modalOverlay.querySelectorAll('[data-toggle-theme]').forEach((el) => { el.innerHTML = renderThemeToggleIcon(nextDark); });
         showToast(nextDark ? '已切换深色模式' : '已切换浅色模式', 'info');
         return;
       }
@@ -10260,21 +10266,80 @@ ${endNoticeStyle}</style>
     #yh-next-app, #yh-next-app * { box-sizing: border-box; }
     #yh-next-app a { font-size: inherit; }
     #yh-next-app.yhn-dark {
-      --yhn-bg: #0f141a;
-      --yhn-card: #18202a;
-      --yhn-card-alt: #1f2a37;
-      --yhn-text: #f5f5f7;
-      --yhn-text-body: #e5e5ea;
-      --yhn-text-sub: #98989d;
-      --yhn-text-muted: #636366;
-      --yhn-nick: #79c0ff;
-      --yhn-nick-op: #58a6ff;
-      --yhn-border: #2a3441;
-      --yhn-guide: #303d4d;
-      --yhn-primary: #4c8dff;
-      --yhn-floor-bg: #243040;
-      --yhn-quote-bg: #1e2835;
-      --yhn-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+      --yhn-bg: #0c0c0e;
+      --yhn-card: #161618;
+      --yhn-card-alt: #1e1e21;
+      --yhn-text: #f4f4f5;
+      --yhn-text-body: #e4e4e7;
+      --yhn-text-sub: #a1a1aa;
+      --yhn-text-muted: #71717a;
+      --yhn-nick: #e4e4e7;
+      --yhn-nick-op: #60a5fa;
+      --yhn-border: rgba(255, 255, 255, 0.07);
+      --yhn-guide: rgba(255, 255, 255, 0.11);
+      --yhn-primary: #3b82f6;
+      --yhn-floor-bg: #202024;
+      --yhn-quote-bg: #1b1b1f;
+      --yhn-shadow: 0 8px 30px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    }
+    #yh-next-app.yhn-dark .yhn-post-detail::before {
+      background: rgba(6, 6, 8, 0.72);
+    }
+    #yh-next-app.yhn-dark .yhn-box {
+      border-color: rgba(255, 255, 255, 0.075);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    }
+    #yh-next-app.yhn-dark .yhn-toolbar {
+      background: #161618;
+      border-top-color: rgba(255, 255, 255, 0.06);
+    }
+    #yh-next-app.yhn-dark .yhn-tool-more-btn {
+      color: #a1a1aa;
+      padding: 4px 10px;
+      font-weight: 700;
+      letter-spacing: 1px;
+    }
+    #yh-next-app.yhn-dark .yhn-tool-more-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #f4f4f5;
+    }
+    #yh-next-app.yhn-dark .yhn-avatar {
+      filter: saturate(0.68) brightness(0.86);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+    }
+    #yh-next-app.yhn-dark .yhn-badge.op {
+      background: rgba(59, 130, 246, 0.14);
+      color: #93c5fd;
+    }
+    #yh-next-app.yhn-dark .yhn-badge.online {
+      background: rgba(34, 197, 94, 0.12);
+      color: #86efac;
+    }
+    #yh-next-app.yhn-dark .yhn-badge.level {
+      background: rgba(255, 255, 255, 0.06);
+      color: #a1a1aa;
+    }
+    #yh-next-app.yhn-dark .yhn-badge.reward {
+      background: rgba(248, 113, 113, 0.12);
+      color: #fca5a5;
+      border-color: rgba(248, 113, 113, 0.24);
+    }
+    #yh-next-app.yhn-dark .yhn-side-btn {
+      background: rgba(24, 24, 27, 0.92);
+      border-color: rgba(255, 255, 255, 0.08);
+      color: #a1a1aa;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    #yh-next-app.yhn-dark .yhn-side-btn:hover {
+      color: #f4f4f5;
+      border-color: rgba(255, 255, 255, 0.18);
+      background: rgba(34, 34, 38, 0.96);
+    }
+    #yh-next-app.yhn-dark .yhn-dock,
+    #yh-next-app.yhn-dark .yhn-dock-pop {
+      background: rgba(22, 22, 24, 0.92);
+      border-color: rgba(255, 255, 255, 0.085);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     }
     body.yhn-hide-origin-post {
       max-width: none !important;
@@ -13234,11 +13299,15 @@ ${endNoticeStyle}</style>
       justify-content: center; cursor: pointer; box-shadow: var(--yhn-shadow); font-size: 16px; user-select: none;
     }
     .yhn-side-btn:hover { color: var(--yhn-primary); border-color: var(--yhn-primary); }
-    .yhn-jump-box { padding: 4px 2px; gap: 3px; font-size: 12px; }
+    .yhn-jump-box { padding: 5px 3px; gap: 4px; font-size: 11px; }
     .yhn-jump-box input {
-      width: 30px; height: 22px; text-align: center; border: 1px solid var(--yhn-border);
-      border-radius: 4px; background: var(--yhn-card-alt); color: var(--yhn-text); font-size: 12px; padding: 0;
+      width: 32px; height: 22px; text-align: center; border: 1px solid var(--yhn-border);
+      border-radius: 5px; background: var(--yhn-card-alt); color: var(--yhn-text); font-size: 12px; padding: 0; outline: none;
     }
+    .yhn-jump-box input::placeholder { color: var(--yhn-text-muted); opacity: 0.9; }
+    .yhn-jump-box input:focus { border-color: var(--yhn-primary); }
+    .yhn-jump-box span[data-jump-input] { font-size: 11px; font-weight: 600; color: var(--yhn-text-sub); line-height: 1.2; }
+    .yhn-jump-box span[data-jump-input]:hover { color: var(--yhn-primary); }
     .yhn-progress-rail {
       position: relative;
       width: 48px;
