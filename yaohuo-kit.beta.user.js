@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.15-beta.3
+// @version      1.11.15-beta.4
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.15-beta.3';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.15-beta.4';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -10303,9 +10303,10 @@ ${endNoticeStyle}</style>
       background: rgba(255, 255, 255, 0.08);
       color: #f4f4f5;
     }
-    #yh-next-app.yhn-dark .yhn-avatar {
-      filter: saturate(0.68) brightness(0.86);
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+    #yh-next-app.yhn-dark .yhn-avatar,
+    #yh-next-app.yhn-dark .yhn-rd-dot {
+      filter: saturate(0.62) brightness(0.84);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
     }
     #yh-next-app.yhn-dark .yhn-badge.op {
       background: rgba(59, 130, 246, 0.14);
@@ -10664,15 +10665,15 @@ ${endNoticeStyle}</style>
       animation: yhn-fade-in 0.16s ease-out;
     }
     #yh-next-app.yhn-dark .yhn-post-detail::before {
-      background: rgba(9, 13, 20, 0.48);
-      backdrop-filter: blur(6px) saturate(150%);
-      -webkit-backdrop-filter: blur(6px) saturate(150%);
+      background: rgba(6, 6, 8, 0.72);
+      backdrop-filter: blur(8px) saturate(120%);
+      -webkit-backdrop-filter: blur(8px) saturate(120%);
     }
     .yhn-post-detail:not(.yhn-standalone) .yhn-box {
       box-shadow: 0 16px 44px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.05);
     }
     #yh-next-app.yhn-dark .yhn-post-detail:not(.yhn-standalone) .yhn-box {
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     }
     .yhn-post-detail.yhn-standalone {
       position: static;
@@ -14986,15 +14987,15 @@ ${endNoticeStyle}</style>
       --yhn-rd-line: #dde1e6;
     }
     #yh-next-app.yhn-style-reddit.yhn-dark {
-      --yhn-bg: #0b1416;
-      --yhn-card: #131c21;
-      --yhn-card-alt: #1a262d;
-      --yhn-border: #25333b;
-      --yhn-primary: #0a84ff;
-      --yhn-nick: #f5f5f7;
+      --yhn-bg: #0c0c0e;
+      --yhn-card: #161618;
+      --yhn-card-alt: #1e1e21;
+      --yhn-border: rgba(255, 255, 255, 0.07);
+      --yhn-primary: #3b82f6;
+      --yhn-nick: #e4e4e7;
       --yhn-nick-op: #60a5fa;
-      --yhn-date-rd: #8e8e93;
-      --yhn-rd-line: #364046;
+      --yhn-date-rd: #71717a;
+      --yhn-rd-line: #2e2e33;
     }
     #yh-next-app.yhn-style-reddit .yhn-box { border-radius: 14px; }
     #yh-next-app.yhn-style-reddit .yhn-comment.yhn-level-0 {
@@ -15032,7 +15033,7 @@ ${endNoticeStyle}</style>
       background: rgba(0, 122, 255, 0.12); color: #007aff; border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600;
     }
     #yh-next-app.yhn-style-reddit.yhn-dark .yhn-badge.op {
-      background: rgba(10, 132, 255, 0.22); color: #60a5fa;
+      background: rgba(59, 130, 246, 0.14); color: #93c5fd;
     }
     #yh-next-app.yhn-style-reddit .yhn-floor {
       background: var(--yhn-floor-bg);
