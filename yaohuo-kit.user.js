@@ -4230,7 +4230,7 @@
           outline: none !important;
         }
         .sticky input[type="checkbox"] {
-          accent-color: ${dark ? '#0a84ff' : '#007aff'} !important;
+          accent-color: ${t.primary} !important;
           width: 15px !important;
           height: 15px !important;
           vertical-align: middle !important;
@@ -4241,20 +4241,20 @@
           position: relative !important;
           margin: 0 !important;
           border-radius: 12px !important;
-          border: 1px solid ${dark ? '#334155' : '#cbd5e1'} !important;
-          background: ${dark ? '#18202a' : '#ffffff'} !important;
+          border: 1px solid ${t.borderSolid} !important;
+          background: ${t.card} !important;
           box-shadow: 0 1px 2px ${dark ? 'rgba(0, 0, 0, 0.22)' : 'rgba(15, 23, 42, 0.03)'} !important;
           overflow: visible !important;
           transition: border-color 0.16s ease, box-shadow 0.16s ease !important;
         }
         .ubb-box.reply:focus-within {
-          border-color: ${dark ? '#60a5fa' : '#007aff'} !important;
-          box-shadow: 0 0 0 3px ${dark ? 'rgba(96, 165, 250, 0.16)' : 'rgba(0, 122, 255, 0.11)'} !important;
+          border-color: ${t.primary} !important;
+          box-shadow: 0 0 0 3px ${t.homeGlow} !important;
         }
         .ubb-bar,
         .ubb-toolbar {
-          background: ${dark ? '#1e2733' : '#f8fafc'} !important;
-          border-bottom: 1px solid ${dark ? '#2b3646' : '#e2e8f0'} !important;
+          background: ${t.sidebar} !important;
+          border-bottom: 1px solid ${t.border} !important;
           border-radius: 12px 12px 0 0 !important;
           padding: 5px 10px !important;
           gap: 2px !important;
@@ -4262,7 +4262,7 @@
         .ubb-bar button,
         .ubb-toolbar button,
         .ubb-btn {
-          color: ${dark ? '#e2e8f0' : '#1e293b'} !important;
+          color: ${t.textBody} !important;
           border-radius: 7px !important;
           opacity: 1 !important;
           transition: background 0.14s ease, color 0.14s ease !important;
@@ -4270,8 +4270,8 @@
         .ubb-bar button:hover,
         .ubb-toolbar button:hover,
         .ubb-btn:hover {
-          background: ${dark ? 'rgba(96, 165, 250, 0.14)' : 'rgba(0, 122, 255, 0.08)'} !important;
-          color: ${dark ? '#60a5fa' : '#007aff'} !important;
+          background: ${t.selected} !important;
+          color: ${t.primary} !important;
         }
         .ubb-wys,
         .sticky textarea {
@@ -16388,6 +16388,124 @@ ${endNoticeStyle}</style>
       .yhn-preview-nav.prev { left: 8px; }
       .yhn-preview-nav.next { right: 8px; }
     }
+
+    /* ==================== 全组件 Onyx 主题变量统一协调层 ==================== */
+    /* 确保 Dock、多帖层叠页签、收藏选择器、顶部 HUD 提示、信箱、设置、表情工作室、开关与主按钮 100% 跟随当前所选主题色系 */
+    #yh-next-app .yhn-dock,
+    #yh-next-app .yhn-dock-pop {
+      background: var(--yhn-glass);
+      border-color: var(--yhn-border);
+      color: var(--yhn-text);
+    }
+    #yh-next-app .yhn-dock-item { color: var(--yhn-text-sub); }
+    #yh-next-app .yhn-dock-item:hover { background: var(--yhn-selected); color: var(--yhn-text); }
+    #yh-next-app .yhn-dock-item.active {
+      background: var(--yhn-home-glow);
+      color: var(--yhn-primary);
+    }
+    #yh-next-app .yhn-dock-pop a { color: var(--yhn-text-body); }
+    #yh-next-app .yhn-dock-pop a:hover { background: var(--yhn-selected); color: var(--yhn-primary); }
+    #yh-next-app .yhn-dock-search button {
+      background: var(--yhn-primary);
+      color: var(--yhn-primary-fg);
+    }
+
+    #yh-next-app .yhn-deck-edge.is-back2 {
+      background: var(--yhn-sidebar);
+      border-color: var(--yhn-border);
+    }
+    #yh-next-app .yhn-deck-edge.is-back1 {
+      background: var(--yhn-well);
+      border-color: var(--yhn-border);
+    }
+    #yh-next-app .yhn-deck-edge:hover { background: var(--yhn-raised); }
+    #yh-next-app .yhn-deck-header {
+      background: var(--yhn-glass);
+      border-bottom-color: var(--yhn-border);
+    }
+    #yh-next-app .yhn-deck-back-ios,
+    #yh-next-app .yhn-deck-mb-prev,
+    #yh-next-app .yhn-side-btn.yhn-side-deck-btn { color: var(--yhn-primary); }
+    #yh-next-app .yhn-deck-tabs { background: var(--yhn-well); }
+    #yh-next-app .yhn-deck-tab { color: var(--yhn-text-sub); }
+    #yh-next-app .yhn-deck-tab:hover { color: var(--yhn-text); }
+    #yh-next-app .yhn-deck-tab.is-active {
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+    }
+    #yh-next-app.yhn-dark .yhn-deck-tab.is-active {
+      background: var(--yhn-selected);
+      color: var(--yhn-text);
+    }
+    #yh-next-app .yhn-deck-mb-pill { color: var(--yhn-text); }
+    #yh-next-app .yhn-deck-mb-badge { background: var(--yhn-well); color: var(--yhn-text-sub); }
+    #yh-next-app .yhn-deck-sheet {
+      background: var(--yhn-sidebar);
+      color: var(--yhn-text);
+    }
+    #yh-next-app .yhn-deck-sheet-row.is-active { background: var(--yhn-home-glow); }
+    #yh-next-app .yhn-deck-sheet-row.is-active .yhn-deck-sheet-idx {
+      background: var(--yhn-home-glow);
+      color: var(--yhn-primary);
+    }
+
+    #yh-next-app .yhn-fav-picker-card.is-popover {
+      background: var(--yhn-glass);
+      color: var(--yhn-text);
+      border-color: var(--yhn-border);
+    }
+    #yh-next-app .yhn-fav-picker-card.is-sheet {
+      background: var(--yhn-sidebar);
+      color: var(--yhn-text);
+    }
+    #yh-next-app .yhn-fav-picker-sub,
+    #yh-next-app .yhn-fav-create-hint,
+    #yh-next-app .yhn-fav-create-count { color: var(--yhn-text-muted); }
+    #yh-next-app .yhn-fav-pick-row:hover { background: var(--yhn-selected); }
+    #yh-next-app .yhn-fav-pick-row.is-active,
+    #yh-next-app .yhn-fav-pick-mark,
+    #yh-next-app .yhn-fav-create-back { color: var(--yhn-primary); }
+    #yh-next-app .yhn-fav-recent-tag,
+    #yh-next-app .yhn-fav-create-toggle {
+      background: var(--yhn-home-glow);
+      color: var(--yhn-primary);
+    }
+    #yh-next-app .yhn-fav-create-input {
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+      border-color: var(--yhn-border);
+    }
+    #yh-next-app .yhn-fav-create-input:focus {
+      border-color: var(--yhn-primary);
+      box-shadow: 0 0 0 3px var(--yhn-home-glow);
+    }
+    #yh-next-app .yhn-fav-create-submit {
+      background: var(--yhn-primary);
+      color: var(--yhn-primary-fg);
+    }
+
+    #yh-next-app .yhn-msg,
+    #yh-next-app .yhn-reward-toast {
+      background: var(--yhn-glass);
+      border-color: var(--yhn-border);
+      color: var(--yhn-text);
+    }
+    #yh-next-app .yhn-msg.info .yhn-msg-icon { background: var(--yhn-primary); color: var(--yhn-primary-fg); }
+
+    #yh-next-app .yhn-switch.active { background: var(--yhn-primary); }
+    #yh-next-app .yhn-btn.primary,
+    #yh-next-app .yhn-vote-submit-btn {
+      background: var(--yhn-primary);
+      color: var(--yhn-primary-fg);
+      border-color: var(--yhn-primary);
+    }
+    #yh-next-app .yhn-inbox-box { background: var(--yhn-card); color: var(--yhn-text); border-color: var(--yhn-border); }
+    #yh-next-app .yhn-ic-composer { background: var(--yhn-glass); border-top-color: var(--yhn-border); }
+    #yh-next-app .yhn-ic-composer-pill { background: var(--yhn-well); border-color: var(--yhn-border); }
+    #yh-next-app .yhn-ic-msg.is-mine .yhn-ic-bubble { background: var(--yhn-primary); color: var(--yhn-primary-fg); }
+    #yh-next-app .yhn-ic-send-btn { background: var(--yhn-primary); color: var(--yhn-primary-fg); }
+    #yh-next-app .yhn-es-card { background: var(--yhn-glass); border-color: var(--yhn-border); color: var(--yhn-text); }
+    #yh-next-app .yhn-es-tab.is-active { background: var(--yhn-selected); color: var(--yhn-primary); }
   `);
 
   // ==================== 底部悬浮胶囊快捷导航 ====================
