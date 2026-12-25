@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.13-beta.12
+// @version      1.11.13-beta.13
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13-beta.12';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13-beta.13';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -14665,11 +14665,16 @@ ${endNoticeStyle}</style>
       0% { opacity: 0; transform: translateY(-12px) scale(0.95); }
       100% { opacity: 1; transform: translateY(0) scale(1); }
     }
+    @keyframes yhnChipPop {
+      0% { opacity: 0; transform: scale(0.84); }
+      65% { opacity: 1; transform: scale(1.06); }
+      100% { opacity: 1; transform: scale(1); }
+    }
     .yhn-msgs {
       position: fixed;
       left: 0;
       right: 0;
-      top: calc(16px + env(safe-area-inset-top, 0px));
+      top: max(58px, calc(18px + env(safe-area-inset-top, 0px)));
       margin: 0 auto;
       width: max-content;
       max-width: calc(100vw - 32px);
@@ -14754,25 +14759,25 @@ ${endNoticeStyle}</style>
       transform: translateY(-8px) scale(0.96);
     }
     #yh-next-app.yhn-dark .yhn-reward-toast {
-      background: rgba(28, 32, 42, 0.88);
+      background: rgba(36, 36, 40, 0.92);
       border-color: rgba(255, 255, 255, 0.12);
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
-      color: #f8fafc;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.22);
+      color: #f5f5f7;
     }
     .yhn-reward-check {
-      width: 22px;
-      height: 22px;
+      width: 20px;
+      height: 20px;
       border-radius: 50%;
-      background: rgba(16, 185, 129, 0.14);
-      color: #059669;
+      background: #34c759;
+      color: #ffffff;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
     }
     #yh-next-app.yhn-dark .yhn-reward-check {
-      background: rgba(52, 211, 153, 0.18);
-      color: #34d399;
+      background: #30d158;
+      color: #ffffff;
     }
     .yhn-reward-title {
       font-weight: 600;
@@ -14781,10 +14786,10 @@ ${endNoticeStyle}</style>
     .yhn-reward-floor {
       font-size: 12px;
       font-weight: 500;
-      color: #64748b;
+      color: rgba(60, 60, 67, 0.62);
       font-variant-numeric: tabular-nums;
     }
-    #yh-next-app.yhn-dark .yhn-reward-floor { color: #94a3b8; }
+    #yh-next-app.yhn-dark .yhn-reward-floor { color: rgba(235, 235, 245, 0.58); }
     .yhn-reward-chips {
       display: inline-flex;
       align-items: center;
@@ -14794,11 +14799,12 @@ ${endNoticeStyle}</style>
       display: inline-flex;
       align-items: center;
       gap: 3px;
-      padding: 2px 8px;
+      padding: 2px 9px;
       border-radius: 999px;
       font-size: 12px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
+      animation: yhnChipPop 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
     }
     .yhn-reward-chip.is-exp {
       background: rgba(0, 122, 255, 0.12);
