@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.14-beta.1
+// @version      1.11.14-beta.2
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.14-beta.1';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.14-beta.2';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1281,8 +1281,8 @@
         textMuted: mixHex(fg, bg, strong ? 0.56 : 0.46),
         nick: mixHex(primary, fg, 0.78),
         nickOp: primary,
-        link: mixHex(primary, fg, 0.82),
-        visited: mixHex(fg, bg, 0.48),
+        link: mixHex(primary, fg, 0.86),
+        visited: mixHex(fg, bg, strong ? 0.68 : 0.60),
         border,
         borderSolid,
         guide,
@@ -10717,12 +10717,25 @@ ${endNoticeStyle}</style>
     html.yhn-site-theme a:not(#yh-next-app a) {
       color: var(--yhn-site-link) !important;
     }
-    html.yhn-site-theme a:visited:not(#yh-next-app a) {
+    html.yhn-site-theme a.topic-link:visited:not(#yh-next-app a),
+    html.yhn-site-theme div.list a:visited:not(#yh-next-app a),
+    html.yhn-site-theme .listdata a:visited:not(#yh-next-app a),
+    html.yhn-site-theme .modern-list-item-title:visited:not(#yh-next-app a) {
       color: var(--yhn-site-visited) !important;
     }
+    html.yhn-site-theme .list:not(#yh-next-app *) {
+      background-color: var(--yhn-site-bg) !important;
+      color: var(--yhn-site-sub) !important;
+      border-color: var(--yhn-site-border) !important;
+    }
     html.yhn-site-theme .top:not(#yh-next-app *),
+    html.yhn-site-theme .top1:not(#yh-next-app *),
+    html.yhn-site-theme .top2:not(#yh-next-app *),
+    html.yhn-site-theme .head:not(#yh-next-app *),
+    html.yhn-site-theme .logo:not(#yh-next-app *),
     html.yhn-site-theme .title:not(#yh-next-app *),
     html.yhn-site-theme .subtitle:not(#yh-next-app *),
+    html.yhn-site-theme .bt:not(#yh-next-app *),
     html.yhn-site-theme .bt1:not(#yh-next-app *),
     html.yhn-site-theme .bt2:not(#yh-next-app *),
     html.yhn-site-theme .content:not(#yh-next-app *),
@@ -10738,10 +10751,29 @@ ${endNoticeStyle}</style>
       color: var(--yhn-site-fg) !important;
       border-color: var(--yhn-site-border) !important;
     }
+    html.yhn-site-theme .logo:not(#yh-next-app *) {
+      background-color: var(--yhn-site-bg) !important;
+    }
+    html.yhn-site-theme .top1:not(#yh-next-app *),
+    html.yhn-site-theme .top2:not(#yh-next-app *),
     html.yhn-site-theme .line2:not(#yh-next-app *),
     html.yhn-site-theme .subtitle:not(#yh-next-app *),
     html.yhn-site-theme .title:not(#yh-next-app *) {
       background-color: var(--yhn-site-card-alt) !important;
+    }
+    html.yhn-site-theme .top1 a:not(#yh-next-app a),
+    html.yhn-site-theme .top2 a:not(#yh-next-app a),
+    html.yhn-site-theme .top a:not(#yh-next-app a),
+    html.yhn-site-theme .daohang a:not(#yh-next-app a),
+    html.yhn-site-theme .menu a:not(#yh-next-app a),
+    html.yhn-site-theme .nav a:not(#yh-next-app a) {
+      color: var(--yhn-site-fg) !important;
+    }
+    html.yhn-site-theme .top1 a:hover:not(#yh-next-app a),
+    html.yhn-site-theme .top2 a:hover:not(#yh-next-app a),
+    html.yhn-site-theme .daohang a:hover:not(#yh-next-app a),
+    html.yhn-site-theme .menu a:hover:not(#yh-next-app a) {
+      color: var(--yhn-site-primary) !important;
     }
     html.yhn-site-theme .welcome:not(#yh-next-app *),
     html.yhn-site-theme .modern-bar:not(#yh-next-app *),
@@ -10785,8 +10817,20 @@ ${endNoticeStyle}</style>
       border-color: var(--yhn-site-border) !important;
     }
     html.yhn-site-theme input[type="submit"]:not(#yh-next-app *),
-    html.yhn-site-theme button:not(#yh-next-app button) {
+    html.yhn-site-theme input[type="button"]:not(#yh-next-app *),
+    html.yhn-site-theme button:not(#yh-next-app button):not(.modern-list-action-btn) {
+      background-color: var(--yhn-site-card-alt) !important;
+      color: var(--yhn-site-fg) !important;
       border-color: var(--yhn-site-border) !important;
+    }
+    html.yhn-site-theme .search input[type="submit"]:not(#yh-next-app *),
+    html.yhn-site-theme .modern-search-btn:not(#yh-next-app *) {
+      background-color: var(--yhn-site-primary) !important;
+      color: var(--yhn-site-primary-fg) !important;
+      border-color: var(--yhn-site-primary) !important;
+    }
+    html.yhn-site-dark .logo img:not(#yh-next-app *) {
+      filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.35));
     }
     html.yhn-site-dark .modern-list-item-meta:not(#yh-next-app *),
     html.yhn-site-dark .favlist-item-date:not(#yh-next-app *),
