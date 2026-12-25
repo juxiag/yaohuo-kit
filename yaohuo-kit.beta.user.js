@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.15-beta.8
+// @version      1.11.15-beta.9
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -27,27 +27,6 @@
   if (window.__YAOHUO_NEXT_LOADED__) return;
   window.__YAOHUO_NEXT_LOADED__ = true;
 
-  // 同步首帧字体与字距锁定：直接挂载到 <html>，绕开 Tampermonkey MV3 中 GM_addStyle 异步落盘导致的刷新闪跳
-  (function injectEarlyTypoStyle() {
-    try {
-      const root = document.documentElement;
-      if (!root || document.getElementById('yhn-early-typo')) return;
-      const s = document.createElement('style');
-      s.id = 'yhn-early-typo';
-      s.textContent =
-        'html.yh-font-sans body,html.yh-font-system body,' +
-        'html body,html body .list,html body .listdata,html body .line1,html body .line2,' +
-        'html body .title,html body .top,html body .top2,' +
-        'html body input,html body textarea,html body select,html body button{' +
-        'font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","HarmonyOS Sans SC","MiSans","Segoe UI","Microsoft YaHei",sans-serif!important;' +
-        '-webkit-font-smoothing:auto;text-rendering:auto;text-shadow:none!important;}' +
-        'html body a{text-shadow:none!important;}' +
-        'html body .list,html body .listdata,html body .line1,html body .line2,html body .favlist-page .vh-group{' +
-        'letter-spacing:0!important;}';
-      root.appendChild(s);
-    } catch (_) {}
-  })();
-
   // ==================== 常量与枚举 ====================
   const PageType = {
     Home: 'Home',
@@ -69,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.15-beta.8';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.15-beta.9';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -10469,35 +10448,6 @@ ${endNoticeStyle}</style>
       html.yh-theme-system { --c-text-3: #98989d; }
     }
     html.yh-theme-dark { --c-text-3: #98989d; }
-    html.yh-font-sans body,
-    html.yh-font-system body,
-    html body,
-    html body .list,
-    html body .listdata,
-    html body .line1,
-    html body .line2,
-    html body .title,
-    html body .top,
-    html body .top2,
-    html body input,
-    html body textarea,
-    html body select,
-    html body button {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif !important;
-      -webkit-font-smoothing: auto;
-      text-rendering: auto;
-      text-shadow: none !important;
-    }
-    html body a {
-      text-shadow: none !important;
-    }
-    html body .list,
-    html body .listdata,
-    html body .line1,
-    html body .line2,
-    html body .favlist-page .vh-group {
-      letter-spacing: 0 !important;
-    }
     #yh-next-app, #yh-next-app * { box-sizing: border-box; }
     #yh-next-app a { font-size: inherit; }
     #yh-next-app.yhn-dark {
