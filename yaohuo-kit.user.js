@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本
 // @namespace    https://github.com/juxiag/yaohuo-kit
-// @version      1.11.13
+// @version      1.11.14
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.13';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.14';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/main/yaohuo-kit.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -153,6 +153,12 @@
       uiStyle: 'default', // default | reddit | card | minimal
       redditLineMode: 'pair', // default | pair
       themeMode: 'auto', // auto | light | dark
+      themeContrast: 'default', // default | strong
+      themeSiteWide: true, // 将主题同步应用到妖火全站页面
+      lightThemePreset: 'default',
+      darkThemePreset: 'default',
+      lightThemeCustom: { bg: '', fg: '', primary: '' },
+      darkThemeCustom: { bg: '', fg: '', primary: '' },
       fontSize: 'normal', // compact | normal | comfort | large
       replyTimeFormat: 'relative' // exact | relative
     };
@@ -1049,7 +1055,8 @@
     iframeSubmitted: false,
     replyTarget: null, // { floor, username, uid }
     updateInfo: null, // { latest, hasUpdate, checkedAt }
-    settingTab: 0
+    settingTab: 0,
+    themeEditMode: '' // '' 跟随当前深/浅模式 | 'light' | 'dark'
   };
 
   // ==================== UI 根容器 ====================
@@ -1160,13 +1167,248 @@
     }, 3400);
   }
 
+  const THEME_PRESETS = {
+    light: [
+      { id: 'default', name: '默认浅色', bg: '#FFFFFF', fg: '#0A0A0C', primary: '#2F75C3' },
+      { id: 'legacy', name: '旧版浅色', bg: '#F9F9F9', fg: '#101010', primary: '#007ACC' },
+      { id: 'catppuccin', name: 'Catppuccin', bg: '#EAECF0', fg: '#4C4F69', primary: '#8839EF' },
+      { id: 'everforest', name: 'Everforest', bg: '#F8F0DC', fg: '#5C6A72', primary: '#4E7525', primaryFg: '#F8F0DC', codeFg: '#2D7A58' },
+      { id: 'gruvbox', name: 'Gruvbox Material', bg: '#F9F5D7', fg: '#4F3829', primary: '#C35E0A' },
+      { id: 'one-light', name: 'One Light', bg: '#F5F5F5', fg: '#383A42', primary: '#4078F2' },
+      { id: 'solarized', name: 'Solarized Light', bg: '#FAF4E5', fg: '#435155', primary: '#CB4B16' }
+    ],
+    dark: [
+      { id: 'default', name: '默认深色', bg: '#070708', fg: '#FFFFFF', primary: '#2F71E3' },
+      { id: 'legacy', name: '旧版深色', bg: '#101010', fg: '#CCCCCC', primary: '#007ACC' },
+      { id: 'catppuccin', name: 'Catppuccin', bg: '#24273A', fg: '#CAD3F5', primary: '#C6A0F6' },
+      { id: 'dracula', name: 'Dracula', bg: '#282A36', fg: '#F8F8F2', primary: '#BD93F9' },
+      { id: 'everforest', name: 'Everforest', bg: '#2D353B', fg: '#D3C6AA', primary: '#A7C080', primaryFg: '#232A2E', codeFg: '#A7C080' },
+      { id: 'gruvbox', name: 'Gruvbox Material', bg: '#141617', fg: '#D4BE98', primary: '#E78A4E', primaryFg: '#141617', codeFg: '#A9B665' },
+      { id: 'monokai', name: 'Monokai', bg: '#272822', fg: '#F8F8F2', primary: '#F92672' },
+      { id: 'nord', name: 'Nord', bg: '#2E3440', fg: '#D8DEE9', primary: '#88C0D0', primaryFg: '#2E3440' },
+      { id: 'one-dark', name: 'One Dark Pro', bg: '#282C34', fg: '#ABB2BF', primary: '#61AFEF' },
+      { id: 'tokyo-night', name: 'Tokyo Night', bg: '#1A1B26', fg: '#A9B1D6', primary: '#7AA2F7' },
+      { id: 'solarized', name: 'Solarized Dark', bg: '#002B36', fg: '#93A1A1', primary: '#268BD2' },
+      { id: 'vesper', name: 'Vesper', bg: '#101010', fg: '#FFFFFF', primary: '#FFC799', primaryFg: '#101010' }
+    ]
+  };
+
+  function normalizeHexColor(v, fallback = '') {
+    const s = String(v || '').trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+    if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+      return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+    }
+    return fallback;
+  }
+
+  function parseHexRgb(hex) {
+    const h = normalizeHexColor(hex, '#000000');
+    return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  }
+
+  function rgbToHex(r, g, b) {
+    const c = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+    return `#${c(r)}${c(g)}${c(b)}`.toUpperCase();
+  }
+
+  function mixHex(c1, c2, weight1) {
+    const [r1, g1, b1] = parseHexRgb(c1);
+    const [r2, g2, b2] = parseHexRgb(c2);
+    const w = Math.max(0, Math.min(1, weight1));
+    return rgbToHex(r1 * w + r2 * (1 - w), g1 * w + g2 * (1 - w), b1 * w + b2 * (1 - w));
+  }
+
+  function hexToRgba(hex, alpha) {
+    const [r, g, b] = parseHexRgb(hex);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function getRelativeLuminance(hex) {
+    const [r, g, b] = parseHexRgb(hex).map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function clampDarkBackground(hex) {
+    const [r, g, b] = parseHexRgb(hex);
+    if (r < 5 && g < 5 && b < 5) return '#050505';
+    return rgbToHex(r, g, b);
+  }
+
+  function getActiveThemeSeeds(dark, cfg = state.config) {
+    const list = dark ? THEME_PRESETS.dark : THEME_PRESETS.light;
+    const presetId = dark ? (cfg.darkThemePreset || 'default') : (cfg.lightThemePreset || 'default');
+    const preset = list.find((p) => p.id === presetId) || list[0];
+    const custom = (dark ? cfg.darkThemeCustom : cfg.lightThemeCustom) || {};
+    const rawBg = normalizeHexColor(custom.bg, preset.bg);
+    const bg = dark ? clampDarkBackground(rawBg) : rawBg;
+    const fg = normalizeHexColor(custom.fg, preset.fg);
+    const primary = normalizeHexColor(custom.primary, preset.primary);
+    const primaryFg = preset.primaryFg && !custom.primary
+      ? preset.primaryFg
+      : (getRelativeLuminance(primary) > 0.52 ? '#101010' : '#FFFFFF');
+    const codeFg = preset.codeFg || (dark ? '#D7BA7D' : '#A31515');
+    const isCustom = !!(normalizeHexColor(custom.bg) || normalizeHexColor(custom.fg) || normalizeHexColor(custom.primary));
+    return { preset, bg, fg, primary, primaryFg, codeFg, isCustom };
+  }
+
+  function resolveThemeTokens(dark, cfg = state.config) {
+    const strong = cfg.themeContrast === 'strong';
+    const seeds = getActiveThemeSeeds(dark, cfg);
+    const { bg, fg, primary, primaryFg, codeFg } = seeds;
+    if (dark) {
+      const card = mixHex(fg, bg, strong ? 0.068 : 0.05);
+      const cardAlt = mixHex(fg, bg, strong ? 0.125 : 0.09);
+      const floorBg = mixHex(fg, bg, strong ? 0.145 : 0.105);
+      const quoteBg = mixHex(fg, bg, strong ? 0.105 : 0.075);
+      const border = hexToRgba(fg, strong ? 0.17 : 0.10);
+      const borderSolid = mixHex(fg, bg, strong ? 0.18 : 0.12);
+      const guide = mixHex(fg, card, strong ? 0.22 : 0.14);
+      return {
+        dark: true,
+        strong,
+        seeds,
+        bg,
+        siteBg: bg,
+        card,
+        cardAlt,
+        text: fg,
+        textBody: mixHex(fg, bg, strong ? 0.96 : 0.90),
+        textSub: mixHex(fg, bg, strong ? 0.74 : 0.64),
+        textMuted: mixHex(fg, bg, strong ? 0.56 : 0.46),
+        nick: mixHex(primary, fg, 0.78),
+        nickOp: primary,
+        link: mixHex(primary, fg, 0.82),
+        visited: mixHex(fg, bg, 0.48),
+        border,
+        borderSolid,
+        guide,
+        primary,
+        primaryFg,
+        danger: '#DE5555',
+        success: '#7AAE66',
+        warning: '#F3C949',
+        floorBg,
+        quoteBg,
+        codeBg: mixHex(fg, bg, 0.08),
+        codeFg,
+        glass: hexToRgba(card, 0.92),
+        shadow: strong
+          ? '0 6px 22px rgba(0, 0, 0, 0.48), 0 0 0 0.5px rgba(255, 255, 255, 0.08)'
+          : '0 4px 18px rgba(0, 0, 0, 0.36)'
+      };
+    }
+    const isPureWhite = bg === '#FFFFFF';
+    const canvasBg = isPureWhite ? '#F4F5F7' : bg;
+    const card = isPureWhite ? '#FFFFFF' : mixHex('#FFFFFF', bg, 0.58);
+    const cardAlt = mixHex(fg, bg, strong ? 0.065 : 0.042);
+    const floorBg = mixHex(fg, bg, strong ? 0.085 : 0.055);
+    const quoteBg = mixHex(fg, bg, strong ? 0.055 : 0.035);
+    const border = hexToRgba(fg, strong ? 0.16 : 0.10);
+    const borderSolid = mixHex(fg, bg, strong ? 0.18 : 0.11);
+    const guide = mixHex(fg, card, strong ? 0.22 : 0.14);
+    return {
+      dark: false,
+      strong,
+      seeds,
+      bg: canvasBg,
+      siteBg: bg,
+      card,
+      cardAlt,
+      text: fg,
+      textBody: fg,
+      textSub: mixHex(fg, bg, strong ? 0.78 : 0.68),
+      textMuted: mixHex(fg, bg, strong ? 0.62 : 0.50),
+      nick: primary,
+      nickOp: mixHex(primary, '#000000', 0.84),
+      link: primary,
+      visited: mixHex(fg, bg, 0.50),
+      border,
+      borderSolid,
+      guide,
+      primary,
+      primaryFg,
+      danger: '#F05151',
+      success: '#58983F',
+      warning: '#AC830B',
+      floorBg,
+      quoteBg,
+      codeBg: mixHex(fg, bg, 0.05),
+      codeFg,
+      glass: hexToRgba(card, 0.94),
+      shadow: strong
+        ? '0 3px 14px rgba(15, 23, 42, 0.10), 0 0 0 0.5px rgba(15, 23, 42, 0.08)'
+        : '0 2px 12px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.03)'
+    };
+  }
+
   function applyThemeAndStyle() {
     if (!appRoot) return;
     const dark = isDarkMode(state.config.themeMode);
+    const tokens = resolveThemeTokens(dark, state.config);
     appRoot.classList.toggle('yhn-dark', dark);
+    appRoot.classList.toggle('yhn-contrast-strong', tokens.strong);
     ['default', 'reddit', 'card', 'minimal'].forEach((s) => {
       appRoot.classList.toggle(`yhn-style-${s}`, (state.config.uiStyle || 'default') === s);
     });
+
+    // 写入派生主题变量到插件根节点
+    const rootVars = {
+      '--yhn-bg': tokens.bg,
+      '--yhn-card': tokens.card,
+      '--yhn-card-alt': tokens.cardAlt,
+      '--yhn-text': tokens.text,
+      '--yhn-text-body': tokens.textBody,
+      '--yhn-text-sub': tokens.textSub,
+      '--yhn-text-muted': tokens.textMuted,
+      '--yhn-nick': tokens.nick,
+      '--yhn-nick-op': tokens.nickOp,
+      '--yhn-border': tokens.border,
+      '--yhn-border-solid': tokens.borderSolid,
+      '--yhn-guide': tokens.guide,
+      '--yhn-primary': tokens.primary,
+      '--yhn-primary-fg': tokens.primaryFg,
+      '--yhn-danger': tokens.danger,
+      '--yhn-floor-bg': tokens.floorBg,
+      '--yhn-quote-bg': tokens.quoteBg,
+      '--yhn-code-bg': tokens.codeBg,
+      '--yhn-code-fg': tokens.codeFg,
+      '--yhn-glass': tokens.glass,
+      '--yhn-shadow': tokens.shadow
+    };
+    Object.entries(rootVars).forEach(([k, v]) => appRoot.style.setProperty(k, v));
+
+    // 全站页面主题接管（首页/列表/收藏/足迹/我的地盘/搜索）
+    const siteWide = state.config.themeSiteWide !== false;
+    const applySiteTheme = siteWide && (dark || tokens.seeds.preset.id !== 'default' || tokens.seeds.isCustom || tokens.strong);
+    const docEl = document.documentElement;
+    if (docEl) {
+      docEl.classList.toggle('yhn-site-theme', applySiteTheme);
+      docEl.classList.toggle('yhn-site-dark', applySiteTheme && dark);
+      docEl.classList.toggle('yhn-site-light', applySiteTheme && !dark);
+      docEl.style.colorScheme = applySiteTheme ? (dark ? 'dark' : 'light') : '';
+      if (applySiteTheme) {
+        docEl.style.setProperty('--yhn-site-bg', tokens.siteBg);
+        docEl.style.setProperty('--yhn-site-card', tokens.card);
+        docEl.style.setProperty('--yhn-site-card-alt', tokens.cardAlt);
+        docEl.style.setProperty('--yhn-site-fg', tokens.text);
+        docEl.style.setProperty('--yhn-site-body', tokens.textBody);
+        docEl.style.setProperty('--yhn-site-sub', tokens.textSub);
+        docEl.style.setProperty('--yhn-site-muted', tokens.textMuted);
+        docEl.style.setProperty('--yhn-site-border', tokens.border);
+        docEl.style.setProperty('--yhn-site-primary', tokens.primary);
+        docEl.style.setProperty('--yhn-site-primary-fg', tokens.primaryFg);
+        docEl.style.setProperty('--yhn-site-link', tokens.link);
+        docEl.style.setProperty('--yhn-site-visited', tokens.visited);
+      } else {
+        ['--yhn-site-bg', '--yhn-site-card', '--yhn-site-card-alt', '--yhn-site-fg', '--yhn-site-body', '--yhn-site-sub', '--yhn-site-muted', '--yhn-site-border', '--yhn-site-primary', '--yhn-site-primary-fg', '--yhn-site-link', '--yhn-site-visited']
+          .forEach((k) => docEl.style.removeProperty(k));
+      }
+    }
+
     const fontScaleMap = { compact: '0.93', normal: '1', comfort: '1.07', large: '1.15' };
     const fontPxMap = {
       compact: { title: '19px', body: '15px', comment: '14px', mbTitle: '18px', mbBody: '15px', mbComment: '14px' },
@@ -1182,8 +1424,10 @@
     appRoot.style.setProperty('--yhn-fs-mb-title', fp.mbTitle);
     appRoot.style.setProperty('--yhn-fs-mb-body', fp.mbBody);
     appRoot.style.setProperty('--yhn-fs-mb-comment', fp.mbComment);
-    if (state.config.customBgColor) {
+    if (state.config.customBgColor && !applySiteTheme) {
       document.body.style.backgroundColor = state.config.customBgColor;
+    } else if (!state.config.customBgColor) {
+      document.body.style.backgroundColor = '';
     }
     if (state.replyIframeEl) {
       styleReplyIframeDoc(state.replyIframeEl);
@@ -3804,6 +4048,7 @@
   }
 
   function getReplyIframeSkinCss(dark) {
+    const t = resolveThemeTokens(dark, state.config);
     return `
         html {
           color-scheme: ${dark ? 'dark' : 'light'} !important;
@@ -3812,7 +4057,7 @@
           margin: 0 !important;
           padding: 4px 2px !important;
           background: transparent !important;
-          color: ${dark ? '#f8fafc' : '#111827'} !important;
+          color: ${t.text} !important;
           text-shadow: none !important;
           overflow: hidden !important;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif !important;
@@ -3843,13 +4088,13 @@
           box-shadow: none !important;
           border: none !important;
           overflow: visible !important;
-          color: ${dark ? '#f8fafc' : '#111827'} !important;
+          color: ${t.text} !important;
         }
         .sticky form,
         .sticky form > div,
         .sticky label,
         .sticky span {
-          color: ${dark ? '#f1f5f9' : '#111827'} !important;
+          color: ${t.textBody} !important;
           opacity: 1 !important;
         }
         /* 顶部「表情 + 通知楼主」撑满整行宽度，避免内部悬浮表情面板被 inline-flex 宽度挤成窄条 */
@@ -6028,22 +6273,119 @@ ${parts.scriptsHtml || ''}
         </div>
       `;
     } else if (t === 2) {
+      const activeDark = isDarkMode(c.themeMode);
+      const editMode = state.themeEditMode || (activeDark ? 'dark' : 'light');
+      const editDark = editMode === 'dark';
+      const editPresets = editDark ? THEME_PRESETS.dark : THEME_PRESETS.light;
+      const editPresetId = editDark ? (c.darkThemePreset || 'default') : (c.lightThemePreset || 'default');
+      const editSeeds = getActiveThemeSeeds(editDark, c);
+      const editTokens = resolveThemeTokens(editDark, c);
+      const monitorSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>';
+      const sunSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+      const moonSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+      const presetOptionsHtml = editPresets.map((p) => `<option value="${escHtml(p.id)}" ${p.id === editPresetId ? 'selected' : ''}>${escHtml(p.name)}</option>`).join('');
+      const swatchesHtml = editPresets.map((p) => `
+        <button type="button" class="yhn-tp-swatch ${p.id === editPresetId && !editSeeds.isCustom ? 'is-active' : ''}" data-theme-preset-pick="${escHtml(p.id)}" data-theme-edit-mode="${editMode}" title="${escHtml(p.name)}">
+          <span class="yhn-tp-swatch-bg" style="background:${p.bg}">
+            <span class="yhn-tp-swatch-dot" style="background:${p.primary}"></span>
+          </span>
+        </button>
+      `).join('');
+      bodyHtml = `
+        <div class="yhn-ap-sec-title">外观</div>
+        <div class="yhn-ap-group">
+          <div class="yhn-ap-row">
+            <div class="yhn-ap-label">
+              <span>主题</span>
+              <small>可手动切换或跟随系统自动明暗</small>
+            </div>
+            <div class="yhn-ap-seg" role="group" aria-label="主题模式">
+              <button type="button" class="yhn-ap-seg-btn is-icon ${c.themeMode === 'auto' ? 'active' : ''}" data-cfg-set="themeMode" data-val="auto" title="跟随系统">${monitorSvg}</button>
+              <button type="button" class="yhn-ap-seg-btn is-icon ${c.themeMode === 'light' ? 'active' : ''}" data-cfg-set="themeMode" data-val="light" title="浅色模式">${sunSvg}</button>
+              <button type="button" class="yhn-ap-seg-btn is-icon ${c.themeMode === 'dark' ? 'active' : ''}" data-cfg-set="themeMode" data-val="dark" title="深色模式">${moonSvg}</button>
+            </div>
+          </div>
+          <div class="yhn-ap-row">
+            <div class="yhn-ap-label"><span>对比度</span></div>
+            <div class="yhn-ap-seg" role="group" aria-label="对比度">
+              <button type="button" class="yhn-ap-seg-btn ${c.themeContrast !== 'strong' ? 'active' : ''}" data-cfg-set="themeContrast" data-val="default">默认</button>
+              <button type="button" class="yhn-ap-seg-btn ${c.themeContrast === 'strong' ? 'active' : ''}" data-cfg-set="themeContrast" data-val="strong">增强</button>
+            </div>
+          </div>
+          <div class="yhn-ap-row">
+            <div class="yhn-ap-label"><span>字体大小</span></div>
+            <select class="yhn-ap-select" data-cfg-str-select="fontSize">
+              <option value="compact" ${c.fontSize === 'compact' ? 'selected' : ''}>紧凑 (15px)</option>
+              <option value="normal" ${(c.fontSize || 'normal') === 'normal' ? 'selected' : ''}>标准 (16px)</option>
+              <option value="comfort" ${c.fontSize === 'comfort' ? 'selected' : ''}>舒适 (17px)</option>
+              <option value="large" ${c.fontSize === 'large' ? 'selected' : ''}>大号 (18px)</option>
+            </select>
+          </div>
+          <div class="yhn-ap-row">
+            <div class="yhn-ap-label">
+              <span>应用到全站页面</span>
+              <small>首页、列表、收藏夹、足迹同步换肤</small>
+            </div>
+            ${sw('themeSiteWide', c.themeSiteWide !== false)}
+          </div>
+        </div>
+
+        <div class="yhn-ap-sec-head">
+          <span class="yhn-ap-sec-title">${editDark ? '深色主题' : '浅色主题'}</span>
+          <div class="yhn-ap-mode-tabs">
+            <button type="button" class="yhn-ap-mode-tab ${!editDark ? 'active' : ''}" data-theme-edit-tab="light">浅色 (7)</button>
+            <button type="button" class="yhn-ap-mode-tab ${editDark ? 'active' : ''}" data-theme-edit-tab="dark">深色 (12)</button>
+          </div>
+        </div>
+        <div class="yhn-ap-group">
+          <div class="yhn-ap-row">
+            <div class="yhn-ap-label"><span>预设</span></div>
+            <select class="yhn-ap-select" data-theme-preset-select="${editMode}">${presetOptionsHtml}</select>
+          </div>
+          <div class="yhn-ap-swatches">${swatchesHtml}</div>
+          <div class="yhn-ap-row">
+            <div class="yhn-ap-label"><span>背景</span></div>
+            <label class="yhn-ap-color-pill">
+              <span class="yhn-ap-color-dot" style="background:${editSeeds.bg}"></span>
+              <input type="color" class="yhn-ap-color-native" data-theme-seed-color="${editMode}:bg" value="${editSeeds.bg}" />
+              <input type="text" class="yhn-ap-color-hex" data-theme-seed-hex="${editMode}:bg" value="${editSeeds.bg}" maxlength="7" spellcheck="false" />
+            </label>
+          </div>
+          <div class="yhn-ap-row">
+            <div class="yhn-ap-label"><span>前景</span></div>
+            <label class="yhn-ap-color-pill">
+              <span class="yhn-ap-color-dot" style="background:${editSeeds.fg}"></span>
+              <input type="color" class="yhn-ap-color-native" data-theme-seed-color="${editMode}:fg" value="${editSeeds.fg}" />
+              <input type="text" class="yhn-ap-color-hex" data-theme-seed-hex="${editMode}:fg" value="${editSeeds.fg}" maxlength="7" spellcheck="false" />
+            </label>
+          </div>
+          <div class="yhn-ap-row">
+            <div class="yhn-ap-label"><span>强调色</span></div>
+            <label class="yhn-ap-color-pill">
+              <span class="yhn-ap-color-dot" style="background:${editSeeds.primary}"></span>
+              <input type="color" class="yhn-ap-color-native" data-theme-seed-color="${editMode}:primary" value="${editSeeds.primary}" />
+              <input type="text" class="yhn-ap-color-hex" data-theme-seed-hex="${editMode}:primary" value="${editSeeds.primary}" maxlength="7" spellcheck="false" />
+            </label>
+          </div>
+          <div class="yhn-ap-preview" style="background:${editTokens.bg};color:${editTokens.text};border-top:1px solid ${editTokens.border}">
+            <div class="yhn-ap-prev-card" style="background:${editTokens.card};border:1px solid ${editTokens.border}">
+              <div class="yhn-ap-prev-top">
+                <span style="color:${editTokens.nick};font-weight:600">妖火楼主</span>
+                <span class="yhn-ap-prev-badge" style="background:${editTokens.primary};color:${editTokens.primaryFg}">强调色</span>
+                <span style="color:${editTokens.textMuted};margin-left:auto">#1楼 · 刚刚</span>
+              </div>
+              <div class="yhn-ap-prev-text" style="color:${editTokens.textBody}">深色与浅色三色种子实时预览，支持对比度增强。</div>
+              <div class="yhn-ap-prev-code" style="background:${editTokens.codeBg};color:${editTokens.codeFg}">const theme = "${escHtml(editSeeds.preset.name)}";</div>
+            </div>
+            ${editSeeds.isCustom ? `<button type="button" class="yhn-ap-reset-btn" data-theme-reset="${editMode}">重置为「${escHtml(editSeeds.preset.name)}」默认色</button>` : ''}
+          </div>
+        </div>
+      `;
+    } else if (t === 3) {
       bodyHtml = `
         <div class="yhn-row"><span>开启用户标签（本地保存）</span>${sw('openTag', c.openTag)}</div>
         <div class="yhn-row"><span>划词显示 Base64 解码框</span>${sw('base64', c.base64)}</div>
         <div class="yhn-row"><span>点击信箱时以弹框查看</span>${sw('takeOverInbox', c.takeOverInbox)}</div>
-        <div class="yhn-row">
-          <span>主题配色</span>
-          <div class="yhn-radio-group">
-            <span class="${c.themeMode === 'auto' ? 'active' : ''}" data-cfg-set="themeMode" data-val="auto">跟随系统</span>
-            <span class="${c.themeMode === 'light' ? 'active' : ''}" data-cfg-set="themeMode" data-val="light">浅色</span>
-            <span class="${c.themeMode === 'dark' ? 'active' : ''}" data-cfg-set="themeMode" data-val="dark">深色</span>
-          </div>
-        </div>
-        <div class="yhn-row">
-          <span>自定义页面背景色</span>
-          <input type="text" class="yhn-input" data-cfg-input="customBgColor" value="${escHtml(c.customBgColor)}" placeholder="如 #f5f7fa" />
-        </div>
         <div class="yhn-row">
           <span>清理本地预览缓存</span>
           <button type="button" class="yhn-btn small" data-clear-cache="1">清理缓存</button>
@@ -6084,8 +6426,9 @@ ${parts.scriptsHtml || ''}
           <div class="yhn-setting-tabs">
             <div class="yhn-tab ${t === 0 ? 'active' : ''}" data-setting-tab="0">列表</div>
             <div class="yhn-tab ${t === 1 ? 'active' : ''}" data-setting-tab="1">主题</div>
-            <div class="yhn-tab ${t === 2 ? 'active' : ''}" data-setting-tab="2">其他</div>
-            <div class="yhn-tab ${t === 3 ? 'active' : ''}" data-setting-tab="3">关于</div>
+            <div class="yhn-tab ${t === 2 ? 'active' : ''}" data-setting-tab="2">外观</div>
+            <div class="yhn-tab ${t === 3 ? 'active' : ''}" data-setting-tab="3">其他</div>
+            <div class="yhn-tab ${t === 4 ? 'active' : ''}" data-setting-tab="4">关于</div>
           </div>
           <div class="yhn-setting-content">${bodyHtml}</div>
         </div>
@@ -9090,10 +9433,40 @@ ${endNoticeStyle}</style>
         const k = setEl.dataset.cfgSet;
         const v = setEl.dataset.val;
         state.config[k] = v;
+        if (k === 'themeMode') state.themeEditMode = '';
         saveConfig(state.config);
         applyThemeAndStyle();
         updateDetailOptions(k);
         if (k === 'takeOverInbox') renderBottomNav();
+        return renderSettingModal(true);
+      }
+      const editTabEl = e.target.closest('[data-theme-edit-tab]');
+      if (editTabEl) {
+        state.themeEditMode = editTabEl.dataset.themeEditTab;
+        return renderSettingModal(true);
+      }
+      const presetPickEl = e.target.closest('[data-theme-preset-pick]');
+      if (presetPickEl) {
+        const mode = presetPickEl.dataset.themeEditMode === 'dark' ? 'dark' : 'light';
+        const pid = presetPickEl.dataset.themePresetPick;
+        if (mode === 'dark') {
+          state.config.darkThemePreset = pid;
+          state.config.darkThemeCustom = { bg: '', fg: '', primary: '' };
+        } else {
+          state.config.lightThemePreset = pid;
+          state.config.lightThemeCustom = { bg: '', fg: '', primary: '' };
+        }
+        saveConfig(state.config);
+        applyThemeAndStyle();
+        return renderSettingModal(true);
+      }
+      const resetEl = e.target.closest('[data-theme-reset]');
+      if (resetEl) {
+        const mode = resetEl.dataset.themeReset === 'dark' ? 'dark' : 'light';
+        if (mode === 'dark') state.config.darkThemeCustom = { bg: '', fg: '', primary: '' };
+        else state.config.lightThemeCustom = { bg: '', fg: '', primary: '' };
+        saveConfig(state.config);
+        applyThemeAndStyle();
         return renderSettingModal(true);
       }
       if (e.target.closest('[data-clear-cache]')) {
@@ -9117,12 +9490,59 @@ ${endNoticeStyle}</style>
         state.config[e.target.dataset.cfgSelect] = Number(e.target.value);
         saveConfig(state.config);
         updateDetailOptions(e.target.dataset.cfgSelect);
+      } else if (e.target.dataset.cfgStrSelect) {
+        const k = e.target.dataset.cfgStrSelect;
+        state.config[k] = e.target.value;
+        saveConfig(state.config);
+        applyThemeAndStyle();
+        updateDetailOptions(k);
+        renderSettingModal(true);
+      } else if (e.target.dataset.themePresetSelect) {
+        const mode = e.target.dataset.themePresetSelect === 'dark' ? 'dark' : 'light';
+        if (mode === 'dark') {
+          state.config.darkThemePreset = e.target.value;
+          state.config.darkThemeCustom = { bg: '', fg: '', primary: '' };
+        } else {
+          state.config.lightThemePreset = e.target.value;
+          state.config.lightThemeCustom = { bg: '', fg: '', primary: '' };
+        }
+        saveConfig(state.config);
+        applyThemeAndStyle();
+        renderSettingModal(true);
+      } else if (e.target.dataset.themeSeedColor || e.target.dataset.themeSeedHex) {
+        const spec = e.target.dataset.themeSeedColor || e.target.dataset.themeSeedHex;
+        const [mode, field] = spec.split(':');
+        const hex = normalizeHexColor(e.target.value);
+        if (!hex) return;
+        const key = mode === 'dark' ? 'darkThemeCustom' : 'lightThemeCustom';
+        state.config[key] = Object.assign({ bg: '', fg: '', primary: '' }, state.config[key] || {}, { [field]: hex });
+        saveConfig(state.config);
+        applyThemeAndStyle();
+        renderSettingModal(true);
       } else if (e.target.dataset.cfgInput) {
         const k = e.target.dataset.cfgInput;
         state.config[k] = k === 'maxAutoFetchPages' ? Math.max(1, Number(e.target.value) || 4) : e.target.value.trim();
         saveConfig(state.config);
         applyThemeAndStyle();
         updateDetailOptions(k);
+      }
+    });
+
+    settingOverlay.addEventListener('input', (e) => {
+      if (e.target && e.target.dataset && e.target.dataset.themeSeedColor) {
+        const [mode, field] = e.target.dataset.themeSeedColor.split(':');
+        const hex = normalizeHexColor(e.target.value);
+        if (!hex) return;
+        const key = mode === 'dark' ? 'darkThemeCustom' : 'lightThemeCustom';
+        state.config[key] = Object.assign({ bg: '', fg: '', primary: '' }, state.config[key] || {}, { [field]: hex });
+        applyThemeAndStyle();
+        const pill = e.target.closest('.yhn-ap-color-pill');
+        if (pill) {
+          const dot = pill.querySelector('.yhn-ap-color-dot');
+          const txt = pill.querySelector('.yhn-ap-color-hex');
+          if (dot) dot.style.background = hex;
+          if (txt) txt.value = hex;
+        }
       }
     });
 
@@ -10272,6 +10692,118 @@ ${endNoticeStyle}</style>
     html.yh-theme-dark a.topic-link:visited,
     html.yh-theme-dark div.list a:visited,
     html.yh-theme-dark .listdata a:visited { color: #8e8e93 !important; }
+
+    /* 全站主题接管（覆盖 Classic 经典页与 Modern 新版页，图片/头像/表情保持原色不反色） */
+    html.yhn-site-theme {
+      --c-bg: var(--yhn-site-bg);
+      --c-surface: var(--yhn-site-card);
+      --c-card: var(--yhn-site-card);
+      --c-text: var(--yhn-site-fg);
+      --c-text-1: var(--yhn-site-fg);
+      --c-text-2: var(--yhn-site-sub);
+      --c-text-3: var(--yhn-site-muted);
+      --c-border: var(--yhn-site-border);
+      --c-primary: var(--yhn-site-primary);
+      --bg-color: var(--yhn-site-bg);
+      --card-bg: var(--yhn-site-card);
+      --text-color: var(--yhn-site-fg);
+      background-color: var(--yhn-site-bg) !important;
+      color: var(--yhn-site-fg) !important;
+    }
+    html.yhn-site-theme body {
+      background-color: var(--yhn-site-bg) !important;
+      color: var(--yhn-site-fg) !important;
+    }
+    html.yhn-site-theme a:not(#yh-next-app a) {
+      color: var(--yhn-site-link) !important;
+    }
+    html.yhn-site-theme a:visited:not(#yh-next-app a) {
+      color: var(--yhn-site-visited) !important;
+    }
+    html.yhn-site-theme .top:not(#yh-next-app *),
+    html.yhn-site-theme .title:not(#yh-next-app *),
+    html.yhn-site-theme .subtitle:not(#yh-next-app *),
+    html.yhn-site-theme .bt1:not(#yh-next-app *),
+    html.yhn-site-theme .bt2:not(#yh-next-app *),
+    html.yhn-site-theme .content:not(#yh-next-app *),
+    html.yhn-site-theme .listdata:not(#yh-next-app *),
+    html.yhn-site-theme .line1:not(#yh-next-app *),
+    html.yhn-site-theme .line2:not(#yh-next-app *),
+    html.yhn-site-theme .showpage:not(#yh-next-app *),
+    html.yhn-site-theme .tip:not(#yh-next-app *),
+    html.yhn-site-theme .search:not(#yh-next-app *),
+    html.yhn-site-theme .myinfo:not(#yh-next-app *),
+    html.yhn-site-theme .nav:not(#yh-next-app *) {
+      background-color: var(--yhn-site-card) !important;
+      color: var(--yhn-site-fg) !important;
+      border-color: var(--yhn-site-border) !important;
+    }
+    html.yhn-site-theme .line2:not(#yh-next-app *),
+    html.yhn-site-theme .subtitle:not(#yh-next-app *),
+    html.yhn-site-theme .title:not(#yh-next-app *) {
+      background-color: var(--yhn-site-card-alt) !important;
+    }
+    html.yhn-site-theme .welcome:not(#yh-next-app *),
+    html.yhn-site-theme .modern-bar:not(#yh-next-app *),
+    html.yhn-site-theme .favlist-page:not(#yh-next-app *),
+    html.yhn-site-theme .fav-cats:not(#yh-next-app *),
+    html.yhn-site-theme .fav-switch:not(#yh-next-app *),
+    html.yhn-site-theme .modern-list-items:not(#yh-next-app *),
+    html.yhn-site-theme .modern-list-item:not(#yh-next-app *),
+    html.yhn-site-theme .modern-search-form:not(#yh-next-app *),
+    html.yhn-site-theme .modern-pagination:not(#yh-next-app *),
+    html.yhn-site-theme .favlist-footer:not(#yh-next-app *),
+    html.yhn-site-theme .favcat-list:not(#yh-next-app *),
+    html.yhn-site-theme .favcat-item:not(#yh-next-app *),
+    html.yhn-site-theme .myfile-card:not(#yh-next-app *) {
+      background-color: var(--yhn-site-card) !important;
+      color: var(--yhn-site-fg) !important;
+      border-color: var(--yhn-site-border) !important;
+    }
+    html.yhn-site-theme .favlist-page:not(#yh-next-app *) {
+      background-color: var(--yhn-site-bg) !important;
+    }
+    html.yhn-site-theme .fav-cat:not(#yh-next-app *),
+    html.yhn-site-theme .fav-badge:not(#yh-next-app *),
+    html.yhn-site-theme .vh-group:not(#yh-next-app *),
+    html.yhn-site-theme .modern-pagination-btn:not(#yh-next-app *) {
+      background-color: var(--yhn-site-card-alt) !important;
+      color: var(--yhn-site-sub) !important;
+      border-color: var(--yhn-site-border) !important;
+    }
+    html.yhn-site-theme .fav-cat.is-active:not(#yh-next-app *),
+    html.yhn-site-theme .fav-switch a.is-active:not(#yh-next-app *) {
+      background-color: var(--yhn-site-primary) !important;
+      color: var(--yhn-site-primary-fg) !important;
+      border-color: var(--yhn-site-primary) !important;
+    }
+    html.yhn-site-theme input:not(#yh-next-app input):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]),
+    html.yhn-site-theme textarea:not(#yh-next-app textarea),
+    html.yhn-site-theme select:not(#yh-next-app select) {
+      background-color: var(--yhn-site-card-alt) !important;
+      color: var(--yhn-site-fg) !important;
+      border-color: var(--yhn-site-border) !important;
+    }
+    html.yhn-site-theme input[type="submit"]:not(#yh-next-app *),
+    html.yhn-site-theme button:not(#yh-next-app button) {
+      border-color: var(--yhn-site-border) !important;
+    }
+    html.yhn-site-dark .modern-list-item-meta:not(#yh-next-app *),
+    html.yhn-site-dark .favlist-item-date:not(#yh-next-app *),
+    html.yhn-site-dark .vh-tip:not(#yh-next-app *),
+    html.yhn-site-dark .favlist-count:not(#yh-next-app *) {
+      color: var(--yhn-site-muted) !important;
+    }
+    /* 顶部绿色导航条在深色模式下柔和降噪，不刺眼 */
+    html.yhn-site-dark .daohang:not(#yh-next-app *),
+    html.yhn-site-dark .menu:not(#yh-next-app *) {
+      background-color: var(--yhn-site-card-alt) !important;
+      border-color: var(--yhn-site-border) !important;
+    }
+    html.yhn-site-dark .daohang a:not(#yh-next-app *),
+    html.yhn-site-dark .menu a:not(#yh-next-app *) {
+      color: var(--yhn-site-fg) !important;
+    }
     #yh-next-app, #yh-next-app * { box-sizing: border-box; }
     #yh-next-app a { font-size: inherit; }
     #yh-next-app.yhn-dark {
@@ -13571,6 +14103,246 @@ ${endNoticeStyle}</style>
     .yhn-tab { padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 14px; }
     .yhn-tab.active { background: rgba(51, 112, 255, 0.14); color: var(--yhn-primary); font-weight: 600; }
     .yhn-setting-content { flex: 1; padding: 12px 18px; overflow-y: auto; }
+    /* 外观设置页（分组卡片 + 分段开关 + 预设色板 + 三色胶囊 + 实时预览） */
+    .yhn-ap-sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 16px 0 8px;
+    }
+    .yhn-ap-sec-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--yhn-text);
+      margin: 4px 0 8px 2px;
+    }
+    .yhn-ap-sec-head .yhn-ap-sec-title { margin: 0 0 0 2px; }
+    .yhn-ap-mode-tabs {
+      display: inline-flex;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 999px;
+      background: var(--yhn-card-alt);
+      border: 1px solid var(--yhn-border);
+    }
+    .yhn-ap-mode-tab {
+      border: none;
+      background: transparent;
+      color: var(--yhn-text-muted);
+      font-size: 11px;
+      font-weight: 500;
+      height: 22px;
+      padding: 0 9px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .yhn-ap-mode-tab.active {
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+    .yhn-ap-group {
+      background: var(--yhn-card);
+      border: 1px solid var(--yhn-border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .yhn-ap-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 48px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--yhn-border);
+      box-sizing: border-box;
+    }
+    .yhn-ap-row:last-child { border-bottom: none; }
+    .yhn-ap-label {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .yhn-ap-label > span {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--yhn-text);
+      line-height: 1.35;
+    }
+    .yhn-ap-label > small {
+      font-size: 11px;
+      color: var(--yhn-text-muted);
+      line-height: 1.35;
+    }
+    .yhn-ap-seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--yhn-card-alt);
+      border: 1px solid var(--yhn-border);
+      flex-shrink: 0;
+    }
+    .yhn-ap-seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--yhn-text-muted);
+      font-size: 12px;
+      font-weight: 500;
+      height: 26px;
+      padding: 0 11px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .yhn-ap-seg-btn.is-icon { width: 30px; padding: 0; }
+    .yhn-ap-seg-btn.active {
+      background: var(--yhn-card);
+      color: var(--yhn-text);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+    }
+    .yhn-ap-select {
+      height: 32px;
+      padding: 0 26px 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text);
+      font-size: 12px;
+      font-weight: 500;
+      outline: none;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .yhn-ap-swatches {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+    }
+    .yhn-tp-swatch {
+      padding: 2px;
+      border-radius: 999px;
+      border: 1.5px solid transparent;
+      background: transparent;
+      cursor: pointer;
+      display: inline-flex;
+      transition: border-color 0.14s ease;
+    }
+    .yhn-tp-swatch.is-active { border-color: var(--yhn-primary); }
+    .yhn-tp-swatch-bg {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      border: 1px solid rgba(128, 128, 128, 0.28);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .yhn-tp-swatch-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+    }
+    .yhn-ap-color-pill {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 32px;
+      padding: 0 10px 0 8px;
+      border-radius: 999px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .yhn-ap-color-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 5px;
+      border: 1px solid rgba(128, 128, 128, 0.30);
+      flex-shrink: 0;
+    }
+    .yhn-ap-color-native {
+      position: absolute;
+      left: 6px;
+      top: 6px;
+      width: 20px;
+      height: 20px;
+      opacity: 0;
+      cursor: pointer;
+      padding: 0;
+      border: none;
+    }
+    .yhn-ap-color-hex {
+      width: 66px;
+      border: none;
+      background: transparent;
+      color: var(--yhn-text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+      padding: 0;
+    }
+    .yhn-ap-preview {
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .yhn-ap-prev-card {
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .yhn-ap-prev-top {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+    }
+    .yhn-ap-prev-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 999px;
+    }
+    .yhn-ap-prev-text {
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .yhn-ap-prev-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      padding: 6px 9px;
+      border-radius: 7px;
+      overflow-x: auto;
+    }
+    .yhn-ap-reset-btn {
+      align-self: flex-end;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card);
+      color: var(--yhn-text-sub);
+      font-size: 12px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .yhn-ap-reset-btn:hover { color: var(--yhn-primary); border-color: var(--yhn-primary); }
     .yhn-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--yhn-border); }
     .yhn-row > div:first-child { min-width: 0; flex: 1; }
     .yhn-row-desc { font-size: 12px; color: var(--yhn-text-sub); margin-top: 2px; }
