@@ -1258,31 +1258,45 @@
   function resolveThemeTokens(dark, cfg = state.config) {
     const strong = cfg.themeContrast === 'strong';
     const seeds = getActiveThemeSeeds(dark, cfg);
-    const { bg, fg, primary, primaryFg, codeFg } = seeds;
+    const { bg, fg, primary, primaryFg, codeFg, preset } = seeds;
+    const isLegacy = preset.id === 'legacy';
     if (dark) {
-      const card = mixHex(fg, bg, strong ? 0.068 : 0.05);
-      const cardAlt = mixHex(fg, bg, strong ? 0.125 : 0.09);
-      const floorBg = mixHex(fg, bg, strong ? 0.145 : 0.105);
-      const quoteBg = mixHex(fg, bg, strong ? 0.105 : 0.075);
-      const border = hexToRgba(fg, strong ? 0.17 : 0.10);
-      const borderSolid = mixHex(fg, bg, strong ? 0.18 : 0.12);
-      const guide = mixHex(fg, card, strong ? 0.22 : 0.14);
+      // 严格对齐 Antigravity Onyx 暗色多阶层表面派生（以 #FFFFFF 混入 bg 构建 6 阶景深）
+      const sidebar = isLegacy ? mixHex('#FFFFFF', bg, strong ? 0.04 : 0.025) : mixHex('#FFFFFF', bg, strong ? 0.046 : 0.04);
+      const card = isLegacy ? mixHex('#FFFFFF', bg, strong ? 0.065 : 0.05) : mixHex('#FFFFFF', bg, strong ? 0.066 : 0.048);
+      const well = mixHex('#FFFFFF', bg, strong ? 0.046 : 0.04);
+      const raised = mixHex('#FFFFFF', bg, strong ? 0.07 : 0.056);
+      const selected = mixHex('#FFFFFF', bg, strong ? 0.11 : 0.096);
+      const keySurface = mixHex('#FFFFFF', bg, strong ? 0.13 : 0.114);
+      const border = hexToRgba('#FFFFFF', strong ? 0.12 : 0.06);
+      const borderSolid = mixHex('#FFFFFF', bg, strong ? 0.14 : 0.08);
+      const guide = mixHex('#FFFFFF', card, strong ? 0.16 : 0.10);
+      const textSub = mixHex(fg, bg, strong ? 0.91 : 0.73);
+      const textMuted = mixHex(fg, bg, strong ? 0.65 : 0.51);
+      const placeholder = mixHex(fg, bg, strong ? 0.52 : 0.37);
+      const homeGlow = isLegacy ? 'transparent' : hexToRgba(primary, 0.11);
       return {
         dark: true,
         strong,
         seeds,
         bg,
         siteBg: bg,
+        sidebar,
         card,
-        cardAlt,
+        cardAlt: raised,
+        well,
+        raised,
+        selected,
+        keySurface,
         text: fg,
-        textBody: mixHex(fg, bg, strong ? 0.96 : 0.90),
-        textSub: mixHex(fg, bg, strong ? 0.74 : 0.64),
-        textMuted: mixHex(fg, bg, strong ? 0.56 : 0.46),
-        nick: mixHex(primary, fg, 0.78),
+        textBody: mixHex(fg, bg, strong ? 0.96 : 0.91),
+        textSub,
+        textMuted,
+        placeholder,
+        nick: mixHex(primary, fg, 0.80),
         nickOp: primary,
         link: mixHex(primary, fg, 0.86),
-        visited: mixHex(fg, bg, strong ? 0.68 : 0.60),
+        visited: textMuted,
         border,
         borderSolid,
         guide,
@@ -1291,41 +1305,55 @@
         danger: '#DE5555',
         success: '#7AAE66',
         warning: '#F3C949',
-        floorBg,
-        quoteBg,
-        codeBg: mixHex(fg, bg, 0.08),
+        floorBg: selected,
+        quoteBg: well,
+        codeBg: well,
         codeFg,
+        homeGlow,
+        selectionBg: hexToRgba(primary, 0.40),
         glass: hexToRgba(card, 0.92),
         shadow: strong
-          ? '0 6px 22px rgba(0, 0, 0, 0.48), 0 0 0 0.5px rgba(255, 255, 255, 0.08)'
-          : '0 4px 18px rgba(0, 0, 0, 0.36)'
+          ? '0 6px 24px rgba(0, 0, 0, 0.50), 0 0 0 0.5px rgba(255, 255, 255, 0.10)'
+          : '0 4px 18px rgba(0, 0, 0, 0.36), 0 0 0 0.5px rgba(255, 255, 255, 0.05)'
       };
     }
+    // 严格对齐 Antigravity Onyx 亮色多阶层表面派生
     const isPureWhite = bg === '#FFFFFF';
-    const canvasBg = isPureWhite ? '#F4F5F7' : bg;
-    const card = isPureWhite ? '#FFFFFF' : mixHex('#FFFFFF', bg, 0.58);
-    const cardAlt = mixHex(fg, bg, strong ? 0.065 : 0.042);
-    const floorBg = mixHex(fg, bg, strong ? 0.085 : 0.055);
-    const quoteBg = mixHex(fg, bg, strong ? 0.055 : 0.035);
-    const border = hexToRgba(fg, strong ? 0.16 : 0.10);
-    const borderSolid = mixHex(fg, bg, strong ? 0.18 : 0.11);
-    const guide = mixHex(fg, card, strong ? 0.22 : 0.14);
+    const sidebar = mixHex('#0A0A0C', bg, strong ? 0.048 : 0.02);
+    const card = isPureWhite ? '#FFFFFF' : mixHex(bg, '#FFFFFF', 0.30);
+    const well = mixHex('#0A0A0C', bg, strong ? 0.06 : 0.038);
+    const raised = mixHex('#0A0A0C', bg, strong ? 0.085 : 0.055);
+    const selected = mixHex(fg, sidebar, strong ? 0.10 : 0.065);
+    const keySurface = mixHex('#0A0A0C', bg, strong ? 0.115 : 0.075);
+    const border = hexToRgba('#0A0A0C', strong ? 0.12 : 0.06);
+    const borderSolid = mixHex('#0A0A0C', bg, strong ? 0.14 : 0.08);
+    const guide = mixHex(fg, card, strong ? 0.18 : 0.11);
+    const textSub = mixHex(fg, bg, strong ? 0.88 : 0.78);
+    const textMuted = mixHex(fg, bg, strong ? 0.70 : 0.57);
+    const placeholder = mixHex(fg, bg, strong ? 0.57 : 0.45);
+    const homeGlow = isLegacy ? 'transparent' : hexToRgba(primary, 0.10);
     return {
       dark: false,
       strong,
       seeds,
-      bg: canvasBg,
+      bg: isPureWhite ? sidebar : bg,
       siteBg: bg,
+      sidebar,
       card,
-      cardAlt,
+      cardAlt: well,
+      well,
+      raised,
+      selected,
+      keySurface,
       text: fg,
       textBody: fg,
-      textSub: mixHex(fg, bg, strong ? 0.78 : 0.68),
-      textMuted: mixHex(fg, bg, strong ? 0.62 : 0.50),
+      textSub,
+      textMuted,
+      placeholder,
       nick: primary,
       nickOp: mixHex(primary, '#000000', 0.84),
       link: primary,
-      visited: mixHex(fg, bg, 0.50),
+      visited: textMuted,
       border,
       borderSolid,
       guide,
@@ -1334,14 +1362,16 @@
       danger: '#F05151',
       success: '#58983F',
       warning: '#AC830B',
-      floorBg,
-      quoteBg,
-      codeBg: mixHex(fg, bg, 0.05),
+      floorBg: selected,
+      quoteBg: well,
+      codeBg: well,
       codeFg,
+      homeGlow,
+      selectionBg: hexToRgba(primary, 0.34),
       glass: hexToRgba(card, 0.94),
       shadow: strong
-        ? '0 3px 14px rgba(15, 23, 42, 0.10), 0 0 0 0.5px rgba(15, 23, 42, 0.08)'
-        : '0 2px 12px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.03)'
+        ? '0 3px 14px rgba(10, 10, 12, 0.10), 0 0 0 0.5px rgba(10, 10, 12, 0.08)'
+        : '0 2px 12px rgba(10, 10, 12, 0.06), 0 1px 3px rgba(10, 10, 12, 0.03)'
     };
   }
 
@@ -1358,12 +1388,17 @@
     // 写入派生主题变量到插件根节点
     const rootVars = {
       '--yhn-bg': tokens.bg,
+      '--yhn-sidebar': tokens.sidebar,
       '--yhn-card': tokens.card,
       '--yhn-card-alt': tokens.cardAlt,
+      '--yhn-well': tokens.well,
+      '--yhn-raised': tokens.raised,
+      '--yhn-selected': tokens.selected,
       '--yhn-text': tokens.text,
       '--yhn-text-body': tokens.textBody,
       '--yhn-text-sub': tokens.textSub,
       '--yhn-text-muted': tokens.textMuted,
+      '--yhn-placeholder': tokens.placeholder,
       '--yhn-nick': tokens.nick,
       '--yhn-nick-op': tokens.nickOp,
       '--yhn-border': tokens.border,
@@ -1372,10 +1407,14 @@
       '--yhn-primary': tokens.primary,
       '--yhn-primary-fg': tokens.primaryFg,
       '--yhn-danger': tokens.danger,
+      '--yhn-success': tokens.success,
+      '--yhn-warning': tokens.warning,
       '--yhn-floor-bg': tokens.floorBg,
       '--yhn-quote-bg': tokens.quoteBg,
       '--yhn-code-bg': tokens.codeBg,
       '--yhn-code-fg': tokens.codeFg,
+      '--yhn-home-glow': tokens.homeGlow,
+      '--yhn-selection-bg': tokens.selectionBg,
       '--yhn-glass': tokens.glass,
       '--yhn-shadow': tokens.shadow
     };
@@ -1392,8 +1431,12 @@
       docEl.style.colorScheme = applySiteTheme ? (dark ? 'dark' : 'light') : '';
       if (applySiteTheme) {
         docEl.style.setProperty('--yhn-site-bg', tokens.siteBg);
+        docEl.style.setProperty('--yhn-site-sidebar', tokens.sidebar);
         docEl.style.setProperty('--yhn-site-card', tokens.card);
         docEl.style.setProperty('--yhn-site-card-alt', tokens.cardAlt);
+        docEl.style.setProperty('--yhn-site-well', tokens.well);
+        docEl.style.setProperty('--yhn-site-selected', tokens.selected);
+        docEl.style.setProperty('--yhn-site-glow', tokens.homeGlow);
         docEl.style.setProperty('--yhn-site-fg', tokens.text);
         docEl.style.setProperty('--yhn-site-body', tokens.textBody);
         docEl.style.setProperty('--yhn-site-sub', tokens.textSub);
@@ -1404,7 +1447,7 @@
         docEl.style.setProperty('--yhn-site-link', tokens.link);
         docEl.style.setProperty('--yhn-site-visited', tokens.visited);
       } else {
-        ['--yhn-site-bg', '--yhn-site-card', '--yhn-site-card-alt', '--yhn-site-fg', '--yhn-site-body', '--yhn-site-sub', '--yhn-site-muted', '--yhn-site-border', '--yhn-site-primary', '--yhn-site-primary-fg', '--yhn-site-link', '--yhn-site-visited']
+        ['--yhn-site-bg', '--yhn-site-sidebar', '--yhn-site-card', '--yhn-site-card-alt', '--yhn-site-well', '--yhn-site-selected', '--yhn-site-glow', '--yhn-site-fg', '--yhn-site-body', '--yhn-site-sub', '--yhn-site-muted', '--yhn-site-border', '--yhn-site-primary', '--yhn-site-primary-fg', '--yhn-site-link', '--yhn-site-visited']
           .forEach((k) => docEl.style.removeProperty(k));
       }
     }
@@ -10838,11 +10881,17 @@ ${endNoticeStyle}</style>
     html.yhn-site-dark .favlist-count:not(#yh-next-app *) {
       color: var(--yhn-site-muted) !important;
     }
-    /* 顶部绿色导航条在深色模式下柔和降噪，不刺眼 */
+    /* 顶部绿色导航条在深色模式下叠加柔和主题微光（--yhn-site-glow），层次感拉满且不刺眼 */
     html.yhn-site-dark .daohang:not(#yh-next-app *),
     html.yhn-site-dark .menu:not(#yh-next-app *) {
-      background-color: var(--yhn-site-card-alt) !important;
+      background-color: var(--yhn-site-card) !important;
+      background-image: linear-gradient(90deg, var(--yhn-site-glow), transparent 72%) !important;
       border-color: var(--yhn-site-border) !important;
+    }
+    html.yhn-site-dark .subtitle:not(#yh-next-app *),
+    html.yhn-site-dark .title:not(#yh-next-app *) {
+      background-color: var(--yhn-site-sidebar) !important;
+      background-image: linear-gradient(90deg, var(--yhn-site-glow), transparent 60%) !important;
     }
     html.yhn-site-dark .daohang a:not(#yh-next-app *),
     html.yhn-site-dark .menu a:not(#yh-next-app *) {
