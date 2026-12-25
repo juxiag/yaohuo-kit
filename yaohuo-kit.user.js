@@ -1293,9 +1293,9 @@
         textSub,
         textMuted,
         placeholder,
-        nick: mixHex(primary, fg, 0.80),
+        nick: mixHex(fg, bg, strong ? 0.96 : 0.92),
         nickOp: primary,
-        link: mixHex(primary, fg, 0.86),
+        link: mixHex(primary, fg, 0.84),
         visited: textMuted,
         border,
         borderSolid,
@@ -1350,8 +1350,8 @@
       textSub,
       textMuted,
       placeholder,
-      nick: primary,
-      nickOp: mixHex(primary, '#000000', 0.84),
+      nick: mixHex(fg, bg, 0.94),
+      nickOp: primary,
       link: primary,
       visited: textMuted,
       border,
@@ -1401,6 +1401,7 @@
       '--yhn-placeholder': tokens.placeholder,
       '--yhn-nick': tokens.nick,
       '--yhn-nick-op': tokens.nickOp,
+      '--yhn-link': tokens.link,
       '--yhn-border': tokens.border,
       '--yhn-border-solid': tokens.borderSolid,
       '--yhn-guide': tokens.guide,
@@ -12992,8 +12993,11 @@ ${endNoticeStyle}</style>
     .yhn-sub-hint { font-size: 12px; color: var(--yhn-text-sub); }
     .yhn-comment { padding: 8px 0 4px; transition: background 0.2s; }
     .yhn-comment.yhn-level-0 { padding: 16px 22px; border-bottom: 1px solid var(--yhn-border); }
-    .yhn-comment.yhn-level-0:hover { background: rgba(37, 99, 235, 0.02); }
-    .yhn-comment.yhn-ding { background: rgba(255, 215, 0, 0.28) !important; }
+    .yhn-comment.yhn-level-0:hover { background: var(--yhn-well); }
+    .yhn-comment.yhn-ding {
+      background: var(--yhn-home-glow) !important;
+      box-shadow: inset 3px 0 0 var(--yhn-primary);
+    }
     .yhn-author { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 4px; }
     .yhn-author-left { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
     .yhn-author-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
@@ -13004,20 +13008,15 @@ ${endNoticeStyle}</style>
     .yhn-username:hover { text-decoration: underline; }
     .yhn-uid, .yhn-date { font-size: 12px; color: var(--yhn-text-muted); font-variant-numeric: tabular-nums; }
     .yhn-badge { font-size: 11px; padding: 1px 6px; border-radius: 4px; font-weight: 600; line-height: 1.3; white-space: nowrap; flex-shrink: 0; }
-    .yhn-badge.op { color: var(--yhn-primary); background: rgba(37, 99, 235, 0.12); }
-    .yhn-badge.dup { color: #ef4444; background: rgba(239, 68, 68, 0.12); }
-    .yhn-badge.level { background: var(--yhn-floor-bg); color: var(--yhn-text-sub); }
-    .yhn-badge.online { background: rgba(22, 163, 74, 0.15); color: #16a34a; }
+    .yhn-badge.op { color: var(--yhn-primary); background: var(--yhn-home-glow); }
+    .yhn-badge.dup { color: var(--yhn-danger); background: rgba(222, 85, 85, 0.14); }
+    .yhn-badge.level { background: var(--yhn-well); color: var(--yhn-text-muted); border: 1px solid var(--yhn-border); }
+    .yhn-badge.online { background: rgba(88, 152, 63, 0.14); color: var(--yhn-success); }
     .yhn-badge.reward {
-      color: #dc2626;
-      background: rgba(239, 68, 68, 0.08);
-      border: 1px solid rgba(239, 68, 68, 0.34);
+      color: var(--yhn-danger);
+      background: rgba(222, 85, 85, 0.10);
+      border: 1px solid rgba(222, 85, 85, 0.30);
       font-variant-numeric: tabular-nums;
-    }
-    #yh-next-app.yhn-dark .yhn-badge.reward {
-      color: #f87171;
-      background: rgba(248, 113, 113, 0.12);
-      border-color: rgba(248, 113, 113, 0.36);
     }
     .yhn-floor {
       display: inline-flex;
@@ -13027,8 +13026,8 @@ ${endNoticeStyle}</style>
       line-height: 1.3;
       padding: 2px 8px;
       border-radius: 999px;
-      background: var(--yhn-floor-bg);
-      color: var(--yhn-text-sub);
+      background: var(--yhn-well);
+      color: var(--yhn-text-muted);
       border: 1px solid var(--yhn-border);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
@@ -13037,7 +13036,7 @@ ${endNoticeStyle}</style>
     .yhn-clickable { cursor: pointer; }
     .yhn-expand-tag {
       cursor: pointer; color: var(--yhn-primary); font-weight: 600; font-size: 12px;
-      padding: 0 6px; border-radius: 4px; background: rgba(37, 99, 235, 0.1);
+      padding: 0 6px; border-radius: 4px; background: var(--yhn-home-glow);
     }
     .yhn-reply-to-tag {
       display: none;
@@ -16504,6 +16503,16 @@ ${endNoticeStyle}</style>
     #yh-next-app .yhn-ic-composer-pill { background: var(--yhn-well); border-color: var(--yhn-border); }
     #yh-next-app .yhn-ic-msg.is-mine .yhn-ic-bubble { background: var(--yhn-primary); color: var(--yhn-primary-fg); }
     #yh-next-app .yhn-ic-send-btn { background: var(--yhn-primary); color: var(--yhn-primary-fg); }
+    #yh-next-app .yhn-post-content-body a,
+    #yh-next-app .yhn-comment-main a,
+    #yh-next-app .yhn-breadcrumb a {
+      color: var(--yhn-link);
+    }
+    #yh-next-app .yhn-comment-main .reply-quote {
+      background: var(--yhn-well) !important;
+      color: var(--yhn-text-sub) !important;
+      border-left: 3px solid var(--yhn-primary) !important;
+    }
     #yh-next-app .yhn-es-card { background: var(--yhn-glass); border-color: var(--yhn-border); color: var(--yhn-text); }
     #yh-next-app .yhn-es-tab.is-active { background: var(--yhn-selected); color: var(--yhn-primary); }
   `);
