@@ -1317,17 +1317,17 @@
           : '0 4px 18px rgba(0, 0, 0, 0.36), 0 0 0 0.5px rgba(255, 255, 255, 0.05)'
       };
     }
-    // 严格对齐 Antigravity Onyx 亮色多阶层表面派生
+    // 严格对齐 Antigravity Onyx 亮色表面派生（用主题自身 fg 墨色微混，避免暖纸主题发灰发脏）
     const isPureWhite = bg === '#FFFFFF';
-    const sidebar = mixHex('#0A0A0C', bg, strong ? 0.048 : 0.02);
-    const card = isPureWhite ? '#FFFFFF' : mixHex(bg, '#FFFFFF', 0.30);
-    const well = mixHex('#0A0A0C', bg, strong ? 0.06 : 0.038);
-    const raised = mixHex('#0A0A0C', bg, strong ? 0.085 : 0.055);
-    const selected = mixHex(fg, sidebar, strong ? 0.10 : 0.065);
-    const keySurface = mixHex('#0A0A0C', bg, strong ? 0.115 : 0.075);
-    const border = hexToRgba('#0A0A0C', strong ? 0.12 : 0.06);
-    const borderSolid = mixHex('#0A0A0C', bg, strong ? 0.14 : 0.08);
-    const guide = mixHex(fg, card, strong ? 0.18 : 0.11);
+    const sidebar = mixHex(fg, bg, strong ? 0.045 : 0.024);
+    const card = isPureWhite ? '#FFFFFF' : mixHex(bg, '#FFFFFF', 0.35);
+    const well = mixHex(fg, bg, strong ? 0.055 : 0.032);
+    const raised = mixHex(fg, bg, strong ? 0.075 : 0.045);
+    const selected = mixHex(fg, sidebar, strong ? 0.095 : 0.06);
+    const keySurface = mixHex(fg, bg, strong ? 0.105 : 0.07);
+    const border = hexToRgba(fg, strong ? 0.14 : 0.08);
+    const borderSolid = mixHex(fg, bg, strong ? 0.15 : 0.09);
+    const guide = mixHex(fg, card, strong ? 0.22 : 0.14);
     const textSub = mixHex(fg, bg, strong ? 0.88 : 0.78);
     const textMuted = mixHex(fg, bg, strong ? 0.70 : 0.57);
     const placeholder = mixHex(fg, bg, strong ? 0.57 : 0.45);
@@ -4254,7 +4254,7 @@
         }
         .ubb-bar,
         .ubb-toolbar {
-          background: ${t.sidebar} !important;
+          background: ${t.card} !important;
           border-bottom: 1px solid ${t.border} !important;
           border-radius: 12px 12px 0 0 !important;
           padding: 5px 10px !important;
@@ -4314,8 +4314,8 @@
           padding: 0 20px !important;
           border-radius: 9px !important;
           border: none !important;
-          background: ${dark ? '#0a84ff' : '#007aff'} !important;
-          color: #ffffff !important;
+          background: ${t.primary} !important;
+          color: ${t.primaryFg} !important;
           font-size: 14px !important;
           font-weight: 600 !important;
           letter-spacing: 0 !important;
@@ -4323,14 +4323,13 @@
           background-image: none !important;
           transform: none !important;
           cursor: pointer !important;
-          box-shadow: 0 1px 3px ${dark ? 'rgba(10, 132, 255, 0.32)' : 'rgba(0, 122, 255, 0.24)'}, inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
-          transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease !important;
+          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+          transition: opacity 0.15s ease, transform 0.12s ease !important;
         }
         .reply-submit-btn:hover,
         .sticky input[type="submit"]:hover,
         .sticky button[type="submit"]:hover {
-          background: ${dark ? '#409cff' : '#0066d6'} !important;
-          box-shadow: 0 3px 10px ${dark ? 'rgba(10, 132, 255, 0.36)' : 'rgba(0, 122, 255, 0.28)'} !important;
+          opacity: 0.9 !important;
         }
         .reply-submit-btn:active,
         .sticky input[type="submit"]:active,
@@ -4345,9 +4344,9 @@
           height: 34px !important;
           padding: 0 13px !important;
           border-radius: 9px !important;
-          border: 1px solid ${dark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(15, 23, 42, 0.10)'} !important;
-          background: ${dark ? 'rgba(255, 255, 255, 0.05)' : '#f8fafc'} !important;
-          color: ${dark ? '#cbd5e1' : '#334155'} !important;
+          border: 1px solid ${t.borderSolid} !important;
+          background: ${t.card} !important;
+          color: ${t.textSub} !important;
           font-size: 13px !important;
           font-weight: 500 !important;
           text-decoration: none !important;
@@ -4367,9 +4366,9 @@
         }
         .reply-file-link:hover,
         .sticky a[href*="book_re_addfile"]:hover {
-          background: ${dark ? 'rgba(96, 165, 250, 0.14)' : 'rgba(0, 122, 255, 0.08)'} !important;
-          border-color: ${dark ? 'rgba(96, 165, 250, 0.35)' : 'rgba(0, 122, 255, 0.25)'} !important;
-          color: ${dark ? '#93c5fd' : '#007aff'} !important;
+          background: ${t.selected} !important;
+          border-color: ${t.primary} !important;
+          color: ${t.primary} !important;
           text-decoration: none !important;
         }
         /* 原版表情浮层移至屏外，由主页面顶层 Apple HIG 悬浮大视野表情工作室接管（零 iframe 裁切、不挡回复框） */
@@ -10758,7 +10757,7 @@ ${endNoticeStyle}</style>
       background-color: var(--yhn-site-bg) !important;
       color: var(--yhn-site-fg) !important;
     }
-    /* 1. 主内容与列表统一共用 --yhn-site-bg，彻底去掉多余斑马纹 */
+    /* 1. 全站所有内容区、顶栏、导航条、标题栏与列表行统一纯平 --yhn-site-bg，彻底零斑马纹、零杂色块 */
     html.yhn-site-theme .logo:not(#yh-next-app *),
     html.yhn-site-theme .list:not(#yh-next-app *),
     html.yhn-site-theme .listdata:not(#yh-next-app *),
@@ -10769,18 +10768,7 @@ ${endNoticeStyle}</style>
     html.yhn-site-theme .showpage:not(#yh-next-app *),
     html.yhn-site-theme .favlist-page:not(#yh-next-app *),
     html.yhn-site-theme .modern-list-items:not(#yh-next-app *),
-    html.yhn-site-theme .modern-list-item:not(#yh-next-app *) {
-      background-color: var(--yhn-site-bg) !important;
-      background-image: none !important;
-      border-color: var(--yhn-site-border) !important;
-    }
-    html.yhn-site-theme .list:not(#yh-next-app *),
-    html.yhn-site-theme .listdata:not(#yh-next-app *),
-    html.yhn-site-theme .line1:not(#yh-next-app *),
-    html.yhn-site-theme .line2:not(#yh-next-app *) {
-      color: var(--yhn-site-muted) !important;
-    }
-    /* 2. 顶栏/导航条/版块栏/现代页头部统一使用单一微层级 --yhn-site-sidebar，不花哨不每块一色 */
+    html.yhn-site-theme .modern-list-item:not(#yh-next-app *),
     html.yhn-site-theme .top:not(#yh-next-app *),
     html.yhn-site-theme .top1:not(#yh-next-app *),
     html.yhn-site-theme .top2:not(#yh-next-app *),
@@ -10805,13 +10793,40 @@ ${endNoticeStyle}</style>
     html.yhn-site-theme .favcat-list:not(#yh-next-app *),
     html.yhn-site-theme .favcat-item:not(#yh-next-app *),
     html.yhn-site-theme .myfile-card:not(#yh-next-app *) {
-      background-color: var(--yhn-site-sidebar) !important;
+      background-color: var(--yhn-site-bg) !important;
       background-image: none !important;
-      color: var(--yhn-site-fg) !important;
       border-color: var(--yhn-site-border) !important;
     }
-    /* 3. 链接体系：未读帖子鲜明主题链接色，已读帖子清晰退后为弱化色，导航链接不因访问变灰 */
+    html.yhn-site-theme .top:not(#yh-next-app *),
+    html.yhn-site-theme .top1:not(#yh-next-app *),
+    html.yhn-site-theme .top2:not(#yh-next-app *),
+    html.yhn-site-theme .daohang:not(#yh-next-app *),
+    html.yhn-site-theme .menu:not(#yh-next-app *),
+    html.yhn-site-theme .nav:not(#yh-next-app *),
+    html.yhn-site-theme .title:not(#yh-next-app *),
+    html.yhn-site-theme .subtitle:not(#yh-next-app *),
+    html.yhn-site-theme .welcome:not(#yh-next-app *),
+    html.yhn-site-theme .modern-bar:not(#yh-next-app *),
+    html.yhn-site-theme .myfile-card:not(#yh-next-app *) {
+      color: var(--yhn-site-fg) !important;
+    }
+    html.yhn-site-theme .list:not(#yh-next-app *),
+    html.yhn-site-theme .listdata:not(#yh-next-app *),
+    html.yhn-site-theme .line1:not(#yh-next-app *),
+    html.yhn-site-theme .line2:not(#yh-next-app *) {
+      color: var(--yhn-site-muted) !important;
+    }
+    /* 3. 极度克制的链接体系：普通导航/公告/广告保持沉稳常规字色不抢镜，仅「未读帖子标题」使用主题高亮链接色，已读退后弱化 */
     html.yhn-site-theme a:not(#yh-next-app a) {
+      color: var(--yhn-site-fg) !important;
+    }
+    html.yhn-site-theme a:hover:not(#yh-next-app a) {
+      color: var(--yhn-site-primary) !important;
+    }
+    html.yhn-site-theme div.list a:not(#yh-next-app a),
+    html.yhn-site-theme a.topic-link:not(#yh-next-app a),
+    html.yhn-site-theme .listdata a[href*="/bbs-"]:not(#yh-next-app a),
+    html.yhn-site-theme .modern-list-item-title:not(#yh-next-app a) {
       color: var(--yhn-site-link) !important;
     }
     html.yhn-site-theme a.topic-link:visited:not(#yh-next-app a),
@@ -10820,24 +10835,6 @@ ${endNoticeStyle}</style>
     html.yhn-site-theme .listdata a[href*="/bbs-"]:visited:not(#yh-next-app a),
     html.yhn-site-theme .modern-list-item-title:visited:not(#yh-next-app a) {
       color: var(--yhn-site-visited) !important;
-    }
-    html.yhn-site-theme .top1 a:not(#yh-next-app a),
-    html.yhn-site-theme .top2 a:not(#yh-next-app a),
-    html.yhn-site-theme .top a:not(#yh-next-app a),
-    html.yhn-site-theme .daohang a:not(#yh-next-app a),
-    html.yhn-site-theme .menu a:not(#yh-next-app a),
-    html.yhn-site-theme .nav a:not(#yh-next-app a),
-    html.yhn-site-theme .title a:not(#yh-next-app a),
-    html.yhn-site-theme .subtitle a:not(#yh-next-app a) {
-      color: var(--yhn-site-fg) !important;
-    }
-    html.yhn-site-theme .top1 a:hover:not(#yh-next-app a),
-    html.yhn-site-theme .top2 a:hover:not(#yh-next-app a),
-    html.yhn-site-theme .daohang a:hover:not(#yh-next-app a),
-    html.yhn-site-theme .menu a:hover:not(#yh-next-app a),
-    html.yhn-site-theme .title a:hover:not(#yh-next-app a),
-    html.yhn-site-theme .subtitle a:hover:not(#yh-next-app a) {
-      color: var(--yhn-site-primary) !important;
     }
     /* 4. 辅助标签与表单控件统一走 --yhn-site-sidebar / --yhn-site-primary */
     html.yhn-site-theme .fav-cat:not(#yh-next-app *),
@@ -15816,11 +15813,9 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-style-reddit .yhn-username.is-op { color: var(--yhn-nick-op); }
     #yh-next-app.yhn-style-reddit .yhn-date { color: var(--yhn-date-rd); font-size: 12px; }
     #yh-next-app.yhn-style-reddit .yhn-date::before { content: "• "; opacity: 0.7; }
-    #yh-next-app.yhn-style-reddit .yhn-badge.op {
-      background: rgba(0, 122, 255, 0.12); color: #007aff; border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600;
-    }
+    #yh-next-app.yhn-style-reddit .yhn-badge.op,
     #yh-next-app.yhn-style-reddit.yhn-dark .yhn-badge.op {
-      background: rgba(10, 132, 255, 0.22); color: #60a5fa;
+      background: var(--yhn-home-glow); color: var(--yhn-primary); border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600;
     }
     #yh-next-app.yhn-style-reddit .yhn-floor {
       background: var(--yhn-floor-bg);
@@ -16493,6 +16488,15 @@ ${endNoticeStyle}</style>
       background: var(--yhn-well) !important;
       color: var(--yhn-text-sub) !important;
       border-left: 3px solid var(--yhn-primary) !important;
+    }
+    /* 帖子工具栏与卡片共用纯平 --yhn-card，去掉脏灰/土黄横条；Reddit 引导线走主题色系 */
+    #yh-next-app .yhn-toolbar {
+      background: var(--yhn-card) !important;
+      border-top: 1px solid var(--yhn-border);
+    }
+    #yh-next-app.yhn-style-reddit {
+      --yhn-rd-line: var(--yhn-guide);
+      --yhn-rd-trunk: var(--yhn-guide);
     }
     #yh-next-app .yhn-es-card { background: var(--yhn-glass); border-color: var(--yhn-border); color: var(--yhn-text); }
     #yh-next-app .yhn-es-tab.is-active { background: var(--yhn-selected); color: var(--yhn-primary); }
