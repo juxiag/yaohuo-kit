@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.5
+// @version      1.11.16-beta.6
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.5';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.6';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -2785,19 +2785,33 @@
       else textEntries.push({ item, idx });
     });
 
-    const renderChip = ({ item, idx }) => {
+    const renderTextChip = ({ item, idx }) => {
+      const label = item.text ? escHtml(item.text) : '快捷';
+      return `<button type="button" class="yhn-qr-chip" data-qr-idx="${idx}" title="${instant ? '点击直接发送' : '点击填入回复框'}"><span>${label}</span></button>`;
+    };
+    const renderEmojiTag = ({ item, idx }) => {
       const label = item.text ? escHtml(item.text) : '表情';
       const thumbAttr = item.thumb ? ` data-qr-thumb="${escHtml(item.thumb)}"` : '';
-      return `<button type="button" class="yhn-qr-chip" data-qr-idx="${idx}"${thumbAttr} title="${instant ? '点击直接发送' : '点击填入回复框'}"><span>${label}</span></button>`;
+      return `<button type="button" class="yhn-qr-emoji-tag" data-qr-idx="${idx}"${thumbAttr} title="${instant ? '点击直接发送表情' : '点击填入表情'}"><span>${label}</span></button>`;
     };
-    const textChipsHtml = textEntries.map(renderChip).join('');
-    const emojiChipsHtml = emojiEntries.map(renderChip).join('');
+    const textChipsHtml = textEntries.map(renderTextChip).join('');
+    const emojiChipsHtml = emojiEntries.map(renderEmojiTag).join('');
 
-    const poolCount = state.randomEmojiPool ? state.randomEmojiPool.length : 0;
+    const pool = state.randomEmojiPool || [];
+    const poolCount = pool.length;
+    const poolPreviewHtml = poolCount
+      ? `<div class="yhn-rand-pool-grid">${pool.map((ep, i) => `
+          <span class="yhn-rand-pool-chip" title="${escHtml(ep.label || '点击移除')}">
+            <img src="${escHtml(ep.thumb || '')}" alt="${escHtml(ep.label || '')}" loading="lazy" referrerpolicy="no-referrer" />
+            <button type="button" class="yhn-rand-pool-rm" data-qr-rm-pool="${i}" title="从随机池移除">${QR_ICON_CLOSE}</button>
+          </span>
+        `).join('')}</div>`
+      : `<div class="yhn-rand-pool-empty">尚未勾选随机表情（将兜底从默认表情随机），点击右上角「从表情面板勾选」即可自由挑选</div>`;
+
     const editorHtml = state.qrEditorOpen ? `
       <div class="yhn-qr-editor">
         <div class="yhn-qr-add-row">
-          <input id="yhn-qr-new-input" class="yhn-qr-input" type="text" maxlength="60" placeholder="输入新的快捷回复（回车添加，最多 60 字）" />
+          <input id="yhn-qr-new-input" class="yhn-qr-input" type="text" maxlength="60" placeholder="输入新的纯文字快捷回复（回车添加，最多 60 字）" />
           <button type="button" class="yhn-qr-btn primary" data-qr-add="1">添加</button>
         </div>
         <div class="yhn-qr-manage-list">
@@ -2810,20 +2824,22 @@
             </span>
           `).join('')}
         </div>
-        <div class="yhn-qr-switches">
-          <div class="yhn-qr-sw-group">
-            <span class="yhn-qr-sw-label" data-qr-toggle-cfg="quickReplyInstantSend">
-              <span class="yhn-switch ${instant ? 'active' : ''}"></span>
-              <span>点击直接发送</span>
-            </span>
+        <div class="yhn-rand-pool-box">
+          <div class="yhn-rand-pool-head">
             <span class="yhn-qr-sw-label" data-qr-toggle-cfg="quickReplyRandomEmoji">
               <span class="yhn-switch ${randEmoji ? 'active' : ''}"></span>
-              <span>附带随机表情</span>
+              <span>纯文字快捷回复附带随机表情</span>
             </span>
+            <div class="yhn-qr-foot-btns">
+              <button type="button" class="yhn-qr-btn" data-qr-open-emoji="randomPool" title="从回复框表情面板勾选随机表情">${QR_ICON_SMILE}<span>从表情面板勾选${poolCount ? ` (${poolCount})` : ''}</span></button>
+              ${poolCount ? `<button type="button" class="yhn-qr-btn" data-qr-clear-pool="1">清空池</button>` : ''}
+            </div>
           </div>
+          ${poolPreviewHtml}
+        </div>
+        <div class="yhn-qr-switches">
+          <button type="button" class="yhn-qr-btn" data-qr-open-emoji="addQuick" title="从回复框表情面板挑图并命名加入下排表情快捷">${QR_ICON_PLUS}<span>从表情面板挑图加快捷</span></button>
           <div class="yhn-qr-foot-btns">
-            <button type="button" class="yhn-qr-btn" data-qr-open-emoji="randomPool" title="从回复框表情面板勾选随机表情">${QR_ICON_SMILE}<span>随机池${poolCount ? ` (${poolCount})` : ''}</span></button>
-            <button type="button" class="yhn-qr-btn" data-qr-open-emoji="addQuick" title="从回复框表情面板挑图并命名加入快捷回复">${QR_ICON_PLUS}<span>表情加快捷</span></button>
             <button type="button" class="yhn-qr-btn" data-qr-reset="1">恢复默认</button>
             <button type="button" class="yhn-qr-btn primary" data-qr-done="1">完成</button>
           </div>
@@ -2832,8 +2848,8 @@
     ` : '';
 
     const emojiRowHtml = emojiEntries.length ? `
-      <div class="yhn-qr-row is-emoji-row">
-        <span class="yhn-qr-row-tag" title="表情快捷回复（悬停可预览）">${QR_ICON_SMILE}<span>表情</span></span>
+      <div class="yhn-qr-emoji-row">
+        <span class="yhn-qr-emoji-lead" title="纯文字表情快捷回复（悬停预览大图）">${QR_ICON_SMILE}</span>
         <div class="yhn-qr-track-wrap">
           <div id="yhn-qr-track-emoji" class="yhn-qr-track">${emojiChipsHtml}</div>
         </div>
@@ -2842,13 +2858,11 @@
 
     return `
       <div class="yhn-qr-wrap ${instant ? 'is-instant' : ''}">
-        <div class="yhn-qr-row is-text-row">
-          ${instant ? `<span class="yhn-qr-mode-tag" title="已开启点击直接发送">${QR_ICON_BOLT}<span>直发</span></span>` : ''}
+        ${textEntries.length ? `
           <div class="yhn-qr-track-wrap">
             <div id="yhn-qr-track-text" class="yhn-qr-track">${textChipsHtml}</div>
           </div>
-          <button type="button" class="yhn-qr-gear ${state.qrEditorOpen ? 'active' : ''}" data-qr-gear="1" title="自定义快捷回复与开关">${QR_ICON_GEAR}</button>
-        </div>
+        ` : ''}
         ${emojiRowHtml}
       </div>
       ${editorHtml}
@@ -2859,6 +2873,8 @@
     if (!modalOverlay) return;
     const slot = modalOverlay.querySelector('#yhn-qr-slot');
     if (slot) slot.innerHTML = renderQuickReplyBarHtml();
+    const box = modalOverlay.querySelector('.yhn-reply-box');
+    if (box && box.firstElementChild) box.firstElementChild.innerHTML = replyHeading();
   }
 
   function addQuickReplyFromEditorInput() {
@@ -2882,12 +2898,19 @@
 
   function replyHeading() {
     const target = state.replyTarget;
+    const showQrCtrl = state.config.enableQuickReply !== false && state.user.isLogin && state.post && state.post.actions && state.post.actions.replyForm;
+    const instant = !!state.config.quickReplyInstantSend;
+    const qrCtrlHtml = showQrCtrl ? `
+      <button type="button" class="yhn-head-chip ${instant ? 'is-on' : ''}" data-qr-toggle-cfg="quickReplyInstantSend" title="一键切换：快捷回复点击是填入还是直接发送">${QR_ICON_BOLT}<span>${instant ? '直发中' : '直发'}</span></button>
+      <button type="button" class="yhn-head-icon-btn ${state.qrEditorOpen ? 'is-on' : ''}" data-qr-gear="1" title="自定义快捷回复与随机表情">${QR_ICON_GEAR}</button>
+    ` : '';
     return `<span>${target
       ? `正在回复 <b>${escHtml(target.username || '')}</b> (#${target.floor}楼) <span class="yhn-link-btn" data-clear-reply-target="1" style="margin-left:8px">取消回复此楼</span>`
       : '回复本帖'}</span>
-      <div>
-        ${state.isSticky ? `<span class="yhn-link-btn" data-toggle-sticky="1" style="margin-right:12px">取消停靠</span>` : ''}
-        <span class="yhn-link-btn" data-scroll-top="1">回到顶部</span>
+      <div class="yhn-head-controls">
+        ${qrCtrlHtml}
+        ${state.isSticky ? `<span class="yhn-link-btn" data-toggle-sticky="1">取消停靠</span>` : ''}
+        <span class="yhn-link-btn yhn-head-top-link" data-scroll-top="1">回到顶部</span>
       </div>`;
   }
 
@@ -9966,7 +9989,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-open-emoji],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
+      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -10104,6 +10127,24 @@ ${endNoticeStyle}</style>
       if (btn.dataset.qrOpenEmoji) {
         stopEvent(e);
         openNativeEmojiPickerForMode(btn.dataset.qrOpenEmoji);
+        return;
+      }
+      if (btn.dataset.qrRmPool !== undefined) {
+        stopEvent(e);
+        const idx = Number(btn.dataset.qrRmPool);
+        if (idx >= 0 && idx < state.randomEmojiPool.length) {
+          state.randomEmojiPool.splice(idx, 1);
+          saveRandomEmojiPool(state.randomEmojiPool);
+          updateQuickReplySlot();
+        }
+        return;
+      }
+      if (btn.dataset.qrClearPool) {
+        stopEvent(e);
+        state.randomEmojiPool = [];
+        saveRandomEmojiPool(state.randomEmojiPool);
+        updateQuickReplySlot();
+        showToast('已清空随机表情池', 'info');
         return;
       }
       if (btn.dataset.qrToggleCfg) {
@@ -10374,15 +10415,6 @@ ${endNoticeStyle}</style>
     modalOverlay.addEventListener('pointerup', finishMbScrubDrag);
     modalOverlay.addEventListener('touchend', finishMbScrubDrag, { passive: true });
     modalOverlay.addEventListener('pointercancel', finishMbScrubDrag);
-
-    // PC 端滚轮横向滚动快捷回复栏（文字行与表情行均支持）
-    modalOverlay.addEventListener('wheel', (e) => {
-      const track = e.target && e.target.closest && e.target.closest('.yhn-qr-track');
-      if (track && Math.abs(e.deltaY) > Math.abs(e.deltaX) && track.scrollWidth > track.clientWidth) {
-        e.preventDefault();
-        track.scrollLeft += e.deltaY;
-      }
-    }, { passive: false });
 
     // PC 端纯文字图片快捷回复悬停轻预览（不破坏快捷栏纯文字极简展示）
     let qrHoverPop = null;
@@ -14056,87 +14088,217 @@ ${endNoticeStyle}</style>
       color: #4ade80;
     }
 
-    /* 快捷回复栏（文字行 + 表情行分两行清晰展示） */
+    /* 回复框标题栏控制区（直发一键切换 + 自定义齿轮） */
+    .yhn-head-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .yhn-head-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 24px;
+      margin: 0;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text-sub);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1;
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.14s ease;
+    }
+    .yhn-head-chip:hover {
+      border-color: rgba(37, 99, 235, 0.42);
+      color: var(--yhn-primary);
+    }
+    .yhn-head-chip.is-on {
+      border-color: transparent;
+      background: rgba(37, 99, 235, 0.10);
+      color: var(--yhn-primary);
+      font-weight: 600;
+    }
+    #yh-next-app.yhn-dark .yhn-head-chip.is-on {
+      background: rgba(59, 130, 246, 0.16);
+    }
+    .yhn-head-icon-btn {
+      width: 24px;
+      height: 24px;
+      margin: 0;
+      padding: 0;
+      border-radius: 6px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+      color: var(--yhn-text-sub);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .yhn-head-icon-btn:hover,
+    .yhn-head-icon-btn.is-on {
+      border-color: transparent;
+      background: rgba(37, 99, 235, 0.10);
+      color: var(--yhn-primary);
+    }
+    #yh-next-app.yhn-dark .yhn-head-icon-btn:hover,
+    #yh-next-app.yhn-dark .yhn-head-icon-btn.is-on {
+      background: rgba(59, 130, 246, 0.16);
+    }
+
+    /* 乱中有序 · 快捷触发区（通栏自然换行，上排实胶囊 + 下排轻标签） */
     .yhn-qr-wrap {
       position: relative;
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      padding: 8px 14px;
+      gap: 7px;
+      padding: 9px 14px 10px;
       border-bottom: 1px solid var(--yhn-border);
       background: var(--yhn-card-alt);
     }
-    .yhn-qr-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-    }
-    .yhn-qr-row.is-emoji-row {
-      padding-top: 6px;
-      border-top: 1px dashed var(--yhn-border);
-    }
-    .yhn-qr-row-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      height: 22px;
-      padding: 0 7px;
-      border-radius: 6px;
-      font-size: 11px;
-      font-weight: 500;
-      line-height: 1;
-      white-space: nowrap;
-      flex-shrink: 0;
-      color: var(--yhn-text-muted);
-      background: rgba(118, 118, 128, 0.08);
-    }
-    #yh-next-app.yhn-dark .yhn-qr-row-tag {
-      background: rgba(255, 255, 255, 0.06);
-    }
-    .yhn-qr-mode-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      height: 24px;
-      padding: 0 8px;
-      border-radius: 7px;
-      font-size: 11.5px;
-      font-weight: 600;
-      line-height: 1;
-      white-space: nowrap;
-      flex-shrink: 0;
-      background: rgba(37, 99, 235, 0.10);
-      color: var(--yhn-primary);
-    }
-    #yh-next-app.yhn-dark .yhn-qr-mode-tag {
-      background: rgba(59, 130, 246, 0.16);
-      color: var(--yhn-primary);
-    }
     .yhn-qr-track-wrap {
       position: relative;
-      flex: 1;
+      width: 100%;
       min-width: 0;
-      overflow: hidden;
     }
     .yhn-qr-track {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 6px;
-      overflow-x: auto;
-      scrollbar-width: none;
-      -ms-overflow-style: none;
-      scroll-behavior: smooth;
-      padding: 1px 22px 1px 0;
     }
-    .yhn-qr-track::-webkit-scrollbar { display: none; }
-    .yhn-qr-track-wrap::after {
-      content: "";
+    .yhn-qr-emoji-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      min-width: 0;
+    }
+    .yhn-qr-emoji-lead {
+      display: inline-flex;
+      align-items: center;
+      height: 22px;
+      color: var(--yhn-text-muted);
+      opacity: 0.72;
+      flex-shrink: 0;
+    }
+    .yhn-qr-emoji-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 22px;
+      margin: 0;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: rgba(15, 23, 42, 0.045);
+      color: var(--yhn-text-sub);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 400;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+      flex-shrink: 0;
+      touch-action: manipulation;
+      transition: transform 0.12s ease, background 0.14s ease, color 0.14s ease;
+    }
+    #yh-next-app.yhn-dark .yhn-qr-emoji-tag {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--yhn-text-sub);
+    }
+    .yhn-qr-emoji-tag:hover {
+      background: rgba(37, 99, 235, 0.10);
+      color: var(--yhn-primary);
+    }
+    #yh-next-app.yhn-dark .yhn-qr-emoji-tag:hover {
+      background: rgba(59, 130, 246, 0.18);
+      color: var(--yhn-primary);
+    }
+    .yhn-qr-emoji-tag:active { transform: scale(0.95); }
+    .yhn-qr-emoji-tag.is-sending { opacity: 0.65; pointer-events: none; }
+    .yhn-qr-emoji-tag.is-sent {
+      background: rgba(22, 163, 74, 0.12);
+      color: #16a34a;
+    }
+    #yh-next-app.yhn-dark .yhn-qr-emoji-tag.is-sent {
+      background: rgba(34, 197, 94, 0.16);
+      color: #4ade80;
+    }
+    /* 随机表情池可视化设置卡片 */
+    .yhn-rand-pool-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card);
+    }
+    .yhn-rand-pool-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .yhn-rand-pool-grid {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .yhn-rand-pool-chip {
+      position: relative;
+      width: 34px;
+      height: 34px;
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .yhn-rand-pool-chip img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: 5px;
+      display: block;
+    }
+    .yhn-rand-pool-rm {
       position: absolute;
-      top: 0; right: 0; bottom: 0;
-      width: 26px;
-      pointer-events: none;
-      background: linear-gradient(90deg, transparent, var(--yhn-card-alt));
+      top: -5px;
+      right: -5px;
+      width: 15px;
+      height: 15px;
+      padding: 0;
+      margin: 0;
+      border: none;
+      border-radius: 50%;
+      background: rgba(24, 24, 27, 0.78);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 0.14s ease, background 0.14s ease;
+    }
+    .yhn-rand-pool-chip:hover .yhn-rand-pool-rm { opacity: 1; }
+    .yhn-rand-pool-rm:hover { background: #ef4444; }
+    .yhn-rand-pool-empty {
+      font-size: 11.5px;
+      color: var(--yhn-text-muted);
+      line-height: 1.5;
     }
     .yhn-qr-chip {
       display: inline-flex;
@@ -14459,9 +14621,13 @@ ${endNoticeStyle}</style>
     }
     .yhn-es-name-input:focus { border-color: var(--yhn-primary); }
     @media (max-width: 640px) {
-      .yhn-qr-wrap { padding: 8px 10px; gap: 6px; }
+      .yhn-qr-wrap { padding: 8px 10px 9px; gap: 6px; }
       .yhn-qr-chip { height: 28px; padding: 0 11px; }
+      .yhn-qr-emoji-tag { height: 24px; padding: 0 10px; }
+      .yhn-qr-emoji-lead { height: 24px; }
       .yhn-qr-editor { padding: 10px; }
+      .yhn-rand-pool-rm { opacity: 1; }
+      .yhn-head-top-link { display: none; }
       .yhn-plus1-btn, .yhn-steal-btn { height: 24px; padding: 0 8px; }
     }
     .yhn-eat-summary {
