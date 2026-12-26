@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.7
+// @version      1.11.16-beta.8
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.7';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.8';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -158,6 +158,7 @@
       collapseEatMeatReplies: true,
       enablePlus1: true,
       enableQuickReply: true,
+      quickReplyPosition: 'replyBox', // replyBox | postBottom | both
       quickReplyInstantSend: false,
       quickReplyRandomEmoji: true,
       voteAutoPreview: false,
@@ -2412,7 +2413,7 @@
     return { action, fields };
   }
 
-  async function silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor = false) {
+  async function silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor = false, rewardHint = '') {
     try {
       const p = post;
       if (!p || !p.id || !isCurrent(p)) return false;
@@ -2431,6 +2432,9 @@
       const newMaxFloor = p.replyList.length ? Math.max(...p.replyList.map((r) => r.floor)) : 0;
       if (newMaxFloor > baseMaxFloor) {
         renderCommentsOnly();
+        if (rewardHint !== null) {
+          showReplyRewardToast(newMaxFloor, rewardHint || '', null);
+        }
         if (jumpToNewFloor) {
           setTimeout(() => isCurrent(p) && jumpToFloor(newMaxFloor), 120);
         }
@@ -2519,7 +2523,7 @@
             post.totalReplies = Math.max(post.totalReplies + newItems.length, post.replyList.length);
             renderCommentsOnly();
             const rewardMsg = String(jsonPayload.toast || jsonPayload.message || '').replace(/<[^>]+>/g, '').trim();
-            showReplyRewardToast(parsed[0].floor, rewardMsg || label, jsonPayload);
+            showReplyRewardToast(parsed[0].floor, rewardMsg, jsonPayload);
             if (jumpToNewFloor) {
               setTimeout(() => isCurrent(post) && jumpToFloor(parsed[0].floor), 120);
             }
@@ -2527,9 +2531,8 @@
           }
         }
         const rewardMsg = String(jsonPayload.toast || jsonPayload.message || '').replace(/<[^>]+>/g, '').trim();
-        if (rewardMsg) showReplyRewardToast(jsonPayload.reply?.floor || '', rewardMsg, jsonPayload);
-        else showToast(label, 'success');
-        setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor), 700);
+        showReplyRewardToast(jsonPayload.reply?.floor || '', rewardMsg, jsonPayload);
+        setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor, null), 700);
         return { ok: true };
       }
 
@@ -2544,15 +2547,18 @@
       }
 
       state.quickSendCooldownUntil = Date.now() + 5000;
-      const rewardMatch = tipText.match(/(回复成功[^！!。]*|获得[^！!。]*)/);
-      if (rewardMatch) showReplyRewardToast('', rewardMatch[1].trim(), null);
-      else showToast(label, 'success');
+      // 与正常回复完全一致：先拉取拿到真实楼层号再弹标准奖励胶囊；若超时未拉到则兜底弹奖励胶囊
       setTimeout(async () => {
-        const refreshed = await silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor);
+        const refreshed = await silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor, tipText);
         if (!refreshed) {
-          setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor), 1250);
+          setTimeout(async () => {
+            const refreshed2 = await silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor, tipText);
+            if (!refreshed2 && isCurrent(post)) {
+              showReplyRewardToast('', tipText, null);
+            }
+          }, 1100);
         }
-      }, 700);
+      }, 650);
       return { ok: true };
     } catch (err) {
       showToast('网络异常，发送失败', 'error');
@@ -2784,12 +2790,22 @@
     return !!(item.thumb || /\[img\]/i.test(String(item.ubb || '')));
   }
 
-  function renderQuickReplyBarHtml() {
-    if (state.config.enableQuickReply === false) return '';
-    if (!state.user.isLogin || !state.post || !state.post.actions || !state.post.actions.replyForm) return '';
+  function shouldRenderQrAt(placement) {
+    if (state.config.enableQuickReply === false) return false;
+    if (!state.user.isLogin || !state.post || !state.post.actions || !state.post.actions.replyForm) return false;
+    const pos = state.config.quickReplyPosition || 'replyBox';
+    if (pos === 'both') return true;
+    return pos === placement;
+  }
+
+  function renderQuickReplyBarHtml(placement = 'replyBox') {
+    if (!shouldRenderQrAt(placement)) return '';
     const list = state.quickReplies || [];
     const instant = !!state.config.quickReplyInstantSend;
     const randEmoji = state.config.quickReplyRandomEmoji !== false;
+    const curPos = state.config.quickReplyPosition || 'replyBox';
+    // both 模式下编辑面板仅在当前触发或首选位置展开，避免上下同时出现两个重复编辑面板
+    const showEditorHere = state.qrEditorOpen && (curPos !== 'both' || (state.qrEditorAnchor || 'replyBox') === placement);
 
     const textEntries = [];
     const emojiEntries = [];
@@ -2833,8 +2849,20 @@
         `).join('')}</div>`
       : `<div class="yhn-rand-pool-empty">尚未勾选随机表情（将兜底从默认表情随机），点击右上角「从表情面板勾选」即可自由挑选</div>`;
 
-    const editorHtml = state.qrEditorOpen ? `
+    const editorHtml = showEditorHere ? `
       <div class="yhn-qr-editor">
+        <!-- 分组 0：显示位置自由设置 -->
+        <div class="yhn-ios-card">
+          <div class="yhn-ios-card-head">
+            <span class="yhn-ios-card-title">快捷回复显示位置</span>
+            <div class="yhn-ios-seg">
+              <button type="button" class="yhn-ios-seg-btn ${curPos === 'postBottom' ? 'is-active' : ''}" data-qr-set-pos="postBottom">主帖下方</button>
+              <button type="button" class="yhn-ios-seg-btn ${curPos === 'replyBox' ? 'is-active' : ''}" data-qr-set-pos="replyBox">回复框上方</button>
+              <button type="button" class="yhn-ios-seg-btn ${curPos === 'both' ? 'is-active' : ''}" data-qr-set-pos="both">两处都显示</button>
+            </div>
+          </div>
+        </div>
+
         <!-- 分组 1：文字快捷回复 -->
         <div class="yhn-ios-card">
           <div class="yhn-ios-card-head">
@@ -2899,8 +2927,19 @@
       </div>
     ` : '';
 
+    const postHeaderHtml = placement === 'postBottom' ? `
+      <div class="yhn-qr-post-head">
+        <span class="yhn-qr-post-title">快捷回复</span>
+        <div class="yhn-head-controls">
+          <button type="button" class="yhn-head-chip ${instant ? 'is-on' : ''}" data-qr-toggle-cfg="quickReplyInstantSend" title="一键切换：快捷回复点击是填入还是直接发送">${QR_ICON_BOLT}<span>${instant ? '直发中' : '直发'}</span></button>
+          <button type="button" class="yhn-head-icon-btn ${state.qrEditorOpen ? 'is-on' : ''}" data-qr-gear="postBottom" title="自定义快捷回复与随机表情">${QR_ICON_GEAR}</button>
+        </div>
+      </div>
+    ` : '';
+
     return `
-      <div class="yhn-qr-wrap ${instant ? 'is-instant' : ''}">
+      <div class="yhn-qr-wrap ${placement === 'postBottom' ? 'is-post-bottom' : ''} ${instant ? 'is-instant' : ''}">
+        ${postHeaderHtml}
         ${textRowHtml}
         ${emojiRowHtml}
       </div>
@@ -2911,7 +2950,9 @@
   function updateQuickReplySlot() {
     if (!modalOverlay) return;
     const slot = modalOverlay.querySelector('#yhn-qr-slot');
-    if (slot) slot.innerHTML = renderQuickReplyBarHtml();
+    if (slot) slot.innerHTML = renderQuickReplyBarHtml('replyBox');
+    const postSlot = modalOverlay.querySelector('#yhn-qr-post-slot');
+    if (postSlot) postSlot.innerHTML = renderQuickReplyBarHtml('postBottom');
     const box = modalOverlay.querySelector('.yhn-reply-box');
     if (box && box.firstElementChild) box.firstElementChild.innerHTML = replyHeading();
   }
@@ -2937,11 +2978,11 @@
 
   function replyHeading() {
     const target = state.replyTarget;
-    const showQrCtrl = state.config.enableQuickReply !== false && state.user.isLogin && state.post && state.post.actions && state.post.actions.replyForm;
+    const showQrCtrl = shouldRenderQrAt('replyBox');
     const instant = !!state.config.quickReplyInstantSend;
     const qrCtrlHtml = showQrCtrl ? `
       <button type="button" class="yhn-head-chip ${instant ? 'is-on' : ''}" data-qr-toggle-cfg="quickReplyInstantSend" title="一键切换：快捷回复点击是填入还是直接发送">${QR_ICON_BOLT}<span>${instant ? '直发中' : '直发'}</span></button>
-      <button type="button" class="yhn-head-icon-btn ${state.qrEditorOpen ? 'is-on' : ''}" data-qr-gear="1" title="自定义快捷回复与随机表情">${QR_ICON_GEAR}</button>
+      <button type="button" class="yhn-head-icon-btn ${state.qrEditorOpen ? 'is-on' : ''}" data-qr-gear="replyBox" title="自定义快捷回复与随机表情">${QR_ICON_GEAR}</button>
     ` : '';
     return `<span>${target
       ? `正在回复 <b>${escHtml(target.username || '')}</b> (#${target.floor}楼) <span class="yhn-link-btn" data-clear-reply-target="1" style="margin-left:8px">取消回复此楼</span>`
@@ -3060,7 +3101,7 @@
         updateRelationPanel(state.relationTarget);
       }
     }
-    if (['enableQuickReply', 'quickReplyInstantSend', 'quickReplyRandomEmoji'].includes(key)) {
+    if (['enableQuickReply', 'quickReplyPosition', 'quickReplyInstantSend', 'quickReplyRandomEmoji'].includes(key)) {
       updateQuickReplySlot();
     }
   }
@@ -3622,6 +3663,8 @@
               <div id="yhn-vote-slot">${p.vote ? renderVoteCardHtml(p.vote) : ''}</div>
             </div>
 
+            <div id="yhn-qr-post-slot">${renderQuickReplyBarHtml('postBottom')}</div>
+
             <div class="yhn-toolbar">
               ${state.user.isLogin ? `<span class="yhn-tool" data-focus-reply="1" title="快捷回复 (R)">${TOOL_ICON_REPLY}<span>回复</span></span>` : ''}
               ${p.actions.favForm ? `<span class="yhn-tool ${p.isFavorite ? 'is-faved' : ''}" data-toggle-fav="1">${renderFavToolInnerHtml(p)}</span>` : ''}
@@ -3647,7 +3690,7 @@
           ${state.user.isLogin && p.actions.replyForm ? `
             <div class="yhn-box yhn-reply-box ${state.isSticky ? 'sticky' : ''}">
               <div class="yhn-cell yhn-flex-between">${replyHeading()}</div>
-              <div id="yhn-qr-slot">${renderQuickReplyBarHtml()}</div>
+              <div id="yhn-qr-slot">${renderQuickReplyBarHtml('replyBox')}</div>
               <div class="yhn-pad" id="yhn-reply-slot">
                 <div id="yhn-native-reply-mount"></div>
               </div>
@@ -5467,9 +5510,21 @@
     vv.addEventListener('scroll', onVvChange, { passive: true });
   }
 
+  function applyMobileSendKeyboardAttrs(doc) {
+    if (!doc || !doc.querySelectorAll) return;
+    try {
+      doc.querySelectorAll('.ubb-wys, textarea[name="content"], textarea').forEach((el) => {
+        if (el.getAttribute('enterkeyhint') !== 'send') {
+          el.setAttribute('enterkeyhint', 'send');
+        }
+      });
+    } catch (_) {}
+  }
+
   function bindReplyDocKeyboardEvents(doc) {
     if (!doc || !doc.body || doc.__yhnMobileKbBound) return;
     doc.__yhnMobileKbBound = true;
+    applyMobileSendKeyboardAttrs(doc);
     doc.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && isEditableEl(e.target)) {
         const form = (e.target.closest && e.target.closest('form')) || doc.querySelector('form[name="f"]');
@@ -5480,6 +5535,20 @@
           submitBtn.click();
         }
         return;
+      }
+      // 移动端软键盘按下「发送」键（Enter 且非 Shift/输入法拼字中）直接提交回复
+      if (isMobileViewport() && e.key === 'Enter' && !e.shiftKey && !e.isComposing && isEditableEl(e.target)) {
+        const form = (e.target.closest && e.target.closest('form')) || doc.querySelector('form[name="f"]');
+        const submitBtn = form && form.querySelector('input[type="submit"], button[type="submit"]');
+        const ta = form && form.querySelector('textarea[name="content"], textarea');
+        const wys = form && form.querySelector('.ubb-wys');
+        const hasContent = !!((ta && ta.value && ta.value.trim()) || (wys && (wys.textContent.trim() || wys.querySelector('img'))));
+        if (submitBtn && !submitBtn.disabled && hasContent) {
+          e.preventDefault();
+          e.stopPropagation();
+          submitBtn.click();
+          return;
+        }
       }
       if (e.key === 'Escape') {
         if (previewOverlay && previewOverlay.style.display !== 'none') {
@@ -5501,6 +5570,7 @@
     }, true);
     doc.addEventListener('focusin', (e) => {
       if (!isMobileViewport() || !isEditableEl(e.target)) return;
+      applyMobileSendKeyboardAttrs(doc);
       clearTimeout(mobileKbBlurTimer);
       // 移动端点击输入框唤起软键盘时，若表情抽屉开着则自动收起，避免键盘与表情面板互相打架
       if (emojiStudioCtx) closeEmojiStudio(true);
@@ -6005,7 +6075,7 @@
     const isIgnoredMutationTarget = (node) => {
       const el = node && (node.nodeType === 1 ? node : node.parentElement);
       if (!el || !el.closest) return false;
-      return !!el.closest('#yhn-emoji-studio, #yhn-qr-slot, .yhn-qr-hover-pop, .yhn-toast');
+      return !!el.closest('#yhn-emoji-studio, #yhn-qr-slot, #yhn-qr-post-slot, .yhn-qr-hover-pop, .yhn-toast');
     };
     const obs = new MutationObserver((records) => {
       if (records.every((r) => isIgnoredMutationTarget(r.target))) return;
@@ -6134,7 +6204,44 @@ ${parts.scriptsHtml || ''}
       state.post._pendingScrollFloor = target;
       state.post._pendingScrollTs = Date.now();
     }
-    const el = modalOverlay.querySelector(`.yhn-floor-${target}`);
+    let el = modalOverlay.querySelector(`.yhn-floor-${target}`);
+    if (!el) {
+      let needReRender = false;
+      // 1. 若目标楼层被折叠进派币「吃肉」卡片（如 +30 / 吃肉 / 谢谢），自动展开吃肉卡
+      if (state.eatMeatItems && state.eatMeatItems.some((item) => Number(item.floor) === target)) {
+        if (!state.eatMeatExpanded) {
+          state.eatMeatExpanded = true;
+          needReRender = true;
+        }
+      }
+      // 2. 若目标楼层被折叠进相同/复读回复聚合组（如多条 +30 / 谢谢分享），自动展开对应复读组
+      for (const item of list) {
+        if (item._dupGroupKey && Array.isArray(item._dupItems) && item._dupItems.some((d) => Number(d.floor) === target)) {
+          if (!state.expandedDupGroups.has(item._dupGroupKey)) {
+            state.expandedDupGroups.add(item._dupGroupKey);
+            needReRender = true;
+          }
+          break;
+        }
+      }
+      // 3. 若目标楼层的祖先楼层处于手动折叠态，一并展开
+      if (state.collapsedFloors.size && state.post && state.post.byFloor) {
+        let cur = state.post.byFloor.get(target);
+        const guard = new Set();
+        while (cur && cur.replyFloor > 0 && !guard.has(cur.replyFloor)) {
+          guard.add(cur.replyFloor);
+          if (state.collapsedFloors.has(cur.replyFloor)) {
+            state.collapsedFloors.delete(cur.replyFloor);
+            needReRender = true;
+          }
+          cur = state.post.byFloor.get(cur.replyFloor);
+        }
+      }
+      if (needReRender) {
+        renderCommentsOnly();
+        el = modalOverlay.querySelector(`.yhn-floor-${target}`);
+      }
+    }
     if (!el) return showToast(`未在已加载回复中找到 #${target} 楼`, 'warning');
     let anchor = el;
     if (relationPanel && getComputedStyle(relationPanel).position === 'fixed') {
@@ -7268,6 +7375,17 @@ ${parts.scriptsHtml || ''}
         <div class="yhn-row"><span>派币帖自动折叠「吃肉」灌水回复</span>${sw('collapseEatMeatReplies', c.collapseEatMeatReplies)}</div>
         <div class="yhn-row"><span>显示楼层「+1」复读与「偷」快捷回复按钮</span>${sw('enablePlus1', c.enablePlus1 !== false)}</div>
         <div class="yhn-row"><span>回复框顶部显示快捷回复栏</span>${sw('enableQuickReply', c.enableQuickReply !== false)}</div>
+        <div class="yhn-row">
+          <div>
+            <div>快捷回复显示位置</div>
+            <div class="yhn-row-desc">自由设置在主帖底部、回复框上方，或两处同时显示</div>
+          </div>
+          <div class="yhn-radio-group">
+            <span class="${c.quickReplyPosition === 'postBottom' ? 'active' : ''}" data-cfg-set="quickReplyPosition" data-val="postBottom">主帖下方</span>
+            <span class="${(c.quickReplyPosition || 'replyBox') === 'replyBox' ? 'active' : ''}" data-cfg-set="quickReplyPosition" data-val="replyBox">回复框上方</span>
+            <span class="${c.quickReplyPosition === 'both' ? 'active' : ''}" data-cfg-set="quickReplyPosition" data-val="both">两处都显示</span>
+          </div>
+        </div>
         <div class="yhn-row"><span>快捷回复点击直接发送</span>${sw('quickReplyInstantSend', !!c.quickReplyInstantSend)}</div>
         <div class="yhn-row"><span>快捷回复自动附带随机表情</span>${sw('quickReplyRandomEmoji', c.quickReplyRandomEmoji !== false)}</div>
         <div class="yhn-row"><span>投票帖未投票时默认预览结果</span>${sw('voteAutoPreview', c.voteAutoPreview)}</div>
@@ -10028,7 +10146,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
+      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -10091,12 +10209,29 @@ ${endNoticeStyle}</style>
       }
       if (btn.dataset.qrGear) {
         stopEvent(e);
-        state.qrEditorOpen = !state.qrEditorOpen;
+        const anchor = btn.dataset.qrGear === 'postBottom' ? 'postBottom' : 'replyBox';
+        if (state.qrEditorOpen && state.qrEditorAnchor === anchor) {
+          state.qrEditorOpen = false;
+        } else {
+          state.qrEditorOpen = true;
+          state.qrEditorAnchor = anchor;
+        }
         updateQuickReplySlot();
         if (state.qrEditorOpen && !isMobileViewport()) {
           const inp = modalOverlay.querySelector('#yhn-qr-new-input');
           if (inp) inp.focus();
         }
+        return;
+      }
+      if (btn.dataset.qrSetPos) {
+        stopEvent(e);
+        const nextPos = btn.dataset.qrSetPos;
+        state.config.quickReplyPosition = nextPos;
+        if (nextPos !== 'both') state.qrEditorAnchor = nextPos;
+        saveConfig(state.config);
+        updateQuickReplySlot();
+        const posLabel = nextPos === 'postBottom' ? '主帖下方' : (nextPos === 'both' ? '两处都显示' : '回复框上方');
+        showToast(`快捷回复位置已切换为「${posLabel}」`, 'info');
         return;
       }
       if (btn.dataset.qrDone) {
@@ -14213,6 +14348,62 @@ ${endNoticeStyle}</style>
       border-bottom: 1px solid var(--yhn-border);
       background: #f5f5f7;
     }
+    .yhn-qr-wrap.is-post-bottom {
+      border-top: 1px solid var(--yhn-border);
+      border-bottom: none;
+      padding: 10px 24px 12px;
+    }
+    .yhn-qr-post-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 2px;
+    }
+    .yhn-qr-post-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: #8e8e93;
+      letter-spacing: 0.02em;
+    }
+    /* iOS 分段控制器（位置切换） */
+    .yhn-ios-seg {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px;
+      border-radius: 9px;
+      background: rgba(118, 118, 128, 0.12);
+      gap: 2px;
+    }
+    #yh-next-app.yhn-dark .yhn-ios-seg {
+      background: rgba(118, 118, 128, 0.24);
+    }
+    .yhn-ios-seg-btn {
+      border: none;
+      margin: 0;
+      padding: 0 10px;
+      height: 24px;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--yhn-text-sub);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .yhn-ios-seg-btn.is-active {
+      background: #ffffff;
+      color: #1d1d1f;
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.10);
+    }
+    #yh-next-app.yhn-dark .yhn-ios-seg-btn.is-active {
+      background: #3a3a3c;
+      color: #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.30);
+    }
     #yh-next-app.yhn-dark .yhn-qr-wrap {
       background: #18181b;
     }
@@ -14684,15 +14875,34 @@ ${endNoticeStyle}</style>
     }
     .yhn-es-name-input:focus { border-color: var(--yhn-primary); }
     @media (max-width: 640px) {
-      .yhn-qr-wrap { padding: 10px; gap: 8px; }
-      .yhn-qr-group-row { gap: 8px; }
-      .yhn-qr-chip { height: 29px; padding: 0 12px; }
-      .yhn-qr-group-label { height: 29px; }
-      .yhn-qr-editor { padding: 10px; }
-      .yhn-ios-card { padding: 11px; }
-      .yhn-rand-pool-rm { opacity: 1; }
+      .yhn-qr-wrap { padding: 10px 12px 11px; gap: 8px; }
+      .yhn-qr-wrap.is-post-bottom { padding: 10px 14px 12px; }
+      .yhn-qr-group-row { flex-direction: column; gap: 5px; }
+      .yhn-qr-group-row.is-emoji-group { padding-top: 8px; }
+      .yhn-qr-group-label {
+        height: auto;
+        min-width: 0;
+        justify-content: flex-start;
+        font-size: 11px;
+        line-height: 1.2;
+        padding-left: 2px;
+      }
+      .yhn-qr-track { gap: 6px; }
+      .yhn-qr-chip {
+        height: 30px;
+        padding: 0 13px;
+        font-size: 13px;
+      }
+      .yhn-qr-editor { padding: 10px 12px; gap: 9px; }
+      .yhn-ios-card { padding: 11px 12px; border-radius: 13px; }
+      .yhn-ios-seg { width: 100%; }
+      .yhn-ios-seg-btn { flex: 1; height: 26px; padding: 0 6px; font-size: 12px; }
+      .yhn-qr-btn { height: 31px; padding: 0 11px; font-size: 12px; }
+      .yhn-qr-input { height: 34px; font-size: 13px; }
+      .yhn-rand-pool-chip { width: 40px; height: 40px; }
+      .yhn-rand-pool-rm { opacity: 1; width: 17px; height: 17px; }
       .yhn-head-top-link { display: none; }
-      .yhn-plus1-btn, .yhn-steal-btn { height: 24px; padding: 0 8px; }
+      .yhn-plus1-btn, .yhn-steal-btn { height: 25px; padding: 0 9px; }
     }
     .yhn-eat-summary {
       font-size: 12px;
