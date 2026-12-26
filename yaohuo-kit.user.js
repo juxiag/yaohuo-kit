@@ -2315,16 +2315,25 @@
     const img = nativeItem.tagName === 'IMG' ? nativeItem : nativeItem.querySelector('img');
     if (!img) return null;
     const rawSrc = (img.getAttribute('src') || '').trim();
-    const lazySrc = (img.dataset?.src || img.dataset?.u || img.getAttribute('data-original') || '').trim();
-    const thumb = (rawSrc && !rawSrc.startsWith('data:image/')) ? rawSrc : (lazySrc || rawSrc || img.currentSrc || '');
+    const lazySrc = (img.dataset?.src || img.getAttribute('data-original') || '').trim();
     const dataU = (img.dataset && img.dataset.u ? String(img.dataset.u).trim() : '');
+    // 优先拿到真实可用的图片 URL（跳过 data: 占位图）
+    const pickUrl = (candidates) => {
+      for (const c of candidates) {
+        const s = String(c || '').trim();
+        if (s && !s.startsWith('data:') && !s.startsWith('blob:')) return s;
+      }
+      return '';
+    };
+    const dataUInner = dataU.replace(/^\[img\]/i, '').replace(/\[\/img\]$/i, '').trim();
+    const thumb = pickUrl([rawSrc, lazySrc, dataUInner, img.currentSrc]);
     let ubb = '';
-    if (dataU && /^\[img\]/i.test(dataU)) {
+    if (dataU && /^\[img\].+\[\/img\]$/i.test(dataU)) {
       ubb = dataU;
-    } else if (dataU) {
-      const norm = normalizeImgSrcForUbb(dataU);
+    } else if (dataUInner && !dataUInner.startsWith('data:')) {
+      const norm = normalizeImgSrcForUbb(dataUInner);
       ubb = norm ? `[img]${norm}[/img]` : '';
-    } else {
+    } else if (thumb) {
       const norm = normalizeImgSrcForUbb(thumb);
       ubb = norm ? `[img]${norm}[/img]` : '';
     }
@@ -2536,29 +2545,16 @@
       state.replyTarget = replyTarget;
       syncNativeReplyTargetInputs(sticky);
     }
+    // 直接写入纯文本 UBB 到 .ubb-wys 和 textarea，绝不伪造 <img> 节点（防止 UbbToolbar.js 序列化时把未知 <img> 过滤清空导致图片发不出去）
+    if (wys) {
+      wys.textContent = ubbContent;
+      wys.classList.remove('is-empty');
+      try { wys.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {}
+    }
     if (ta) {
       ta.value = ubbContent;
       try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {}
       try { ta.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
-    }
-    if (wys) {
-      const parts = String(ubbContent).split(/(\[img\][^\[]+\[\/img\])/gi);
-      wys.innerHTML = '';
-      parts.forEach((part) => {
-        const m = part.match(/^\[img\](.+)\[\/img\]$/i);
-        if (m) {
-          const img = doc.createElement('img');
-          const rawUrl = m[1].trim();
-          img.src = /^face\//i.test(rawUrl) ? `/${rawUrl}` : rawUrl;
-          img.setAttribute('data-u', part);
-          img.className = 'ubbemoji';
-          wys.appendChild(img);
-        } else if (part) {
-          wys.appendChild(doc.createTextNode(part));
-        }
-      });
-      wys.classList.remove('is-empty');
-      try { wys.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {}
     }
 
     return new Promise((resolve) => {
@@ -2861,32 +2857,16 @@
       nextVal = `${curVal} ${content}`;
     }
 
+    // 先写 .ubb-wys 纯文本 UBB 再同步 textarea，确保原版 UbbToolbar.js 提交时 100% 完整保留图片 UBB 码
+    if (wys) {
+      wys.textContent = nextVal;
+      wys.classList.remove('is-empty');
+      try { wys.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {}
+    }
     if (ta) {
       ta.value = nextVal;
       try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {}
       try { ta.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
-    }
-    if (wys) {
-      // 将 [img]url[/img] 转为可视化缩略图节点，同时保留文本，确保 UbbToolbar.js 双向同步不丢表情
-      const parts = nextVal.split(/(\[img\][^\[]+\[\/img\])/gi);
-      wys.innerHTML = '';
-      parts.forEach((part) => {
-        const m = part.match(/^\[img\](.+)\[\/img\]$/i);
-        if (m) {
-          const img = doc.createElement('img');
-          const rawUrl = m[1].trim();
-          img.src = /^face\//i.test(rawUrl) ? `/${rawUrl}` : rawUrl;
-          img.setAttribute('data-u', part);
-          img.className = 'ubbemoji';
-          img.style.maxHeight = '28px';
-          img.style.verticalAlign = 'middle';
-          wys.appendChild(img);
-        } else if (part) {
-          wys.appendChild(doc.createTextNode(part));
-        }
-      });
-      wys.classList.remove('is-empty');
-      try { wys.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {}
     }
 
     if (isMobileViewport()) {
