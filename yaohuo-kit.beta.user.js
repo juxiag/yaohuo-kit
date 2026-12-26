@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.6
+// @version      1.11.16-beta.7
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.6';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.7';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -2412,31 +2412,36 @@
     return { action, fields };
   }
 
-  async function silentRefreshAfterDirectReply(post, baseMaxFloor) {
+  async function silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor = false) {
     try {
       const p = post;
-      if (!p || !p.id || !isCurrent(p)) return;
+      if (!p || !p.id || !isCurrent(p)) return false;
       const url = p.classid
         ? `${location.origin}/bbs/book_re.aspx?action=class&siteid=${p.siteid || '1000'}&classid=${p.classid}&id=${p.id}&ot=0&page=1&_yhn_ts=${Date.now()}`
         : `${p.href || `${location.origin}/bbs-${p.id}.html`}${(p.href || '').includes('?') ? '&' : '?'}_yhn_ts=${Date.now()}`;
       const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
-      if (!res.ok || !isCurrent(p)) return;
+      if (!res.ok || !isCurrent(p)) return false;
       const doc = parseHtmlToDoc(await res.text());
-      if (!isCurrent(p)) return;
+      if (!isCurrent(p)) return false;
       const freshPage1 = YaohuoParser.parseRepliesFromDoc(doc, p.member.uid);
-      if (!freshPage1.length) return;
+      if (!freshPage1.length) return false;
       const merged = freshPage1.concat(p.replyList);
       YaohuoParser.buildReplyTrees(p, merged);
       p.totalReplies = Math.max(p.totalReplies, p.replyList.length);
       const newMaxFloor = p.replyList.length ? Math.max(...p.replyList.map((r) => r.floor)) : 0;
       if (newMaxFloor > baseMaxFloor) {
         renderCommentsOnly();
+        if (jumpToNewFloor) {
+          setTimeout(() => isCurrent(p) && jumpToFloor(newMaxFloor), 120);
+        }
+        return true;
       }
     } catch (_) {}
+    return false;
   }
 
   async function sendDirectReply(ubbContent, opts = {}) {
-    const { replyTarget = null, label = '已发送' } = opts;
+    const { replyTarget = null, label = '已发送', jumpToNewFloor = false } = opts;
     const left = Math.ceil((state.quickSendCooldownUntil - Date.now()) / 1000);
     if (left > 0) {
       showToast(`发帖冷却中，请 ${left} 秒后再发`, 'error');
@@ -2515,13 +2520,16 @@
             renderCommentsOnly();
             const rewardMsg = String(jsonPayload.toast || jsonPayload.message || '').replace(/<[^>]+>/g, '').trim();
             showReplyRewardToast(parsed[0].floor, rewardMsg || label, jsonPayload);
+            if (jumpToNewFloor) {
+              setTimeout(() => isCurrent(post) && jumpToFloor(parsed[0].floor), 120);
+            }
             return { ok: true, floor: parsed[0].floor };
           }
         }
         const rewardMsg = String(jsonPayload.toast || jsonPayload.message || '').replace(/<[^>]+>/g, '').trim();
         if (rewardMsg) showReplyRewardToast(jsonPayload.reply?.floor || '', rewardMsg, jsonPayload);
         else showToast(label, 'success');
-        setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor), 700);
+        setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor), 700);
         return { ok: true };
       }
 
@@ -2539,8 +2547,12 @@
       const rewardMatch = tipText.match(/(回复成功[^！!。]*|获得[^！!。]*)/);
       if (rewardMatch) showReplyRewardToast('', rewardMatch[1].trim(), null);
       else showToast(label, 'success');
-      setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor), 750);
-      setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor), 2000);
+      setTimeout(async () => {
+        const refreshed = await silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor);
+        if (!refreshed) {
+          setTimeout(() => silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor), 1250);
+        }
+      }, 700);
       return { ok: true };
     } catch (err) {
       showToast('网络异常，发送失败', 'error');
@@ -2740,7 +2752,8 @@
       chipEl.textContent = '…';
       const res = await sendDirectReply(finalUbb, {
         replyTarget: state.replyTarget,
-        label: `快捷直发「${item.text || '表情包'}」`
+        label: `快捷直发「${item.text || '表情包'}」`,
+        jumpToNewFloor: true
       });
       if (!chipEl.isConnected) return;
       chipEl.classList.remove('is-sending');
@@ -2789,13 +2802,25 @@
       const label = item.text ? escHtml(item.text) : '快捷';
       return `<button type="button" class="yhn-qr-chip" data-qr-idx="${idx}" title="${instant ? '点击直接发送' : '点击填入回复框'}"><span>${label}</span></button>`;
     };
-    const renderEmojiTag = ({ item, idx }) => {
+    const renderEmojiChip = ({ item, idx }) => {
       const label = item.text ? escHtml(item.text) : '表情';
       const thumbAttr = item.thumb ? ` data-qr-thumb="${escHtml(item.thumb)}"` : '';
-      return `<button type="button" class="yhn-qr-emoji-tag" data-qr-idx="${idx}"${thumbAttr} title="${instant ? '点击直接发送表情' : '点击填入表情'}"><span>${label}</span></button>`;
+      return `<button type="button" class="yhn-qr-chip is-emoji-chip" data-qr-idx="${idx}"${thumbAttr} title="${instant ? '点击直接发送表情' : '点击填入表情'}"><span>${label}</span></button>`;
     };
     const textChipsHtml = textEntries.map(renderTextChip).join('');
-    const emojiChipsHtml = emojiEntries.map(renderEmojiTag).join('');
+    const emojiChipsHtml = emojiEntries.map(renderEmojiChip).join('');
+
+    const renderManageGroup = (entries, emptyTip) => {
+      if (!entries.length) return `<div class="yhn-rand-pool-empty">${emptyTip}</div>`;
+      return `<div class="yhn-qr-manage-list">${entries.map(({ item, idx }, pos) => `
+        <span class="yhn-qr-manage-item">
+          <span class="yhn-qr-manage-text" data-qr-edit="${idx}"${item.thumb ? ` data-qr-thumb="${escHtml(item.thumb)}"` : ''} title="点击修改文字">${escHtml(item.text || '表情')}</span>
+          <button type="button" class="yhn-qr-mini-act" data-qr-move="${idx}" data-dir="-1" title="左移" ${pos === 0 ? 'disabled' : ''}>${QR_ICON_LEFT}</button>
+          <button type="button" class="yhn-qr-mini-act" data-qr-move="${idx}" data-dir="1" title="右移" ${pos === entries.length - 1 ? 'disabled' : ''}>${QR_ICON_RIGHT}</button>
+          <button type="button" class="yhn-qr-mini-act del" data-qr-del="${idx}" title="删除">${QR_ICON_CLOSE}</button>
+        </span>
+      `).join('')}</div>`;
+    };
 
     const pool = state.randomEmojiPool || [];
     const poolCount = pool.length;
@@ -2810,25 +2835,33 @@
 
     const editorHtml = state.qrEditorOpen ? `
       <div class="yhn-qr-editor">
-        <div class="yhn-qr-add-row">
-          <input id="yhn-qr-new-input" class="yhn-qr-input" type="text" maxlength="60" placeholder="输入新的纯文字快捷回复（回车添加，最多 60 字）" />
-          <button type="button" class="yhn-qr-btn primary" data-qr-add="1">添加</button>
+        <!-- 分组 1：文字快捷回复 -->
+        <div class="yhn-ios-card">
+          <div class="yhn-ios-card-head">
+            <span class="yhn-ios-card-title">文字快捷回复 (${textEntries.length})</span>
+          </div>
+          <div class="yhn-qr-add-row">
+            <input id="yhn-qr-new-input" class="yhn-qr-input" type="text" maxlength="60" placeholder="输入新的文字快捷回复（回车添加，最多 60 字）" />
+            <button type="button" class="yhn-qr-btn primary" data-qr-add="1">添加</button>
+          </div>
+          ${renderManageGroup(textEntries, '暂无文字快捷回复')}
         </div>
-        <div class="yhn-qr-manage-list">
-          ${list.map((item, idx) => `
-            <span class="yhn-qr-manage-item">
-              <span class="yhn-qr-manage-text" data-qr-edit="${idx}"${item.thumb ? ` data-qr-thumb="${escHtml(item.thumb)}"` : ''} title="点击修改文字">${escHtml(item.text || '表情')}</span>
-              <button type="button" class="yhn-qr-mini-act" data-qr-move="${idx}" data-dir="-1" title="左移" ${idx === 0 ? 'disabled' : ''}>${QR_ICON_LEFT}</button>
-              <button type="button" class="yhn-qr-mini-act" data-qr-move="${idx}" data-dir="1" title="右移" ${idx === list.length - 1 ? 'disabled' : ''}>${QR_ICON_RIGHT}</button>
-              <button type="button" class="yhn-qr-mini-act del" data-qr-del="${idx}" title="删除">${QR_ICON_CLOSE}</button>
-            </span>
-          `).join('')}
+
+        <!-- 分组 2：图片表情快捷回复 -->
+        <div class="yhn-ios-card">
+          <div class="yhn-ios-card-head">
+            <span class="yhn-ios-card-title">图片表情快捷回复 (${emojiEntries.length})</span>
+            <button type="button" class="yhn-qr-btn" data-qr-open-emoji="addQuick" title="从回复框表情面板挑图并命名加入">${QR_ICON_PLUS}<span>从表情面板挑图</span></button>
+          </div>
+          ${renderManageGroup(emojiEntries, '暂无图片表情快捷回复，可点击右上角从表情面板挑图，或在楼层点「偷」')}
         </div>
-        <div class="yhn-rand-pool-box">
-          <div class="yhn-rand-pool-head">
+
+        <!-- 分组 3：随机表情设置 -->
+        <div class="yhn-ios-card">
+          <div class="yhn-ios-card-head">
             <span class="yhn-qr-sw-label" data-qr-toggle-cfg="quickReplyRandomEmoji">
               <span class="yhn-switch ${randEmoji ? 'active' : ''}"></span>
-              <span>纯文字快捷回复附带随机表情</span>
+              <span class="yhn-ios-card-title">纯文字快捷回复附带随机表情</span>
             </span>
             <div class="yhn-qr-foot-btns">
               <button type="button" class="yhn-qr-btn" data-qr-open-emoji="randomPool" title="从回复框表情面板勾选随机表情">${QR_ICON_SMILE}<span>从表情面板勾选${poolCount ? ` (${poolCount})` : ''}</span></button>
@@ -2837,8 +2870,9 @@
           </div>
           ${poolPreviewHtml}
         </div>
+
         <div class="yhn-qr-switches">
-          <button type="button" class="yhn-qr-btn" data-qr-open-emoji="addQuick" title="从回复框表情面板挑图并命名加入下排表情快捷">${QR_ICON_PLUS}<span>从表情面板挑图加快捷</span></button>
+          <span class="yhn-rand-pool-empty">点击词条名称可重命名，悬停图片词条可预览原图</span>
           <div class="yhn-qr-foot-btns">
             <button type="button" class="yhn-qr-btn" data-qr-reset="1">恢复默认</button>
             <button type="button" class="yhn-qr-btn primary" data-qr-done="1">完成</button>
@@ -2847,9 +2881,18 @@
       </div>
     ` : '';
 
+    const textRowHtml = textEntries.length ? `
+      <div class="yhn-qr-group-row">
+        <span class="yhn-qr-group-label">文字</span>
+        <div class="yhn-qr-track-wrap">
+          <div id="yhn-qr-track-text" class="yhn-qr-track">${textChipsHtml}</div>
+        </div>
+      </div>
+    ` : '';
+
     const emojiRowHtml = emojiEntries.length ? `
-      <div class="yhn-qr-emoji-row">
-        <span class="yhn-qr-emoji-lead" title="纯文字表情快捷回复（悬停预览大图）">${QR_ICON_SMILE}</span>
+      <div class="yhn-qr-group-row is-emoji-group">
+        <span class="yhn-qr-group-label">表情</span>
         <div class="yhn-qr-track-wrap">
           <div id="yhn-qr-track-emoji" class="yhn-qr-track">${emojiChipsHtml}</div>
         </div>
@@ -2858,11 +2901,7 @@
 
     return `
       <div class="yhn-qr-wrap ${instant ? 'is-instant' : ''}">
-        ${textEntries.length ? `
-          <div class="yhn-qr-track-wrap">
-            <div id="yhn-qr-track-text" class="yhn-qr-track">${textChipsHtml}</div>
-          </div>
-        ` : ''}
+        ${textRowHtml}
         ${emojiRowHtml}
       </div>
       ${editorHtml}
@@ -10085,13 +10124,24 @@ ${endNoticeStyle}</style>
       if (btn.dataset.qrMove !== undefined) {
         stopEvent(e);
         const idx = Number(btn.dataset.qrMove);
-        const targetIdx = idx + Number(btn.dataset.dir || 0);
-        if (idx >= 0 && targetIdx >= 0 && targetIdx < state.quickReplies.length) {
-          const tmp = state.quickReplies[idx];
-          state.quickReplies[idx] = state.quickReplies[targetIdx];
-          state.quickReplies[targetIdx] = tmp;
-          saveQuickReplies(state.quickReplies);
-          updateQuickReplySlot();
+        const dir = Number(btn.dataset.dir || 0);
+        if (idx >= 0 && idx < state.quickReplies.length && (dir === -1 || dir === 1)) {
+          const isMedia = isMediaQuickReplyItem(state.quickReplies[idx]);
+          // 仅在同分组（文字组或表情组）内左右调序，不跨组串行
+          let targetIdx = -1;
+          for (let i = idx + dir; i >= 0 && i < state.quickReplies.length; i += dir) {
+            if (isMediaQuickReplyItem(state.quickReplies[i]) === isMedia) {
+              targetIdx = i;
+              break;
+            }
+          }
+          if (targetIdx >= 0) {
+            const tmp = state.quickReplies[idx];
+            state.quickReplies[idx] = state.quickReplies[targetIdx];
+            state.quickReplies[targetIdx] = tmp;
+            saveQuickReplies(state.quickReplies);
+            updateQuickReplySlot();
+          }
         }
         return;
       }
@@ -14153,138 +14203,126 @@ ${endNoticeStyle}</style>
       background: rgba(59, 130, 246, 0.16);
     }
 
-    /* 乱中有序 · 快捷触发区（通栏自然换行，上排实胶囊 + 下排轻标签） */
+    /* iOS 风格快捷触发区（文字与表情平等美观、自然换行） */
     .yhn-qr-wrap {
       position: relative;
       display: flex;
       flex-direction: column;
-      gap: 7px;
-      padding: 9px 14px 10px;
+      gap: 9px;
+      padding: 11px 14px;
       border-bottom: 1px solid var(--yhn-border);
-      background: var(--yhn-card-alt);
+      background: #f5f5f7;
+    }
+    #yh-next-app.yhn-dark .yhn-qr-wrap {
+      background: #18181b;
+    }
+    .yhn-qr-group-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      min-width: 0;
+    }
+    .yhn-qr-group-row.is-emoji-group {
+      padding-top: 9px;
+      border-top: 1px solid rgba(60, 60, 67, 0.08);
+    }
+    #yh-next-app.yhn-dark .yhn-qr-group-row.is-emoji-group {
+      border-top-color: rgba(255, 255, 255, 0.07);
+    }
+    .yhn-qr-group-label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 28px;
+      min-width: 30px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #8e8e93;
+      letter-spacing: 0.02em;
+      flex-shrink: 0;
+      user-select: none;
     }
     .yhn-qr-track-wrap {
       position: relative;
-      width: 100%;
+      flex: 1;
       min-width: 0;
     }
     .yhn-qr-track {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
     }
-    .yhn-qr-emoji-row {
-      display: flex;
-      align-items: flex-start;
-      gap: 6px;
-      min-width: 0;
-    }
-    .yhn-qr-emoji-lead {
-      display: inline-flex;
-      align-items: center;
-      height: 22px;
-      color: var(--yhn-text-muted);
-      opacity: 0.72;
-      flex-shrink: 0;
-    }
-    .yhn-qr-emoji-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      height: 22px;
-      margin: 0;
-      padding: 0 9px;
-      border-radius: 999px;
-      border: 1px solid transparent;
-      background: rgba(15, 23, 42, 0.045);
-      color: var(--yhn-text-sub);
-      font-family: inherit;
-      font-size: 11.5px;
-      font-weight: 400;
-      line-height: 1;
-      white-space: nowrap;
-      cursor: pointer;
-      user-select: none;
-      flex-shrink: 0;
-      touch-action: manipulation;
-      transition: transform 0.12s ease, background 0.14s ease, color 0.14s ease;
-    }
-    #yh-next-app.yhn-dark .yhn-qr-emoji-tag {
-      background: rgba(255, 255, 255, 0.06);
-      color: var(--yhn-text-sub);
-    }
-    .yhn-qr-emoji-tag:hover {
-      background: rgba(37, 99, 235, 0.10);
-      color: var(--yhn-primary);
-    }
-    #yh-next-app.yhn-dark .yhn-qr-emoji-tag:hover {
-      background: rgba(59, 130, 246, 0.18);
-      color: var(--yhn-primary);
-    }
-    .yhn-qr-emoji-tag:active { transform: scale(0.95); }
-    .yhn-qr-emoji-tag.is-sending { opacity: 0.65; pointer-events: none; }
-    .yhn-qr-emoji-tag.is-sent {
-      background: rgba(22, 163, 74, 0.12);
-      color: #16a34a;
-    }
-    #yh-next-app.yhn-dark .yhn-qr-emoji-tag.is-sent {
-      background: rgba(34, 197, 94, 0.16);
-      color: #4ade80;
-    }
-    /* 随机表情池可视化设置卡片 */
-    .yhn-rand-pool-box {
+    /* iOS 设置分组卡片（用于自定义管理面板） */
+    .yhn-ios-card {
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      padding: 9px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--yhn-border);
-      background: var(--yhn-card);
+      gap: 10px;
+      padding: 12px 13px;
+      border-radius: 12px;
+      background: #ffffff;
+      border: 1px solid rgba(60, 60, 67, 0.08);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
     }
-    .yhn-rand-pool-head {
+    #yh-next-app.yhn-dark .yhn-ios-card {
+      background: #1f1f23;
+      border-color: rgba(255, 255, 255, 0.07);
+      box-shadow: none;
+    }
+    .yhn-ios-card-head {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
     }
+    .yhn-ios-card-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--yhn-text);
+      letter-spacing: -0.01em;
+    }
     .yhn-rand-pool-grid {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
     }
     .yhn-rand-pool-chip {
       position: relative;
-      width: 34px;
-      height: 34px;
-      padding: 3px;
-      border-radius: 8px;
-      border: 1px solid var(--yhn-border);
-      background: var(--yhn-card-alt);
+      width: 38px;
+      height: 38px;
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid rgba(60, 60, 67, 0.10);
+      background: #f5f5f7;
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      transition: transform 0.12s ease;
+    }
+    #yh-next-app.yhn-dark .yhn-rand-pool-chip {
+      background: #2c2c2e;
+      border-color: rgba(255, 255, 255, 0.08);
     }
     .yhn-rand-pool-chip img {
       max-width: 100%;
       max-height: 100%;
       object-fit: contain;
-      border-radius: 5px;
+      border-radius: 6px;
       display: block;
     }
     .yhn-rand-pool-rm {
       position: absolute;
       top: -5px;
       right: -5px;
-      width: 15px;
-      height: 15px;
+      width: 16px;
+      height: 16px;
       padding: 0;
       margin: 0;
       border: none;
       border-radius: 50%;
-      background: rgba(24, 24, 27, 0.78);
+      background: rgba(28, 28, 30, 0.82);
       color: #fff;
       display: inline-flex;
       align-items: center;
@@ -14294,64 +14332,65 @@ ${endNoticeStyle}</style>
       transition: opacity 0.14s ease, background 0.14s ease;
     }
     .yhn-rand-pool-chip:hover .yhn-rand-pool-rm { opacity: 1; }
-    .yhn-rand-pool-rm:hover { background: #ef4444; }
+    .yhn-rand-pool-rm:hover { background: #ff3b30; }
     .yhn-rand-pool-empty {
-      font-size: 11.5px;
-      color: var(--yhn-text-muted);
+      font-size: 12px;
+      color: #8e8e93;
       line-height: 1.5;
     }
+    /* iOS 纯白全圆角微浮胶囊（文字与表情完全平等） */
     .yhn-qr-chip {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      height: 26px;
+      height: 28px;
       margin: 0;
-      padding: 0 11px;
-      border-radius: 7px;
-      border: 1px solid var(--yhn-border);
-      background: var(--yhn-card);
-      color: var(--yhn-text);
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 1px solid rgba(60, 60, 67, 0.10);
+      background: #ffffff;
+      color: #1d1d1f;
       font-family: inherit;
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 500;
       line-height: 1;
       white-space: nowrap;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.045);
       cursor: pointer;
       user-select: none;
       flex-shrink: 0;
       touch-action: manipulation;
-      transition: transform 0.12s ease, border-color 0.15s ease, color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.15s ease, color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
     }
     #yh-next-app.yhn-dark .yhn-qr-chip {
-      background: rgba(255, 255, 255, 0.05);
-      border-color: rgba(255, 255, 255, 0.09);
-      color: var(--yhn-text-body);
-      box-shadow: none;
+      background: #2c2c2e;
+      border-color: rgba(255, 255, 255, 0.08);
+      color: #f5f5f7;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
     }
     .yhn-qr-chip:hover {
-      border-color: rgba(37, 99, 235, 0.42);
-      background: rgba(37, 99, 235, 0.07);
-      color: var(--yhn-primary);
-      box-shadow: 0 1px 4px rgba(37, 99, 235, 0.10);
+      border-color: rgba(0, 122, 255, 0.35);
+      background: rgba(0, 122, 255, 0.08);
+      color: #007aff;
+      box-shadow: 0 2px 6px rgba(0, 122, 255, 0.12);
     }
     #yh-next-app.yhn-dark .yhn-qr-chip:hover {
-      border-color: rgba(59, 130, 246, 0.45);
-      background: rgba(59, 130, 246, 0.14);
-      color: var(--yhn-primary);
+      border-color: rgba(10, 132, 255, 0.45);
+      background: rgba(10, 132, 255, 0.18);
+      color: #0a84ff;
       box-shadow: none;
     }
-    .yhn-qr-chip:active { transform: scale(0.96); }
+    .yhn-qr-chip:active { transform: scale(0.95); }
     .yhn-qr-chip.is-sending { opacity: 0.65; pointer-events: none; }
     .yhn-qr-chip.is-sent {
       border-color: transparent;
-      background: rgba(22, 163, 74, 0.12);
-      color: #16a34a;
+      background: rgba(52, 199, 89, 0.14);
+      color: #248a3d;
       box-shadow: none;
     }
     #yh-next-app.yhn-dark .yhn-qr-chip.is-sent {
-      background: rgba(34, 197, 94, 0.16);
-      color: #4ade80;
+      background: rgba(48, 209, 88, 0.18);
+      color: #30d158;
     }
     .yhn-qr-chip-thumb {
       width: 17px;
@@ -14390,40 +14429,52 @@ ${endNoticeStyle}</style>
     }
     .yhn-qr-editor {
       padding: 12px 14px;
-      background: var(--yhn-card-alt);
+      background: #f2f2f7;
       border-bottom: 1px solid var(--yhn-border);
       display: flex;
       flex-direction: column;
       gap: 10px;
     }
-    .yhn-qr-add-row { display: flex; gap: 6px; }
+    #yh-next-app.yhn-dark .yhn-qr-editor {
+      background: #141416;
+    }
+    .yhn-qr-add-row { display: flex; gap: 8px; }
     .yhn-qr-input {
       flex: 1;
       min-width: 0;
-      height: 30px;
-      padding: 0 10px;
-      border-radius: 7px;
-      border: 1px solid var(--yhn-border);
-      background: var(--yhn-card);
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1px solid rgba(60, 60, 67, 0.14);
+      background: #f5f5f7;
       color: var(--yhn-text);
       font-family: inherit;
-      font-size: 12px;
+      font-size: 12.5px;
       outline: none;
       box-sizing: border-box;
+      transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
     }
-    .yhn-qr-input:focus { border-color: var(--yhn-primary); }
+    #yh-next-app.yhn-dark .yhn-qr-input {
+      background: #2c2c2e;
+      border-color: rgba(255, 255, 255, 0.10);
+    }
+    .yhn-qr-input:focus {
+      background: var(--yhn-card);
+      border-color: #007aff;
+      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.14);
+    }
     .yhn-qr-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 4px;
-      height: 28px;
+      height: 30px;
       margin: 0;
-      padding: 0 11px;
-      border-radius: 7px;
-      border: 1px solid var(--yhn-border);
-      background: var(--yhn-card);
-      color: var(--yhn-text-sub);
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1px solid rgba(60, 60, 67, 0.12);
+      background: #f5f5f7;
+      color: var(--yhn-text);
       font-family: inherit;
       font-size: 12px;
       font-weight: 500;
@@ -14431,24 +14482,36 @@ ${endNoticeStyle}</style>
       white-space: nowrap;
       transition: all 0.14s ease;
     }
-    .yhn-qr-btn:hover { border-color: var(--yhn-primary); color: var(--yhn-primary); }
-    .yhn-qr-btn.primary {
-      background: var(--yhn-primary);
-      border-color: var(--yhn-primary);
-      color: #fff;
+    #yh-next-app.yhn-dark .yhn-qr-btn {
+      background: #2c2c2e;
+      border-color: rgba(255, 255, 255, 0.10);
+      color: #f5f5f7;
     }
-    .yhn-qr-btn.primary:hover { opacity: 0.9; color: #fff; }
-    .yhn-qr-manage-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .yhn-qr-btn:hover { border-color: rgba(0, 122, 255, 0.35); color: #007aff; background: rgba(0, 122, 255, 0.08); }
+    .yhn-qr-btn.primary {
+      background: #007aff;
+      border-color: #007aff;
+      color: #fff;
+      box-shadow: 0 1px 3px rgba(0, 122, 255, 0.26);
+    }
+    #yh-next-app.yhn-dark .yhn-qr-btn.primary { background: #0a84ff; border-color: #0a84ff; }
+    .yhn-qr-btn.primary:hover { opacity: 0.92; color: #fff; background: #0066d6; }
+    .yhn-qr-manage-list { display: flex; flex-wrap: wrap; gap: 7px; }
     .yhn-qr-manage-item {
       display: inline-flex;
       align-items: center;
       gap: 3px;
-      padding: 3px 6px 3px 9px;
-      border-radius: 7px;
-      border: 1px solid var(--yhn-border);
-      background: var(--yhn-card);
+      height: 28px;
+      padding: 0 6px 0 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(60, 60, 67, 0.10);
+      background: #f5f5f7;
       font-size: 12px;
       color: var(--yhn-text);
+    }
+    #yh-next-app.yhn-dark .yhn-qr-manage-item {
+      background: #2c2c2e;
+      border-color: rgba(255, 255, 255, 0.08);
     }
     .yhn-qr-manage-text {
       cursor: pointer;
@@ -14621,11 +14684,12 @@ ${endNoticeStyle}</style>
     }
     .yhn-es-name-input:focus { border-color: var(--yhn-primary); }
     @media (max-width: 640px) {
-      .yhn-qr-wrap { padding: 8px 10px 9px; gap: 6px; }
-      .yhn-qr-chip { height: 28px; padding: 0 11px; }
-      .yhn-qr-emoji-tag { height: 24px; padding: 0 10px; }
-      .yhn-qr-emoji-lead { height: 24px; }
+      .yhn-qr-wrap { padding: 10px; gap: 8px; }
+      .yhn-qr-group-row { gap: 8px; }
+      .yhn-qr-chip { height: 29px; padding: 0 12px; }
+      .yhn-qr-group-label { height: 29px; }
       .yhn-qr-editor { padding: 10px; }
+      .yhn-ios-card { padding: 11px; }
       .yhn-rand-pool-rm { opacity: 1; }
       .yhn-head-top-link { display: none; }
       .yhn-plus1-btn, .yhn-steal-btn { height: 24px; padding: 0 8px; }
