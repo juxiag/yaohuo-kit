@@ -397,6 +397,10 @@
   const TOOL_ICON_STAR = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
   const TOOL_ICON_STAR_FILLED = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
   const TOOL_ICON_REWARD = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M14.8 9A2 2 0 0 0 13 8h-2a2 2 0 0 0 0 4h2a2 2 0 0 1 0 4h-2a2 2 0 0 1-1.8-1"/><path d="M12 6v2m0 8v2"/></svg>';
+  const TOOL_ICON_LINK = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+  const TOOL_ICON_SAVE = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>';
+  const TOOL_ICON_REPORT = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+  const TOOL_ICON_ORIGIN = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>';
 
   function renderFavToolInnerHtml(post) {
     if (!post || !post.isFavorite) {
@@ -1744,7 +1748,7 @@
     const plus1Done = state.plus1SentKeys.has(plus1Key);
     const stolenDone = repeatCheck.ok && isQuickReplyStolen(repeatCheck);
     const stealBtnHtml = repeatCheck.ok
-      ? `<button type="button" class="yhn-steal-btn ${stolenDone ? 'is-stolen' : ''}" data-steal-floor="${c.floor}" ${stolenDone ? 'disabled' : ''} title="${stolenDone ? '已在快捷回复中' : '收到我的快捷回复'}">${stolenDone ? `${QR_ICON_CHECK}<span>已偷</span>` : `${QR_ICON_STEAL}<span>偷</span>`}</button>`
+      ? `<button type="button" class="yhn-steal-btn ${stolenDone ? 'is-stolen' : ''}" data-steal-floor="${c.floor}" ${stolenDone ? 'disabled' : ''} title="${stolenDone ? '已在快捷回复中' : '收到我的快捷回复'}">${stolenDone ? `${QR_ICON_CHECK}<span>已收</span>` : `${QR_ICON_STEAL}<span>收</span>`}</button>`
       : '';
     const plus1BtnHtml = repeatCheck.ok
       ? `<button type="button" class="yhn-plus1-btn ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '直接发送同样回复'}">${plus1Done ? `${QR_ICON_CHECK}<span>已+1</span>` : '+1'}</button>`
@@ -2182,7 +2186,7 @@
   }
 
   function extractRepeatablePayload(c) {
-    const empty = { ok: false, ubb: '', text: '', thumb: '', hasMedia: false };
+    const empty = { ok: false, ubb: '', mediaUbb: '', text: '', thumb: '', hasMedia: false };
     if (!c || state.config.enablePlus1 === false) return empty;
     if (!state.user || !state.user.isLogin || !state.post || !state.post.actions || !state.post.actions.replyForm) return empty;
     if (isCurrentUserComment(c)) return empty;
@@ -2198,6 +2202,7 @@
 
     let plainText = '';
     let ubbParts = [];
+    let mediaUbbParts = [];
     let emojiCount = 0;
     let stickerCount = 0;
     let firstThumb = '';
@@ -2234,7 +2239,9 @@
             firstThumb = rawSrc;
           }
         }
-        ubbParts.push(ubbAttr || `[img]${normSrc}[/img]`);
+        const imgUbb = ubbAttr || `[img]${normSrc}[/img]`;
+        ubbParts.push(imgUbb);
+        mediaUbbParts.push(imgUbb);
         return;
       }
       for (let child = node.firstChild; child; child = child.nextSibling) {
@@ -2255,6 +2262,7 @@
     const res = {
       ok: true,
       ubb,
+      mediaUbb: mediaUbbParts.join(' ').trim(),
       text: cleanText.slice(0, 60),
       thumb: firstThumb,
       hasMedia: (emojiCount + stickerCount) > 0
@@ -2807,6 +2815,133 @@
     }
   }
 
+  let stealSheetEl = null;
+  let stealSheetCtx = null; // { floorNum, payload, mode: 'both' | 'text' | 'media' }
+
+  function closeStealSheet() {
+    stealSheetCtx = null;
+    if (stealSheetEl) {
+      stealSheetEl.classList.remove('is-open');
+      stealSheetEl.style.display = 'none';
+    }
+  }
+
+  function commitStealQuickReply(floorNum, itemObj, toastPrefix = '已收到快捷回复') {
+    const newItem = normalizeQuickReplyItem(itemObj);
+    if (!newItem) return false;
+    if (state.quickReplies.some((q) => quickReplySig(q) === quickReplySig(newItem))) {
+      showToast('快捷回复里已经有这条了', 'info');
+      return false;
+    }
+    state.quickReplies.push(newItem);
+    saveQuickReplies(state.quickReplies);
+    updateQuickReplySlot();
+    if (modalOverlay) {
+      modalOverlay.querySelectorAll(`[data-steal-floor="${floorNum}"]`).forEach((btn) => {
+        btn.disabled = true;
+        btn.classList.add('is-stolen');
+        btn.innerHTML = `${QR_ICON_CHECK}<span>已收</span>`;
+      });
+    }
+    showToast(`${toastPrefix}：「${newItem.text || '表情'}」`, 'success');
+    return true;
+  }
+
+  function renderStealSheet() {
+    if (!stealSheetCtx || !appRoot) return;
+    if (!stealSheetEl || !stealSheetEl.isConnected) {
+      stealSheetEl = document.createElement('div');
+      stealSheetEl.id = 'yhn-steal-sheet';
+      stealSheetEl.className = 'yhn-qr-sheet yhn-steal-sheet';
+      stealSheetEl.style.display = 'none';
+      stealSheetEl.addEventListener('click', (e) => {
+        if (e.target.closest('[data-steal-close]')) {
+          stopEvent(e);
+          closeStealSheet();
+          return;
+        }
+        const modeBtn = e.target.closest('[data-steal-mode]');
+        if (modeBtn && stealSheetCtx) {
+          stopEvent(e);
+          stealSheetCtx.mode = modeBtn.dataset.stealMode;
+          renderStealSheet();
+          const inp = stealSheetEl.querySelector('.yhn-steal-inp');
+          if (inp) { inp.focus(); inp.select(); }
+          return;
+        }
+        if (e.target.closest('[data-steal-save]') && stealSheetCtx) {
+          stopEvent(e);
+          const inp = stealSheetEl.querySelector('.yhn-steal-inp');
+          const nameVal = (inp ? inp.value : '').trim().slice(0, 60);
+          const { floorNum, payload, mode } = stealSheetCtx;
+          if (!nameVal) {
+            showToast(mode === 'text' ? '文案不能为空' : '请先起一个纯文字名称', 'error');
+            if (inp) inp.focus();
+            return;
+          }
+          if (mode === 'text') {
+            commitStealQuickReply(floorNum, { text: nameVal }, '已收进文字快捷回复');
+          } else if (mode === 'media') {
+            commitStealQuickReply(floorNum, { text: nameVal.slice(0, 24), ubb: payload.mediaUbb || payload.ubb, thumb: payload.thumb }, '已收进表情快捷回复');
+          } else {
+            commitStealQuickReply(floorNum, { text: nameVal.slice(0, 24), ubb: payload.ubb, thumb: payload.thumb }, '已收进表情快捷回复');
+          }
+          closeStealSheet();
+        }
+      });
+      stealSheetEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          closeStealSheet();
+        } else if (e.key === 'Enter' && e.target && e.target.classList.contains('yhn-steal-inp')) {
+          e.preventDefault();
+          const saveBtn = stealSheetEl.querySelector('[data-steal-save]');
+          if (saveBtn) saveBtn.click();
+        }
+      });
+      appRoot.appendChild(stealSheetEl);
+    }
+
+    const { payload, mode } = stealSheetCtx;
+    const isMixed = !!(payload.text && payload.hasMedia);
+    const defaultVal = mode === 'text' ? payload.text : (payload.text ? payload.text.slice(0, 24) : '');
+    const placeholder = mode === 'text' ? '可微调要收录的纯文字' : '起个纯文字快捷名字（如：你不是我们兄弟）';
+
+    stealSheetEl.innerHTML = `
+      <div class="yhn-qr-sheet-backdrop" data-steal-close="1"></div>
+      <div class="yhn-qr-sheet-dialog yhn-steal-dialog" role="dialog" aria-label="收到快捷回复">
+        <div class="yhn-qr-sheet-handle" aria-hidden="true"></div>
+        <div class="yhn-qr-sheet-nav">
+          <button type="button" class="yhn-ios-nav-btn muted" data-steal-close="1">取消</button>
+          <span class="yhn-ios-nav-title">收到快捷回复</span>
+          <button type="button" class="yhn-ios-nav-btn primary" data-steal-save="1">收录</button>
+        </div>
+        <div class="yhn-qr-sheet-body">
+          <div class="yhn-steal-preview">
+            ${payload.thumb ? `<img class="yhn-steal-preview-img" src="${escHtml(payload.thumb)}" alt="" referrerpolicy="no-referrer" />` : ''}
+            <div class="yhn-steal-preview-meta">
+              <div class="yhn-steal-preview-txt">${payload.text ? escHtml(payload.text) : '纯图片 / 表情包回复'}</div>
+              <div class="yhn-ios-row-sub">${isMixed ? '此楼包含文字与图片，可按需选择收录方式' : '快捷栏将以纯文字展示，悬停可预览原图'}</div>
+            </div>
+          </div>
+          ${isMixed ? `
+            <div class="yhn-ios-seg yhn-steal-seg">
+              <button type="button" class="yhn-ios-seg-btn ${mode === 'both' ? 'is-active' : ''}" data-steal-mode="both">整条(文+图)</button>
+              <button type="button" class="yhn-ios-seg-btn ${mode === 'text' ? 'is-active' : ''}" data-steal-mode="text">仅收文字</button>
+              <button type="button" class="yhn-ios-seg-btn ${mode === 'media' ? 'is-active' : ''}" data-steal-mode="media">仅收表情图</button>
+            </div>
+          ` : ''}
+          <div class="yhn-ios-card">
+            <input type="text" class="yhn-qr-input yhn-steal-inp" maxlength="${mode === 'text' ? 60 : 24}" value="${escHtml(defaultVal)}" placeholder="${escHtml(placeholder)}" />
+          </div>
+        </div>
+      </div>
+    `;
+    stealSheetEl.style.display = 'flex';
+    requestAnimationFrame(() => stealSheetEl.classList.add('is-open'));
+  }
+
   function stealCommentToQuickReply(floorNum) {
     const target = state.post && state.post.byFloor ? state.post.byFloor.get(floorNum) : null;
     if (!target) return;
@@ -2815,36 +2950,20 @@
       showToast('该楼层内容无法收进快捷回复', 'error');
       return;
     }
-    if (isQuickReplyStolen(payload)) {
-      showToast('快捷回复里已经有这条了', 'info');
+    // 纯文字楼层：零打扰一键直收进「文字快捷回复」
+    if (!payload.hasMedia && payload.text) {
+      commitStealQuickReply(floorNum, { text: payload.text }, '已收进文字快捷回复');
       return;
     }
-    let labelText = payload.text;
-    if (!labelText && payload.hasMedia) {
-      const named = window.prompt('给这个表情包快捷回复起个纯文字名字：', '表情包');
-      if (named === null) return;
-      labelText = named.trim().slice(0, 24) || '表情包';
-    }
-    const newItem = normalizeQuickReplyItem({
-      text: labelText,
-      ubb: payload.ubb,
-      thumb: payload.thumb
-    });
-    if (!newItem) return;
-    state.quickReplies.push(newItem);
-    saveQuickReplies(state.quickReplies);
-    updateQuickReplySlot();
-    if (modalOverlay) {
-      modalOverlay.querySelectorAll(`[data-steal-floor="${floorNum}"]`).forEach((btn) => {
-        btn.disabled = true;
-        btn.classList.add('is-stolen');
-        btn.innerHTML = `${QR_ICON_CHECK}<span>已偷</span>`;
-      });
-      const trackSel = (newItem.thumb || /\[img\]/i.test(newItem.ubb || '')) ? '#yhn-qr-track-emoji' : '#yhn-qr-track-text';
-      const track = modalOverlay.querySelector(trackSel) || modalOverlay.querySelector('.yhn-qr-track');
-      if (track) setTimeout(() => { track.scrollLeft = track.scrollWidth; }, 40);
-    }
-    showToast(`已偷进快捷回复：${newItem.text || '[表情包]'}`, 'success');
+    // 纯图片/表情 或 文字+图片混合：弹出精致的 Apple HIG 分类收纳轻卡片
+    stealSheetCtx = {
+      floorNum,
+      payload,
+      mode: payload.text ? 'both' : 'media'
+    };
+    renderStealSheet();
+    const inp = stealSheetEl && stealSheetEl.querySelector('.yhn-steal-inp');
+    if (inp && !isMobileViewport()) setTimeout(() => { inp.focus(); inp.select(); }, 40);
   }
 
   function fillQuickReplyIntoEditor(ubbContent) {
@@ -4093,10 +4212,10 @@
               <div class="yhn-tool-more-wrap">
                 <span class="yhn-tool yhn-tool-more-btn" data-toggle-post-more="1" title="更多操作">···</span>
                 <div class="yhn-tool-more-menu" style="display:none">
-                  <span class="yhn-tool-more-item" data-copy-link="1">🔗 复制链接</span>
-                  <span class="yhn-tool-more-item" data-open-save="1">💾 保存帖子</span>
-                  ${p.actions.reportUrl ? `<a class="yhn-tool-more-item" href="${escHtml(p.actions.reportUrl)}" target="_blank">⚠️ 举报</a>` : ''}
-                  ${p.actions.allRepliesUrl ? `<a class="yhn-tool-more-item" href="${escHtml(p.actions.allRepliesUrl)}" target="_blank">📄 原版全部回复</a>` : ''}
+                  <span class="yhn-tool-more-item" data-copy-link="1">${TOOL_ICON_LINK}<span>复制链接</span></span>
+                  <span class="yhn-tool-more-item" data-open-save="1">${TOOL_ICON_SAVE}<span>保存帖子</span></span>
+                  ${p.actions.reportUrl ? `<a class="yhn-tool-more-item" href="${escHtml(p.actions.reportUrl)}" target="_blank">${TOOL_ICON_REPORT}<span>举报</span></a>` : ''}
+                  ${p.actions.allRepliesUrl ? `<a class="yhn-tool-more-item" href="${escHtml(p.actions.allRepliesUrl)}" target="_blank">${TOOL_ICON_ORIGIN}<span>原版全部回复</span></a>` : ''}
                 </div>
               </div>
             </div>
@@ -4687,6 +4806,7 @@
     stopReplyBoxLock();
     closeEmojiStudio(false);
     closeQrSheetModal();
+    closeStealSheet();
     closeFavPicker();
     mobileKbEditorFocused = false;
     setMobileKeyboardState(false);
@@ -5814,9 +5934,9 @@
         const stickyH = sticky ? Math.ceil(sticky.getBoundingClientRect().height + 16) : 240;
         // 仅对轻量菜单浮层预留高度（表情已由主页面顶层工作室接管，不撑动 iframe）
         let popBottom = 0;
-        doc.querySelectorAll('.ubb-pop.show:not(.emoji)').forEach((el) => {
+        doc.querySelectorAll('.ubb-pop:not(.emoji)').forEach((el) => {
           const r = el.getBoundingClientRect();
-          if (r.height > 12 && r.width > 12) popBottom = Math.max(popBottom, Math.ceil(r.bottom + 18));
+          if (r.height > 12 && r.width > 12) popBottom = Math.max(popBottom, Math.ceil(r.bottom + 28));
         });
         const nextH = Math.max(bodyH, stickyH, popBottom, 230);
         const grew = nextH > lastIframeH + 2;
@@ -5845,6 +5965,12 @@
         doc.__yhnObs = true;
         const mo = new MutationObserver(() => requestAnimationFrame(syncHeight));
         mo.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+        doc.addEventListener('click', (e) => {
+          if (e.target && e.target.closest && e.target.closest('.ubb-btn, .ubb-bar, .ubb-toolbar')) {
+            setTimeout(syncHeight, 30);
+            setTimeout(syncHeight, 140);
+          }
+        }, true);
         doc.addEventListener('click', () => {
           setTimeout(syncHeight, 30);
           setTimeout(syncHeight, 150);
@@ -6554,7 +6680,7 @@
     const isIgnoredMutationTarget = (node) => {
       const el = node && (node.nodeType === 1 ? node : node.parentElement);
       if (!el || !el.closest) return false;
-      return !!el.closest('#yhn-emoji-studio, #yhn-qr-sheet, #yhn-qr-slot, #yhn-qr-post-slot, .yhn-qr-hover-pop, .yhn-toast');
+      return !!el.closest('#yhn-emoji-studio, #yhn-qr-sheet, #yhn-steal-sheet, #yhn-qr-slot, #yhn-qr-post-slot, .yhn-qr-hover-pop, .yhn-toast');
     };
     const obs = new MutationObserver((records) => {
       if (records.every((r) => isIgnoredMutationTarget(r.target))) return;
@@ -14923,6 +15049,7 @@ ${endNoticeStyle}</style>
     }
     /* iOS 设置分组卡片（用于自定义管理面板） */
     .yhn-ios-card {
+      flex-shrink: 0;
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -15299,6 +15426,7 @@ ${endNoticeStyle}</style>
       -webkit-overflow-scrolling: touch;
     }
     .yhn-ios-section-hd {
+      flex-shrink: 0;
       font-size: 12px;
       font-weight: 500;
       color: #8e8e93;
@@ -15306,6 +15434,7 @@ ${endNoticeStyle}</style>
       letter-spacing: 0.01em;
     }
     .yhn-ios-section-hd-row {
+      flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -15339,6 +15468,7 @@ ${endNoticeStyle}</style>
     .yhn-ios-pill-act.danger { background: rgba(255, 59, 48, 0.11); color: #ff3b30; }
     .yhn-ios-pill-act.danger:hover { background: rgba(255, 59, 48, 0.18); }
     .yhn-ios-list {
+      flex-shrink: 0;
       border-radius: 12px;
       background: #ffffff;
       border: 1px solid rgba(60, 60, 67, 0.08);
@@ -15361,6 +15491,45 @@ ${endNoticeStyle}</style>
     .yhn-ios-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .yhn-ios-row-label { font-size: 13.5px; font-weight: 500; color: var(--yhn-text); }
     .yhn-ios-row-sub { font-size: 11.5px; color: #8e8e93; line-height: 1.35; }
+    /* 轻收纳浮层（纯表情命名 / 混合图文分选） */
+    .yhn-steal-dialog { width: min(390px, 100%); }
+    .yhn-steal-preview {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: #ffffff;
+      border: 1px solid rgba(60, 60, 67, 0.08);
+    }
+    #yh-next-app.yhn-dark .yhn-steal-preview {
+      background: #1f1f23;
+      border-color: rgba(255, 255, 255, 0.07);
+    }
+    .yhn-steal-preview-img {
+      width: 52px;
+      height: 52px;
+      border-radius: 9px;
+      object-fit: contain;
+      background: #f5f5f7;
+      border: 1px solid rgba(60, 60, 67, 0.08);
+      flex-shrink: 0;
+    }
+    #yh-next-app.yhn-dark .yhn-steal-preview-img { background: #2c2c2e; border-color: rgba(255, 255, 255, 0.08); }
+    .yhn-steal-preview-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .yhn-steal-preview-txt {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--yhn-text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+    .yhn-steal-seg { flex-shrink: 0; width: 100%; }
+    .yhn-steal-seg .yhn-ios-seg-btn { flex: 1; height: 28px; }
     #yh-next-app.yhn-dark .yhn-qr-manage-item {
       background: #2c2c2e;
       border-color: rgba(255, 255, 255, 0.08);
@@ -15968,7 +16137,7 @@ ${endNoticeStyle}</style>
       background: var(--yhn-card) !important;
       border: 1px solid var(--yhn-border) !important;
       box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16) !important;
-      z-index: 100150 !important;
+      z-index: 100250 !important;
     }
     .yhn-native-mounted .ubb-pop.pick { width: max-content !important; min-width: 156px !important; padding: 6px !important; border-radius: 13px !important; }
     .yhn-native-mounted .ubb-pop.dlg { width: min(336px, 100%) !important; padding: 14px !important; border-radius: 14px !important; }
@@ -17852,7 +18021,7 @@ ${endNoticeStyle}</style>
       margin: 0 auto;
       width: max-content;
       max-width: calc(100vw - 32px);
-      z-index: 100100;
+      z-index: 100500;
       display: flex;
       flex-direction: column;
       align-items: center;
