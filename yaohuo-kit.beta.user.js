@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.8
+// @version      1.11.16-beta.9
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.8';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.9';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -4861,7 +4861,7 @@
         }
         html, body {
           margin: 0 !important;
-          padding: 4px 2px !important;
+          padding: 4px 4px !important;
           width: 100% !important;
           max-width: none !important;
           min-width: 0 !important;
@@ -5015,8 +5015,21 @@
           cursor: pointer !important;
         }
         /* 编辑区主卡片 */
+        .sticky form > div:not(.newselect):not(.kuaisuhuifu):not(#replyActions),
+        .sticky .retextarea,
+        .ubb-wrap {
+          margin-left: 0 !important;
+          margin-right: 0 !important;
+          padding-left: 0 !important;
+          padding-right: 0 !important;
+          width: 100% !important;
+          max-width: none !important;
+          box-sizing: border-box !important;
+        }
         .ubb-box.reply {
           position: relative !important;
+          width: 100% !important;
+          box-sizing: border-box !important;
           margin: 0 !important;
           border-radius: 12px !important;
           border: 1px solid ${dark ? 'rgba(255, 255, 255, 0.09)' : '#cbd5e1'} !important;
@@ -10227,11 +10240,18 @@ ${endNoticeStyle}</style>
         stopEvent(e);
         const nextPos = btn.dataset.qrSetPos;
         state.config.quickReplyPosition = nextPos;
+        state.qrEditorOpen = false;
         if (nextPos !== 'both') state.qrEditorAnchor = nextPos;
         saveConfig(state.config);
         updateQuickReplySlot();
         const posLabel = nextPos === 'postBottom' ? '主帖下方' : (nextPos === 'both' ? '两处都显示' : '回复框上方');
         showToast(`快捷回复位置已切换为「${posLabel}」`, 'info');
+        if (nextPos === 'postBottom') {
+          const postSlot = modalOverlay.querySelector('#yhn-qr-post-slot');
+          if (postSlot) postSlot.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else if (nextPos === 'replyBox') {
+          scrollReplyBoxIntoFullView(true);
+        }
         return;
       }
       if (btn.dataset.qrDone) {
@@ -15136,8 +15156,21 @@ ${endNoticeStyle}</style>
     }
     .yhn-native-mounted .tongzhi,
     .yhn-native-mounted .tongzhi .cbx { white-space: nowrap !important; flex-shrink: 0 !important; }
+    .yhn-native-mounted form > div:not(.newselect):not(.kuaisuhuifu):not(#replyActions),
+    .yhn-native-mounted .retextarea,
+    .yhn-native-mounted .ubb-wrap {
+      margin-left: 0 !important;
+      margin-right: 0 !important;
+      padding-left: 0 !important;
+      padding-right: 0 !important;
+      width: 100% !important;
+      max-width: none !important;
+      box-sizing: border-box !important;
+    }
     .yhn-native-mounted .ubb-box.reply {
       position: relative !important;
+      width: 100% !important;
+      box-sizing: border-box !important;
       margin: 0 !important;
       border-radius: 12px !important;
       border: 1px solid var(--yhn-border) !important;

@@ -4861,7 +4861,7 @@
         }
         html, body {
           margin: 0 !important;
-          padding: 4px 2px !important;
+          padding: 4px 4px !important;
           width: 100% !important;
           max-width: none !important;
           min-width: 0 !important;
@@ -5015,8 +5015,21 @@
           cursor: pointer !important;
         }
         /* 编辑区主卡片 */
+        .sticky form > div:not(.newselect):not(.kuaisuhuifu):not(#replyActions),
+        .sticky .retextarea,
+        .ubb-wrap {
+          margin-left: 0 !important;
+          margin-right: 0 !important;
+          padding-left: 0 !important;
+          padding-right: 0 !important;
+          width: 100% !important;
+          max-width: none !important;
+          box-sizing: border-box !important;
+        }
         .ubb-box.reply {
           position: relative !important;
+          width: 100% !important;
+          box-sizing: border-box !important;
           margin: 0 !important;
           border-radius: 12px !important;
           border: 1px solid ${dark ? 'rgba(255, 255, 255, 0.09)' : '#cbd5e1'} !important;
@@ -10227,11 +10240,18 @@ ${endNoticeStyle}</style>
         stopEvent(e);
         const nextPos = btn.dataset.qrSetPos;
         state.config.quickReplyPosition = nextPos;
+        state.qrEditorOpen = false;
         if (nextPos !== 'both') state.qrEditorAnchor = nextPos;
         saveConfig(state.config);
         updateQuickReplySlot();
         const posLabel = nextPos === 'postBottom' ? '主帖下方' : (nextPos === 'both' ? '两处都显示' : '回复框上方');
         showToast(`快捷回复位置已切换为「${posLabel}」`, 'info');
+        if (nextPos === 'postBottom') {
+          const postSlot = modalOverlay.querySelector('#yhn-qr-post-slot');
+          if (postSlot) postSlot.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else if (nextPos === 'replyBox') {
+          scrollReplyBoxIntoFullView(true);
+        }
         return;
       }
       if (btn.dataset.qrDone) {
@@ -15136,8 +15156,21 @@ ${endNoticeStyle}</style>
     }
     .yhn-native-mounted .tongzhi,
     .yhn-native-mounted .tongzhi .cbx { white-space: nowrap !important; flex-shrink: 0 !important; }
+    .yhn-native-mounted form > div:not(.newselect):not(.kuaisuhuifu):not(#replyActions),
+    .yhn-native-mounted .retextarea,
+    .yhn-native-mounted .ubb-wrap {
+      margin-left: 0 !important;
+      margin-right: 0 !important;
+      padding-left: 0 !important;
+      padding-right: 0 !important;
+      width: 100% !important;
+      max-width: none !important;
+      box-sizing: border-box !important;
+    }
     .yhn-native-mounted .ubb-box.reply {
       position: relative !important;
+      width: 100% !important;
+      box-sizing: border-box !important;
       margin: 0 !important;
       border-radius: 12px !important;
       border: 1px solid var(--yhn-border) !important;
