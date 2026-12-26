@@ -5545,12 +5545,22 @@
     vv.addEventListener('scroll', onVvChange, { passive: true });
   }
 
+  function isTouchMobileEnv() {
+    return isMobileViewport() || !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  }
+
   function applyMobileSendKeyboardAttrs(doc) {
     if (!doc || !doc.querySelectorAll) return;
     try {
-      doc.querySelectorAll('.ubb-wys, textarea[name="content"], textarea').forEach((el) => {
+      doc.querySelectorAll('.ubb-wys, [contenteditable="true"], textarea[name="content"], textarea').forEach((el) => {
         if (el.getAttribute('enterkeyhint') !== 'send') {
           el.setAttribute('enterkeyhint', 'send');
+        }
+        try {
+          if ('enterKeyHint' in el && el.enterKeyHint !== 'send') el.enterKeyHint = 'send';
+        } catch (_) {}
+        if (el.isContentEditable && !el.getAttribute('inputmode')) {
+          el.setAttribute('inputmode', 'text');
         }
       });
     } catch (_) {}
@@ -5560,6 +5570,15 @@
     if (!doc || !doc.body || doc.__yhnMobileKbBound) return;
     doc.__yhnMobileKbBound = true;
     applyMobileSendKeyboardAttrs(doc);
+    // UbbToolbar.js 会异步创建 .ubb-wys，提前在首次点击唤起软键盘之前补齐 enterkeyhint="send"
+    setTimeout(() => applyMobileSendKeyboardAttrs(doc), 150);
+    setTimeout(() => applyMobileSendKeyboardAttrs(doc), 550);
+    setTimeout(() => applyMobileSendKeyboardAttrs(doc), 1300);
+    const ensureBeforeFocus = (e) => {
+      if (isEditableEl(e.target)) applyMobileSendKeyboardAttrs(doc);
+    };
+    doc.addEventListener('touchstart', ensureBeforeFocus, { capture: true, passive: true });
+    doc.addEventListener('pointerdown', ensureBeforeFocus, { capture: true, passive: true });
     doc.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && isEditableEl(e.target)) {
         const form = (e.target.closest && e.target.closest('form')) || doc.querySelector('form[name="f"]');
@@ -5572,7 +5591,7 @@
         return;
       }
       // 移动端软键盘按下「发送」键（Enter 且非 Shift/输入法拼字中）直接提交回复
-      if (isMobileViewport() && e.key === 'Enter' && !e.shiftKey && !e.isComposing && isEditableEl(e.target)) {
+      if (isTouchMobileEnv() && e.key === 'Enter' && !e.shiftKey && !e.isComposing && isEditableEl(e.target)) {
         const form = (e.target.closest && e.target.closest('form')) || doc.querySelector('form[name="f"]');
         const submitBtn = form && form.querySelector('input[type="submit"], button[type="submit"]');
         const ta = form && form.querySelector('textarea[name="content"], textarea');

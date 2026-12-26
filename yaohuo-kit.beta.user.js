@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.10
+// @version      1.11.16-beta.11
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.10';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.11';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -5545,12 +5545,22 @@
     vv.addEventListener('scroll', onVvChange, { passive: true });
   }
 
+  function isTouchMobileEnv() {
+    return isMobileViewport() || !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  }
+
   function applyMobileSendKeyboardAttrs(doc) {
     if (!doc || !doc.querySelectorAll) return;
     try {
-      doc.querySelectorAll('.ubb-wys, textarea[name="content"], textarea').forEach((el) => {
+      doc.querySelectorAll('.ubb-wys, [contenteditable="true"], textarea[name="content"], textarea').forEach((el) => {
         if (el.getAttribute('enterkeyhint') !== 'send') {
           el.setAttribute('enterkeyhint', 'send');
+        }
+        try {
+          if ('enterKeyHint' in el && el.enterKeyHint !== 'send') el.enterKeyHint = 'send';
+        } catch (_) {}
+        if (el.isContentEditable && !el.getAttribute('inputmode')) {
+          el.setAttribute('inputmode', 'text');
         }
       });
     } catch (_) {}
@@ -5560,6 +5570,15 @@
     if (!doc || !doc.body || doc.__yhnMobileKbBound) return;
     doc.__yhnMobileKbBound = true;
     applyMobileSendKeyboardAttrs(doc);
+    // UbbToolbar.js 会异步创建 .ubb-wys，提前在首次点击唤起软键盘之前补齐 enterkeyhint="send"
+    setTimeout(() => applyMobileSendKeyboardAttrs(doc), 150);
+    setTimeout(() => applyMobileSendKeyboardAttrs(doc), 550);
+    setTimeout(() => applyMobileSendKeyboardAttrs(doc), 1300);
+    const ensureBeforeFocus = (e) => {
+      if (isEditableEl(e.target)) applyMobileSendKeyboardAttrs(doc);
+    };
+    doc.addEventListener('touchstart', ensureBeforeFocus, { capture: true, passive: true });
+    doc.addEventListener('pointerdown', ensureBeforeFocus, { capture: true, passive: true });
     doc.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && isEditableEl(e.target)) {
         const form = (e.target.closest && e.target.closest('form')) || doc.querySelector('form[name="f"]');
@@ -5572,7 +5591,7 @@
         return;
       }
       // 移动端软键盘按下「发送」键（Enter 且非 Shift/输入法拼字中）直接提交回复
-      if (isMobileViewport() && e.key === 'Enter' && !e.shiftKey && !e.isComposing && isEditableEl(e.target)) {
+      if (isTouchMobileEnv() && e.key === 'Enter' && !e.shiftKey && !e.isComposing && isEditableEl(e.target)) {
         const form = (e.target.closest && e.target.closest('form')) || doc.querySelector('form[name="f"]');
         const submitBtn = form && form.querySelector('input[type="submit"], button[type="submit"]');
         const ta = form && form.querySelector('textarea[name="content"], textarea');
