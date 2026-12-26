@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.11
+// @version      1.11.16-beta.12
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.11';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.12';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -2459,6 +2459,150 @@
     return false;
   }
 
+  function restoreReplyDraftAfterDirect(pending) {
+    if (!pending || !pending.doc) return;
+    try {
+      const root = pending.root || pending.doc;
+      const ta = root.querySelector('textarea[name="content"], textarea');
+      const wys = root.querySelector('.ubb-wys');
+      if (pending.origTaVal || pending.origWysHtml) {
+        if (ta) {
+          ta.value = pending.origTaVal || '';
+          try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {}
+        }
+        if (wys) {
+          wys.innerHTML = pending.origWysHtml || '';
+          wys.classList.toggle('is-empty', !pending.origWysHtml);
+          try { wys.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {}
+        }
+      }
+      if (pending.restoreTarget) {
+        state.replyTarget = pending.origReplyTarget || null;
+        const sticky = root.closest ? (root.closest('.sticky') || root.querySelector('.sticky')) : root.querySelector('.sticky');
+        if (sticky) syncNativeReplyTargetInputs(sticky);
+      }
+    } catch (_) {}
+  }
+
+  async function waitForLiveReplyForm(timeoutMs = 1400) {
+    const pickLive = () => {
+      try {
+        if (state.isStandalone) {
+          const root = document.getElementById('yhn-native-reply-mount') || state.nativeStickyEl;
+          const form = root && root.querySelector('form[name="f"]');
+          const submitBtn = form && form.querySelector('input[type="submit"], button[type="submit"]');
+          if (form && submitBtn) return { doc: document, root, form, submitBtn };
+        } else if (state.replyIframeEl && state.replyIframeEl.contentDocument) {
+          const doc = state.replyIframeEl.contentDocument;
+          const form = doc.querySelector('form[name="f"]');
+          const submitBtn = form && form.querySelector('input[type="submit"], button[type="submit"]');
+          if (form && submitBtn) return { doc, root: doc, form, submitBtn };
+        }
+      } catch (_) {}
+      return null;
+    };
+    const immediate = pickLive();
+    if (immediate) return immediate;
+    if (!state.isStandalone && state.user.isLogin && state.post && state.post.actions && state.post.actions.replyForm) {
+      mountNativeReplyIframe();
+    }
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      await sleep(80);
+      const found = pickLive();
+      if (found) return found;
+    }
+    return null;
+  }
+
+  async function submitViaNativeQuickReply(ubbContent, opts = {}) {
+    const { replyTarget = null, jumpToNewFloor = false } = opts;
+    const live = await waitForLiveReplyForm(1400);
+    if (!live) return null;
+
+    const { doc, root, form, submitBtn } = live;
+    if (submitBtn.disabled) return null;
+
+    const ta = root.querySelector('textarea[name="content"], textarea');
+    const wys = root.querySelector('.ubb-wys');
+    const origTaVal = ta ? (ta.value || '') : '';
+    const origWysHtml = wys ? (wys.innerHTML || '') : '';
+    const origReplyTarget = state.replyTarget;
+    const restoreTarget = replyTarget !== state.replyTarget;
+
+    // 临时同步目标楼层与要发送的 UBB 内容到原版表单，100% 走妖火官方 QuickReplyAjax 通道
+    const sticky = form.closest('.sticky') || root.querySelector('.sticky') || form;
+    if (restoreTarget) {
+      state.replyTarget = replyTarget;
+      syncNativeReplyTargetInputs(sticky);
+    }
+    if (ta) {
+      ta.value = ubbContent;
+      try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {}
+      try { ta.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
+    }
+    if (wys) {
+      const parts = String(ubbContent).split(/(\[img\][^\[]+\[\/img\])/gi);
+      wys.innerHTML = '';
+      parts.forEach((part) => {
+        const m = part.match(/^\[img\](.+)\[\/img\]$/i);
+        if (m) {
+          const img = doc.createElement('img');
+          const rawUrl = m[1].trim();
+          img.src = /^face\//i.test(rawUrl) ? `/${rawUrl}` : rawUrl;
+          img.setAttribute('data-u', part);
+          img.className = 'ubbemoji';
+          wys.appendChild(img);
+        } else if (part) {
+          wys.appendChild(doc.createTextNode(part));
+        }
+      });
+      wys.classList.remove('is-empty');
+      try { wys.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {}
+    }
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (state.directReplyPending && state.directReplyPending.finish === finish) {
+          state.directReplyPending = null;
+        }
+        resolve(res);
+      };
+      const timer = setTimeout(() => {
+        // 超时未收到 yh:reply-posted：检查原版 #retip 是否有错误提示
+        let errTxt = '';
+        try {
+          const tip = doc.getElementById('retip');
+          if (tip && tip.textContent) errTxt = tip.textContent.replace(/\s+/g, ' ').trim();
+        } catch (_) {}
+        restoreReplyDraftAfterDirect({ doc, root, origTaVal, origWysHtml, origReplyTarget, restoreTarget });
+        if (errTxt) showToast(errTxt, 'error');
+        finish({ ok: false, reason: errTxt || 'timeout' });
+      }, 6500);
+
+      state.directReplyPending = {
+        finish,
+        jumpToNewFloor,
+        doc,
+        root,
+        origTaVal,
+        origWysHtml,
+        origReplyTarget,
+        restoreTarget
+      };
+      try {
+        submitBtn.click();
+      } catch (e) {
+        restoreReplyDraftAfterDirect(state.directReplyPending);
+        finish(null);
+      }
+    });
+  }
+
   async function sendDirectReply(ubbContent, opts = {}) {
     const { replyTarget = null, label = '已发送', jumpToNewFloor = false } = opts;
     const left = Math.ceil((state.quickSendCooldownUntil - Date.now()) / 1000);
@@ -2471,6 +2615,13 @@
     if (!post || !post.id || !state.user.isLogin) {
       showToast('请先登录妖火网', 'error');
       return { ok: false, reason: 'unauth' };
+    }
+
+    // 优先走妖火原版 QuickReplyAjax 提交通道，确保经验/妖晶奖励提示与普通回复 100% 一致
+    const nativeRes = await submitViaNativeQuickReply(ubbContent, { replyTarget, jumpToNewFloor });
+    if (nativeRes !== null) {
+      if (nativeRes.ok) state.quickSendCooldownUntil = Date.now() + 5000;
+      return nativeRes;
     }
 
     const { action, fields } = getActiveReplyFormContext();
@@ -4612,8 +4763,11 @@
     if (!state.showDetail || ev.currentTarget !== (state.isStandalone ? document : state.replyIframeEl?.contentDocument)) return;
     const payload = ev && ev.detail && ev.detail.payload;
     const replyHtml = payload && payload.reply && payload.reply.html;
+    const directPending = state.directReplyPending;
+    state.directReplyPending = null;
     state.iframeSubmitted = false;
     state.replyTarget = null;
+    const shouldJump = directPending ? !!directPending.jumpToNewFloor : true;
 
     if (replyHtml) {
       const p = state.post;
@@ -4630,6 +4784,10 @@
         const prevIframeUrl = state.replyIframeUrl;
         updateReplyBox();
         keepNativeReplyBoxAlive(state.replyIframeUrl === prevIframeUrl);
+        if (directPending) {
+          restoreReplyDraftAfterDirect(directPending);
+          directPending.finish({ ok: true, floor: parsed[0].floor });
+        }
         const newestFloor = parsed[0].floor;
         const rewardMsg = (payload.toast || payload.message || '').replace(/<[^>]+>/g, '').trim();
         // 清理原版 #retip 避免与美化奖励胶囊重复弹出
@@ -4638,9 +4796,15 @@
           if (nativeTip) nativeTip.remove();
         } catch (_) {}
         showReplyRewardToast(newestFloor, rewardMsg, payload);
-        setTimeout(() => isCurrent(p) && jumpToFloor(newestFloor), 120);
+        if (shouldJump) {
+          setTimeout(() => isCurrent(p) && jumpToFloor(newestFloor), 120);
+        }
         return;
       }
+    }
+    if (directPending) {
+      restoreReplyDraftAfterDirect(directPending);
+      directPending.finish({ ok: true });
     }
     // 兜底：若事件中未带 reply.html（如审核中/特殊形态），依然先展示奖励提示再拉取最新第 1 页
     if (payload && (Number(payload.earnedMoney) > 0 || Number(payload.earnedExperience) > 0 || payload.message)) {
