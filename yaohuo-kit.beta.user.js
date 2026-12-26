@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.9
+// @version      1.11.16-beta.10
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.9';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.10';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -2403,12 +2403,27 @@
     } catch (_) {}
 
     const baseForm = state.post && state.post.actions && state.post.actions.replyForm;
-    const action = (liveForm && liveForm.getAttribute('action')) || (baseForm && baseForm.action) || '';
+    const ajaxAttr = liveForm && (liveForm.getAttribute('data-ajax-url') || liveForm.getAttribute('data-quick-reply-url') || liveForm.getAttribute('data-ajax-action'));
+    const action = ajaxAttr || (liveForm && liveForm.getAttribute('action')) || (baseForm && baseForm.action) || '';
     const fields = Object.assign({}, (baseForm && baseForm.fields) || {});
     if (liveForm) {
       liveForm.querySelectorAll('input[type="hidden"]').forEach((inp) => {
         if (inp.name) fields[inp.name] = inp.value;
       });
+      // 保留原版表单提交按钮参数（如 g=快速回复）与通知勾选状态，100% 贴近原版 AJAX 回帖请求
+      const submitInp = liveForm.querySelector('input[type="submit"][name], button[type="submit"][name]');
+      if (submitInp && submitInp.name && !fields[submitInp.name]) {
+        fields[submitInp.name] = submitInp.value || '快速回复';
+      }
+      const sendmsgInp = liveForm.querySelector('input[name="sendmsg"]');
+      if (sendmsgInp) {
+        if (sendmsgInp.type === 'checkbox') {
+          if (sendmsgInp.checked) fields.sendmsg = sendmsgInp.value || '1';
+          else delete fields.sendmsg;
+        } else if (sendmsgInp.value) {
+          fields.sendmsg = sendmsgInp.value;
+        }
+      }
     }
     return { action, fields };
   }
@@ -2486,6 +2501,7 @@
         method: 'POST',
         credentials: 'same-origin',
         headers: {
+          'Accept': 'application/json, text/javascript, */*; q=0.01',
           'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
           'X-Requested-With': 'XMLHttpRequest'
         },
@@ -2536,12 +2552,18 @@
         return { ok: true };
       }
 
-      // 兼容传统 HTML 响应：提取错误或成功提示
+      // 兼容传统 HTML 响应：合并页面所有提示区域提取完整妖晶/经验奖励与错误信息
       const respDoc = parseHtmlToDoc(rawText);
-      const tipEl = respDoc.querySelector('.tip, .error, .warning, #retip, .content');
-      const tipText = (tipEl ? tipEl.textContent : respDoc.body?.textContent || '').replace(/\s+/g, ' ').trim();
+      const tipPieces = [];
+      respDoc.querySelectorAll('.tip, .error, .warning, #retip, .showtip, .content').forEach((el) => {
+        const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (t) tipPieces.push(t);
+      });
+      const bodyAll = (respDoc.body?.textContent || '').replace(/\s+/g, ' ').trim();
+      const tipText = (tipPieces.join(' ') || bodyAll).trim();
+      const rewardRawText = `${tipText} ${bodyAll}`.trim();
       const errMatch = tipText.match(/(说话太快[^。！!]*|请\d+秒后再[^。！!]*|不能重复[^。！!]*|内容不能为空[^。！!]*|已结帖[^。！!]*|已锁[^。！!]*|未登录[^。！!]*|请先登录[^。！!]*|权限不足[^。！!]*|字数[^。！!]*|回复失败[^。！!]*)/);
-      if (errMatch && !/回复成功|发表成功|成功！|获得/.test(tipText)) {
+      if (errMatch && !/回复成功|发表成功|成功！|获得/.test(rewardRawText)) {
         showToast(errMatch[1].trim(), 'error');
         return { ok: false, reason: errMatch[1].trim() };
       }
@@ -2549,12 +2571,12 @@
       state.quickSendCooldownUntil = Date.now() + 5000;
       // 与正常回复完全一致：先拉取拿到真实楼层号再弹标准奖励胶囊；若超时未拉到则兜底弹奖励胶囊
       setTimeout(async () => {
-        const refreshed = await silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor, tipText);
+        const refreshed = await silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor, rewardRawText);
         if (!refreshed) {
           setTimeout(async () => {
-            const refreshed2 = await silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor, tipText);
+            const refreshed2 = await silentRefreshAfterDirectReply(post, baseMaxFloor, jumpToNewFloor, rewardRawText);
             if (!refreshed2 && isCurrent(post)) {
-              showReplyRewardToast('', tipText, null);
+              showReplyRewardToast('', rewardRawText, null);
             }
           }, 1100);
         }
