@@ -1198,7 +1198,7 @@
     quickReplies: loadQuickReplies(),
     randomEmojiPool: loadRandomEmojiPool(),
     qrEditorOpen: false,
-    qrMobileExpanded: false,
+    qrMobileExpandedByPos: { replyBox: false, postBottom: false },
     quickSendCooldownUntil: 0,
     nativeStickyEl: null,
     nativeReplyAnchor: null,
@@ -3135,59 +3135,43 @@
     };
     const textChipsHtml = textEntries.map(renderTextChip).join('');
     const emojiChipsHtml = emojiEntries.map(renderEmojiChip).join('');
-    const totalCount = textEntries.length + emojiEntries.length;
-
-    // 方案 C：移动端默认折叠为极其紧凑的 1 行（不占屏、不影响阅读），点「展开」再全览换行；PC 端保持多行全览
-    if (isMobileViewport() && !state.qrMobileExpanded) {
-      const compactChipsHtml = textChipsHtml || emojiChipsHtml;
-      return `
-        <div class="yhn-qr-wrap is-mb-compact ${placement === 'postBottom' ? 'is-post-bottom' : ''} ${instant ? 'is-instant' : ''}">
-          <div class="yhn-qr-mb-bar">
-            <div class="yhn-qr-mb-strip">${compactChipsHtml}</div>
-            <div class="yhn-qr-mb-tail">
-              ${totalCount > 3 || emojiEntries.length ? `<button type="button" class="yhn-qr-mb-expand" data-qr-mb-toggle="1" title="展开全部快捷回复"><span>展开</span>${QR_ICON_DOWN}</button>` : ''}
-              ${placement === 'postBottom' ? `<button type="button" class="yhn-head-icon-btn ${state.qrEditorOpen ? 'is-on' : ''}" data-qr-gear="postBottom" title="快捷回复设置">${QR_ICON_GEAR}</button>` : ''}
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    const mbCollapseBtn = isMobileViewport()
-      ? `<button type="button" class="yhn-qr-mb-expand is-open" data-qr-mb-toggle="1" title="收起为单行"><span>收起</span>${QR_ICON_UP}</button>`
-      : '';
+    const isMbExpanded = !!(state.qrMobileExpandedByPos && state.qrMobileExpandedByPos[placement]);
 
     const textRowHtml = textEntries.length ? `
       <div class="yhn-qr-group-row">
         <span class="yhn-qr-group-label">文字</span>
         <div class="yhn-qr-track-wrap">
-          <div id="yhn-qr-track-text" class="yhn-qr-track">${textChipsHtml}</div>
+          <div class="yhn-qr-track" data-qr-track="text">${textChipsHtml}</div>
         </div>
       </div>
     ` : '';
 
     const emojiRowHtml = emojiEntries.length ? `
       <div class="yhn-qr-group-row is-emoji-group">
-        <span class="yhn-qr-group-label">表情</span>
+        <span class="yhn-qr-group-label">图片</span>
         <div class="yhn-qr-track-wrap">
-          <div id="yhn-qr-track-emoji" class="yhn-qr-track">${emojiChipsHtml}</div>
+          <div class="yhn-qr-track" data-qr-track="emoji">${emojiChipsHtml}</div>
         </div>
       </div>
     ` : '';
 
-    const postHeaderHtml = (placement === 'postBottom' || (isMobileViewport() && state.qrMobileExpanded)) ? `
+    const mbToggleBtnHtml = isMobileViewport() ? `
+      <button type="button" class="yhn-qr-mb-expand ${isMbExpanded ? 'is-open' : ''}" data-qr-mb-toggle="${placement}" title="${isMbExpanded ? '收起为双行横滑' : '展开全部快捷回复'}" aria-expanded="${isMbExpanded ? 'true' : 'false'}"><span>${isMbExpanded ? '收起' : '展开'}</span>${QR_ICON_DOWN}</button>
+    ` : '';
+
+    const postHeaderHtml = placement === 'postBottom' ? `
       <div class="yhn-qr-post-head">
         <span class="yhn-qr-post-title">快捷回复</span>
         <div class="yhn-head-controls">
-          ${placement === 'postBottom' ? `<button type="button" class="yhn-head-chip ${instant ? 'is-on' : ''}" data-qr-toggle-cfg="quickReplyInstantSend" title="一键切换：快捷回复点击是填入还是直接发送">${QR_ICON_BOLT}<span>${instant ? '直发中' : '直发'}</span></button>` : ''}
-          ${placement === 'postBottom' ? `<button type="button" class="yhn-head-icon-btn ${state.qrEditorOpen ? 'is-on' : ''}" data-qr-gear="postBottom" title="自定义快捷回复与随机表情">${QR_ICON_GEAR}</button>` : ''}
-          ${mbCollapseBtn}
+          <button type="button" class="yhn-head-chip ${instant ? 'is-on' : ''}" data-qr-toggle-cfg="quickReplyInstantSend" title="一键切换：快捷回复点击是填入还是直接发送">${QR_ICON_BOLT}<span>${instant ? '直发中' : '直发'}</span></button>
+          <button type="button" class="yhn-head-icon-btn ${state.qrEditorOpen ? 'is-on' : ''}" data-qr-gear="postBottom" title="自定义快捷回复与随机表情">${QR_ICON_GEAR}</button>
+          ${mbToggleBtnHtml}
         </div>
       </div>
     ` : '';
 
     return `
-      <div class="yhn-qr-wrap ${placement === 'postBottom' ? 'is-post-bottom' : ''} ${instant ? 'is-instant' : ''}">
+      <div class="yhn-qr-wrap ${placement === 'postBottom' ? 'is-post-bottom' : ''} ${instant ? 'is-instant' : ''} ${isMbExpanded ? 'is-mb-expanded' : ''}" data-qr-placement="${placement}">
         ${postHeaderHtml}
         ${textRowHtml}
         ${emojiRowHtml}
@@ -3521,6 +3505,82 @@
     if (nextBody && prevScrollTop > 0) nextBody.scrollTop = prevScrollTop;
   }
 
+  function syncQrMobileOverflow(targetPlacement = '') {
+    if (!modalOverlay) return;
+    const isMb = isMobileViewport();
+    const wraps = targetPlacement
+      ? modalOverlay.querySelectorAll(`.yhn-qr-wrap[data-qr-placement="${targetPlacement}"]`)
+      : modalOverlay.querySelectorAll('.yhn-qr-wrap[data-qr-placement]');
+    wraps.forEach((wrap) => {
+      const placement = wrap.dataset.qrPlacement || 'replyBox';
+      const isExpanded = wrap.classList.contains('is-mb-expanded');
+      let anyOverflow = false;
+      wrap.querySelectorAll('.yhn-qr-track-wrap').forEach((tw) => {
+        const track = tw.querySelector('.yhn-qr-track');
+        const ov = isMb && !isExpanded && !!track && (track.scrollWidth > track.clientWidth + 4);
+        tw.classList.toggle('is-overflow', ov);
+        if (ov) anyOverflow = true;
+      });
+      const toggleBtn = modalOverlay.querySelector(`[data-qr-mb-toggle="${placement}"]`);
+      if (toggleBtn) {
+        toggleBtn.style.display = (isMb && (anyOverflow || isExpanded)) ? '' : 'none';
+      }
+    });
+  }
+
+  function scheduleSyncQrMobileOverflow(targetPlacement = '') {
+    requestAnimationFrame(() => syncQrMobileOverflow(targetPlacement));
+  }
+
+  function toggleQuickReplyMobileExpand(placement = 'replyBox', triggerBtn = null) {
+    if (!modalOverlay) return;
+    const pos = placement === 'postBottom' ? 'postBottom' : 'replyBox';
+    const wrap = modalOverlay.querySelector(`.yhn-qr-wrap[data-qr-placement="${pos}"]`);
+    const btn = triggerBtn || modalOverlay.querySelector(`[data-qr-mb-toggle="${pos}"]`);
+    if (!wrap) return;
+    if (!state.qrMobileExpandedByPos) state.qrMobileExpandedByPos = { replyBox: false, postBottom: false };
+
+    const scroller = state.isStandalone ? (document.scrollingElement || document.documentElement) : modalOverlay;
+    const anchorEl = btn || wrap;
+    const beforeTop = anchorEl.getBoundingClientRect().top;
+
+    const next = !state.qrMobileExpandedByPos[pos];
+    state.qrMobileExpandedByPos[pos] = next;
+
+    // 原地切换 class 与按钮态，零 DOM 销毁、零闪烁
+    wrap.classList.toggle('is-mb-expanded', next);
+    if (btn) {
+      btn.classList.toggle('is-open', next);
+      btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+      btn.title = next ? '收起为双行横滑' : '展开全部快捷回复';
+      const sp = btn.querySelector('span');
+      if (sp) sp.textContent = next ? '收起' : '展开';
+    }
+
+    // 锚定按钮原始视口位置，避免展开/收起跳屏
+    const afterTop = anchorEl.getBoundingClientRect().top;
+    const delta = afterTop - beforeTop;
+    if (scroller && Math.abs(delta) > 1) {
+      scroller.scrollTop = Math.max(0, scroller.scrollTop + delta);
+    }
+
+    // 若展开后底部新增行超出视口底边，仅做最小增量平滑微滚让展开内容完整露出
+    if (next && scroller) {
+      const wrapRect = wrap.getBoundingClientRect();
+      const viewBottom = (window.innerHeight || 0) - 16;
+      if (wrapRect.bottom > viewBottom) {
+        const maxSafeShift = Math.max(0, anchorEl.getBoundingClientRect().top - 56);
+        const shift = Math.min(wrapRect.bottom - viewBottom, maxSafeShift);
+        if (shift > 4) {
+          if (state.isStandalone) window.scrollBy({ top: shift, behavior: 'smooth' });
+          else modalOverlay.scrollBy({ top: shift, behavior: 'smooth' });
+        }
+      }
+    }
+
+    scheduleSyncQrMobileOverflow(pos);
+  }
+
   function updateQuickReplySlot() {
     if (!modalOverlay) return;
     const slot = modalOverlay.querySelector('#yhn-qr-slot');
@@ -3530,6 +3590,7 @@
     const box = modalOverlay.querySelector('.yhn-reply-box');
     if (box && box.firstElementChild) box.firstElementChild.innerHTML = replyHeading();
     if (state.qrEditorOpen) renderQrSheetModal();
+    scheduleSyncQrMobileOverflow();
   }
 
   function addQuickReplyFromEditorInput() {
@@ -3555,9 +3616,14 @@
     const target = state.replyTarget;
     const showQrCtrl = shouldRenderQrAt('replyBox');
     const instant = !!state.config.quickReplyInstantSend;
+    const isMbExpanded = !!(state.qrMobileExpandedByPos && state.qrMobileExpandedByPos.replyBox);
+    const mbToggleHtml = (showQrCtrl && isMobileViewport()) ? `
+      <button type="button" class="yhn-qr-mb-expand ${isMbExpanded ? 'is-open' : ''}" data-qr-mb-toggle="replyBox" title="${isMbExpanded ? '收起为双行横滑' : '展开全部快捷回复'}" aria-expanded="${isMbExpanded ? 'true' : 'false'}"><span>${isMbExpanded ? '收起' : '展开'}</span>${QR_ICON_DOWN}</button>
+    ` : '';
     const qrCtrlHtml = showQrCtrl ? `
       <button type="button" class="yhn-head-chip ${instant ? 'is-on' : ''}" data-qr-toggle-cfg="quickReplyInstantSend" title="一键切换：快捷回复点击是填入还是直接发送">${QR_ICON_BOLT}<span>${instant ? '直发中' : '直发'}</span></button>
       <button type="button" class="yhn-head-icon-btn ${state.qrEditorOpen ? 'is-on' : ''}" data-qr-gear="replyBox" title="自定义快捷回复与随机表情">${QR_ICON_GEAR}</button>
+      ${mbToggleHtml}
     ` : '';
     return `<span>${target
       ? `正在回复 <b>${escHtml(target.username || '')}</b> (#${target.floor}楼) <span class="yhn-link-btn" data-clear-reply-target="1" style="margin-left:8px">取消回复此楼</span>`
@@ -3574,6 +3640,7 @@
     if (!box) return;
     box.classList.toggle('sticky', state.isSticky);
     box.firstElementChild.innerHTML = replyHeading();
+    scheduleSyncQrMobileOverflow('replyBox');
     if (state.isStandalone) {
       syncNativeReplyTargetInputs(state.nativeStickyEl);
       const mount = document.getElementById('yhn-native-reply-mount');
@@ -4302,6 +4369,7 @@
 
     enhanceContent(modalOverlay);
     syncProgressRail();
+    scheduleSyncQrMobileOverflow();
   }
 
   // 主流网盘官方 App 图标（来源：豌豆荚市场，本地 72x72 WebP 内嵌零外链依赖）
@@ -4861,7 +4929,7 @@
     state.bgFetchingPages = state.loadingMore = state.iframeSubmitted = false;
     state.showRelation = false;
     state.qrEditorOpen = false;
-    state.qrMobileExpanded = false;
+    state.qrMobileExpandedByPos = { replyBox: false, postBottom: false };
     state.plus1SentKeys.clear();
     state.relationTarget = state.replyTarget = state.replyIframeEl = null;
     state.replyIframeUrl = '';
@@ -10868,8 +10936,7 @@ ${endNoticeStyle}</style>
       }
       if (btn.dataset.qrMbToggle) {
         stopEvent(e);
-        state.qrMobileExpanded = !state.qrMobileExpanded;
-        updateQuickReplySlot();
+        toggleQuickReplyMobileExpand(btn.dataset.qrMbToggle, btn);
         return;
       }
       if (btn.dataset.qrGear) {
@@ -15628,8 +15695,8 @@ ${endNoticeStyle}</style>
       display: inline-flex;
       align-items: center;
       gap: 2px;
-      height: 26px;
-      padding: 0 9px;
+      height: 24px;
+      padding: 0 8px;
       margin: 0;
       border: none;
       border-radius: 999px;
@@ -15641,14 +15708,26 @@ ${endNoticeStyle}</style>
       white-space: nowrap;
       cursor: pointer;
       flex-shrink: 0;
+      touch-action: manipulation;
+      transition: background 0.16s ease, color 0.16s ease;
+    }
+    .yhn-qr-mb-expand svg {
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .yhn-qr-mb-expand.is-open svg {
+      transform: rotate(180deg);
     }
     #yh-next-app.yhn-dark .yhn-qr-mb-expand {
       background: rgba(10, 132, 255, 0.18);
       color: #0a84ff;
     }
     .yhn-qr-mb-expand.is-open {
-      background: rgba(118, 118, 128, 0.12);
+      background: rgba(118, 118, 128, 0.14);
       color: var(--yhn-text-sub);
+    }
+    #yh-next-app.yhn-dark .yhn-qr-mb-expand.is-open {
+      background: rgba(255, 255, 255, 0.10);
+      color: #d1d1d6;
     }
     #yh-next-app.yhn-dark .yhn-qr-manage-item {
       background: #2c2c2e;
@@ -15825,23 +15904,43 @@ ${endNoticeStyle}</style>
     }
     .yhn-es-name-input:focus { border-color: var(--yhn-primary); }
     @media (max-width: 640px) {
-      .yhn-qr-wrap { padding: 10px 12px 11px; gap: 8px; }
-      .yhn-qr-wrap.is-post-bottom { padding: 10px 14px 12px; }
-      .yhn-qr-group-row { flex-direction: column; gap: 5px; }
-      .yhn-qr-group-row.is-emoji-group { padding-top: 8px; }
+      .yhn-qr-wrap { padding: 8px 11px 9px; gap: 6px; }
+      .yhn-qr-wrap.is-post-bottom { padding: 8px 12px 10px; }
+      .yhn-qr-wrap.is-mb-expanded { padding: 9px 11px 10px; gap: 8px; }
+      .yhn-qr-group-row { flex-direction: row; align-items: center; gap: 7px; }
+      .yhn-qr-wrap.is-mb-expanded .yhn-qr-group-row { align-items: flex-start; }
+      .yhn-qr-group-row.is-emoji-group { padding-top: 6px; }
+      .yhn-qr-wrap.is-mb-expanded .yhn-qr-group-row.is-emoji-group { padding-top: 8px; }
       .yhn-qr-group-label {
-        height: auto;
-        min-width: 0;
+        height: 28px;
+        min-width: 26px;
         justify-content: flex-start;
         font-size: 11px;
-        line-height: 1.2;
-        padding-left: 2px;
+        line-height: 1;
+        padding-left: 1px;
       }
-      .yhn-qr-track { gap: 6px; }
+      .yhn-qr-track-wrap.is-overflow {
+        -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+        mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+      }
+      .yhn-qr-track {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+        -webkit-overflow-scrolling: touch;
+        gap: 6px;
+        padding: 1px 0;
+      }
+      .yhn-qr-track::-webkit-scrollbar { display: none; }
+      .yhn-qr-wrap.is-mb-expanded .yhn-qr-track {
+        flex-wrap: wrap;
+        overflow-x: visible;
+      }
       .yhn-qr-chip {
-        height: 30px;
-        padding: 0 13px;
-        font-size: 13px;
+        height: 28px;
+        padding: 0 12px;
+        font-size: 12.5px;
       }
       .yhn-qr-editor { padding: 10px 12px; gap: 9px; }
       .yhn-ios-card { padding: 11px 12px; border-radius: 13px; }
