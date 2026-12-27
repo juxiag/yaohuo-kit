@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.18
+// @version      1.11.16-beta.19
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.18';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.19';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -3750,6 +3750,11 @@
     if (key === 'detectKfcCrazyThursday' && modalOverlay && state.showDetail && state.post) {
       const slot = modalOverlay.querySelector('#yhn-kfc-notice-slot');
       if (slot) slot.innerHTML = renderKfcNoticeHtml(state.post);
+      if (state.config.detectKfcCrazyThursday === false) {
+        clearKfcMarksInBody(modalOverlay);
+      } else {
+        highlightKfcKeywordsInBody(modalOverlay, state.post);
+      }
     }
   }
 
@@ -4073,8 +4078,72 @@
   function renderKfcNoticeHtml(post) {
     const res = detectKfcCrazyThursday(post);
     if (!res) return '';
-    const hitText = res.hits.map((h) => escHtml(h)).join(' / ');
-    return `<div class="yhn-end-notice is-kfc" role="status"><span class="yhn-end-badge">疯四预警</span><div class="yhn-end-detail">检测到疑似「疯狂星期四」段子（命中：<b>${hitText}</b>），阅读前请做好心理准备</div><button type="button" class="yhn-kfc-close" data-dismiss-kfc="1" title="本次隐藏提醒">✕</button></div>`;
+    const hitChips = res.hits
+      .map((h) => `<button type="button" class="yhn-kfc-hit" data-scroll-kfc="1" title="点击定位原文命中处">${escHtml(h)}</button>`)
+      .join('');
+    return `<div class="yhn-end-notice is-kfc" role="status"><span class="yhn-end-badge">疯四预警</span><div class="yhn-kfc-text">疑似疯狂星期四段子，命中 ${hitChips}，谨慎投入真情实感</div><button type="button" class="yhn-kfc-close" data-dismiss-kfc="1" title="本次隐藏提醒">✕</button></div>`;
+  }
+
+  function clearKfcMarksInBody(root) {
+    if (!root) return;
+    root.querySelectorAll('mark.yhn-kfc-mark').forEach((m) => {
+      const parent = m.parentNode;
+      if (!parent) return;
+      parent.replaceChild(document.createTextNode(m.textContent || ''), m);
+      parent.normalize();
+    });
+  }
+
+  function highlightKfcKeywordsInBody(root, post) {
+    if (!root || !post) return;
+    const body = root.querySelector('.yhn-post-content-body');
+    if (!body) return;
+    clearKfcMarksInBody(body);
+    const res = detectKfcCrazyThursday(post);
+    if (!res) return;
+
+    const devicePrefixRe = /(?:vivo|荣耀|honor|lg|华为|huawei|oppo|红米|redmi|一加|oneplus|moto|摩托罗拉|联想|thinkpad|戴森|dyson|吸尘器|显卡|路由|电池|相机|镜头|手机|平板|耳机|音箱|型号|主板|芯片|pro|max|plus|ultra)\s*$/i;
+    const highlightRe = /(疯狂(?:星期四|星期4|礼拜四|周四|周4)|crazy\s*thursday|疯[四4]|(?:[v微威薇喂维伟卫]\s*我\s*(?:5\s*0|6\s*0|五十|六十|半百))|(?:(?:转我|发我|打我|给我|请我|赏我)\s*(?:50|60|五十|六十)(?:块|元|r|rmb)?\s*(?:吃|买|恰|啃|点)?\s*(?:肯德基|kfc))|(?:肯德基|kfc)|(?<![a-z0-9])v\s*50(?![0-9]))/gi;
+
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        const p = node.parentElement;
+        if (!p || p.closest('script,style,code,pre,mark,button,input,textarea,a.yhn-attach-btn')) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    const textNodes = [];
+    let cur;
+    while ((cur = walker.nextNode())) textNodes.push(cur);
+
+    for (const node of textNodes) {
+      const text = node.nodeValue;
+      highlightRe.lastIndex = 0;
+      let match;
+      let lastIdx = 0;
+      let frag = null;
+      while ((match = highlightRe.exec(text)) !== null) {
+        const matchedStr = match[0];
+        if (/^v\s*50$/i.test(matchedStr)) {
+          const prefix = text.slice(Math.max(0, match.index - 24), match.index);
+          if (devicePrefixRe.test(prefix)) continue;
+        }
+        if (!frag) frag = document.createDocumentFragment();
+        if (match.index > lastIdx) {
+          frag.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+        }
+        const mark = document.createElement('mark');
+        mark.className = 'yhn-kfc-mark';
+        mark.textContent = matchedStr;
+        frag.appendChild(mark);
+        lastIdx = match.index + matchedStr.length;
+      }
+      if (frag) {
+        if (lastIdx < text.length) frag.appendChild(document.createTextNode(text.slice(lastIdx)));
+        node.parentNode.replaceChild(frag, node);
+      }
+    }
   }
 
   function renderEndNoticeHtml(raw) {
@@ -4444,6 +4513,7 @@
     }
 
     enhanceContent(modalOverlay);
+    highlightKfcKeywordsInBody(modalOverlay, p);
     syncProgressRail();
     scheduleSyncQrMobileOverflow();
   }
@@ -10956,7 +11026,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
+      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-scroll-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -11254,6 +11324,23 @@ ${endNoticeStyle}</style>
         if (state.post) state.post._kfcDismissed = true;
         const slot = modalOverlay && modalOverlay.querySelector('#yhn-kfc-notice-slot');
         if (slot) slot.innerHTML = '';
+        clearKfcMarksInBody(modalOverlay);
+        return;
+      }
+      if (btn.dataset.scrollKfc) {
+        stopEvent(e);
+        const postBody = modalOverlay && modalOverlay.querySelector('.yhn-post-content-body');
+        if (postBody && postBody.classList.contains('yhn-collapse-mask')) {
+          const expBtn = postBody.parentElement && postBody.parentElement.querySelector('.yhn-expand-btn');
+          if (expBtn) expBtn.click();
+        }
+        const mark = modalOverlay && modalOverlay.querySelector('.yhn-post-content-body mark.yhn-kfc-mark');
+        if (mark) {
+          mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          mark.classList.remove('is-pulse');
+          void mark.offsetWidth;
+          mark.classList.add('is-pulse');
+        }
         return;
       }
       if (btn.dataset.toggleJumpPop) {
@@ -13982,11 +14069,54 @@ ${endNoticeStyle}</style>
     .yhn-end-notice.is-kfc {
       align-items: center;
       flex-wrap: nowrap;
+      gap: 9px;
+      padding: 8px 12px;
       background: linear-gradient(90deg, rgba(220, 38, 38, 0.085), rgba(245, 158, 11, 0.04));
       border-color: rgba(220, 38, 38, 0.22);
       color: #7f1d1d;
     }
-    .yhn-end-notice.is-kfc .yhn-end-detail { flex: 1; min-width: 0; }
+    .yhn-kfc-text {
+      flex: 1;
+      min-width: 0;
+      display: block;
+      font-size: 13px;
+      line-height: 1.55;
+      word-break: break-word;
+    }
+    .yhn-kfc-hit {
+      display: inline-flex;
+      align-items: center;
+      vertical-align: baseline;
+      margin: 0 3px;
+      padding: 1px 7px;
+      border-radius: 6px;
+      border: 1px solid rgba(220, 38, 38, 0.28);
+      background: rgba(220, 38, 38, 0.12);
+      color: #b91c1c;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.35;
+      cursor: pointer;
+      transition: background 0.14s ease, transform 0.12s ease;
+    }
+    .yhn-kfc-hit:hover { background: rgba(220, 38, 38, 0.20); }
+    .yhn-kfc-hit:active { transform: scale(0.95); }
+    mark.yhn-kfc-mark {
+      background: linear-gradient(180deg, rgba(254, 202, 202, 0.72), rgba(254, 215, 170, 0.85));
+      color: #991b1b;
+      font-weight: 700;
+      padding: 1px 5px;
+      margin: 0 1px;
+      border-radius: 5px;
+      box-shadow: inset 0 0 0 1px rgba(220, 38, 38, 0.22);
+    }
+    @keyframes yhnKfcPulse {
+      0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); }
+      70% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+    }
+    mark.yhn-kfc-mark.is-pulse { animation: yhnKfcPulse 0.9s ease-out 2; }
     .yhn-end-notice.is-kfc .yhn-end-badge {
       background: #dc2626;
       color: #fff;
@@ -14018,6 +14148,17 @@ ${endNoticeStyle}</style>
     #yh-next-app.yhn-dark .yhn-end-notice.is-kfc .yhn-end-badge {
       background: rgba(239, 68, 68, 0.28);
       color: #fca5a5;
+    }
+    #yh-next-app.yhn-dark .yhn-kfc-hit {
+      background: rgba(239, 68, 68, 0.24);
+      border-color: rgba(248, 113, 113, 0.36);
+      color: #fecaca;
+    }
+    #yh-next-app.yhn-dark .yhn-kfc-hit:hover { background: rgba(239, 68, 68, 0.34); }
+    #yh-next-app.yhn-dark mark.yhn-kfc-mark {
+      background: rgba(239, 68, 68, 0.28);
+      color: #fecaca;
+      box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.38);
     }
     #yh-next-app.yhn-dark .yhn-kfc-close:hover { background: rgba(255, 255, 255, 0.10); }
     .yhn-end-detail {
