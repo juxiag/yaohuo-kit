@@ -152,6 +152,7 @@
       autoCollapseImages: true,
       groupDuplicateReplies: true,
       collapseEatMeatReplies: true,
+      detectKfcCrazyThursday: true,
       enablePlus1: true,
       enableQuickReply: true,
       quickReplyPosition: 'replyBox', // replyBox | postBottom | both
@@ -3746,6 +3747,10 @@
     if (['enableQuickReply', 'quickReplyPosition', 'quickReplyInstantSend', 'quickReplyRandomEmoji'].includes(key)) {
       updateQuickReplySlot();
     }
+    if (key === 'detectKfcCrazyThursday' && modalOverlay && state.showDetail && state.post) {
+      const slot = modalOverlay.querySelector('#yhn-kfc-notice-slot');
+      if (slot) slot.innerHTML = renderKfcNoticeHtml(state.post);
+    }
   }
 
   function parseVoteFromDoc(doc) {
@@ -4000,6 +4005,76 @@
       };
     }
     return { kind: 'ended', matched: false, operator: '', reason: cleaned, time: '' };
+  }
+
+  function detectKfcCrazyThursday(post) {
+    if (!post || state.config.detectKfcCrazyThursday === false) return null;
+    if (post._kfcDismissed) return null;
+    const rawHtml = post.contentHtml || '';
+    const title = post.title || '';
+    if (!rawHtml && !title) return null;
+    // 提取纯文本并清理零宽字符，防止用隐藏字符绕过
+    const plainBody = rawHtml
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const full = `${title} ${plainBody}`.trim();
+    if (!full) return null;
+    const compact = full.replace(/[\s·•.,，。!！?？、~～\-_\/\\|]+/g, '');
+
+    const hits = [];
+    const addHit = (label) => {
+      if (label && !hits.includes(label)) hits.push(label);
+    };
+
+    // 1. 高置信度直接命中（含空格/谐音/错字变体）
+    const directRules = [
+      { re: /疯狂(?:星期四|星期4|礼拜四|周四|周4)/i, label: '疯狂星期四' },
+      { re: /疯[四4](?:文案|文学|段子|了|来|请|v|微|转|给我|发我|吃)/i, label: '疯四' },
+      { re: /crazy\s*thursday/i, label: 'Crazy Thursday' },
+      { re: /[v微威薇喂维伟卫]\s*我\s*(?:5\s*0|6\s*0|五十|六十|半百)/i, matchLabel: true },
+      { re: /(?:转我|发我|打我|给我|请我|赏我)\s*(?:50|60|五十|六十)(?:块|元|r|rmb)?\s*(?:吃|买|恰|啃|点)?\s*(?:肯德基|kfc|疯四|疯狂星期四)/i, label: '转我50吃肯德基' },
+      { re: /(?:50|60|五十|六十)(?:块|元|r|rmb)?(?:吃|买|恰|啃|点)(?:肯德基|kfc|疯四|疯狂星期四)/i, label: '50吃肯德基' },
+      { re: /(?:肯德基|kfc).{0,18}(?:[v微威薇喂维伟卫]我|转我|发我|请我|50|60|五十|六十)/i, label: '肯德基+V我50' },
+      { re: /(?:[v微威薇喂维伟卫]我|转我|发我|请我).{0,18}(?:肯德基|kfc)/i, label: 'V我+肯德基' }
+    ];
+    for (const r of directRules) {
+      const m = full.match(r.re) || compact.match(r.re);
+      if (m) addHit(r.matchLabel ? m[0].replace(/\s+/g, '') : r.label);
+    }
+
+    // 2. 独立 V50 / v50 检测（排除手机/家电/数码型号如 vivo V50、荣耀V50、LG V50、戴森V50）
+    const v50Re = /(?:^|[^a-z0-9])(v\s*50)(?:[^0-9]|$)/gi;
+    const devicePrefixRe = /(?:vivo|荣耀|honor|lg|华为|huawei|oppo|红米|redmi|一加|oneplus|moto|摩托罗拉|联想|thinkpad|戴森|dyson|吸尘器|显卡|路由|电池|相机|镜头|手机|平板|耳机|音箱|型号|主板|芯片|pro|max|plus|ultra)\s*$/i;
+    let vm;
+    while ((vm = v50Re.exec(full)) !== null) {
+      const prefix = full.slice(Math.max(0, vm.index - 24), vm.index + 1);
+      if (!devicePrefixRe.test(prefix)) {
+        addHit(vm[1].replace(/\s+/g, '').toUpperCase());
+        break;
+      }
+    }
+
+    // 3. 上下文组合检测：提到肯德基/KFC 且同时含星期四/周四/鸡翅蛋挞/50等反转要素（避免误报普通外卖优惠帖）
+    if (!hits.length && /(?:肯德基|kfc)/i.test(compact)) {
+      if (/(?:星期四|星期4|礼拜四|周四|周4|原味鸡|香辣鸡翅|黄金鸡块|葡式蛋挞|吮指原味鸡|请我吃|v我|微我|威我|薇我|喂我|五十|50块|50元|60块|60元)/i.test(compact)) {
+        addHit('肯德基');
+      }
+    }
+
+    if (!hits.length) return null;
+    return { hits: hits.slice(0, 3) };
+  }
+
+  function renderKfcNoticeHtml(post) {
+    const res = detectKfcCrazyThursday(post);
+    if (!res) return '';
+    const hitText = res.hits.map((h) => escHtml(h)).join(' / ');
+    return `<div class="yhn-end-notice is-kfc" role="status"><span class="yhn-end-badge">疯四预警</span><div class="yhn-end-detail">检测到疑似「疯狂星期四」段子（命中：<b>${hitText}</b>），阅读前请做好心理准备</div><button type="button" class="yhn-kfc-close" data-dismiss-kfc="1" title="本次隐藏提醒">✕</button></div>`;
   }
 
   function renderEndNoticeHtml(raw) {
@@ -4298,6 +4373,7 @@
             </div>
 
             <div class="yhn-post-body">
+              <div id="yhn-kfc-notice-slot">${renderKfcNoticeHtml(p)}</div>
               ${p.endNotice ? renderEndNoticeHtml(p.endNotice) : ''}
               ${state.detailLoading && !p.contentHtml
                 ? `<div class="yhn-center-pad"><div class="yhn-loading large"></div></div>`
@@ -8100,6 +8176,13 @@ ${parts.scriptsHtml || ''}
         <div class="yhn-row"><span>多图自动折叠为类 TG 宫格（支持灯箱切图）</span>${sw('autoCollapseImages', c.autoCollapseImages)}</div>
         <div class="yhn-row"><span>相同/复读回复自动聚合折叠（≥3条生效）</span>${sw('groupDuplicateReplies', c.groupDuplicateReplies)}</div>
         <div class="yhn-row"><span>派币帖自动折叠「吃肉」灌水回复</span>${sw('collapseEatMeatReplies', c.collapseEatMeatReplies)}</div>
+        <div class="yhn-row">
+          <div>
+            <div>疯狂星期四（V我50）帖子预警</div>
+            <div class="yhn-row-desc">识别段子帖中的疯四/肯德基/V我50等变体关键词，在正文开头提前提醒</div>
+          </div>
+          ${sw('detectKfcCrazyThursday', c.detectKfcCrazyThursday !== false)}
+        </div>
         <div class="yhn-row"><span>显示楼层「+1」复读与「偷」快捷回复按钮</span>${sw('enablePlus1', c.enablePlus1 !== false)}</div>
         <div class="yhn-row"><span>回复框顶部显示快捷回复栏</span>${sw('enableQuickReply', c.enableQuickReply !== false)}</div>
         <div class="yhn-row">
@@ -10873,7 +10956,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
+      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -11166,6 +11249,13 @@ ${endNoticeStyle}</style>
         return;
       }
       if (btn.dataset.closeRelation) return updateRelationPanel();
+      if (btn.dataset.dismissKfc) {
+        stopEvent(e);
+        if (state.post) state.post._kfcDismissed = true;
+        const slot = modalOverlay && modalOverlay.querySelector('#yhn-kfc-notice-slot');
+        if (slot) slot.innerHTML = '';
+        return;
+      }
       if (btn.dataset.toggleJumpPop) {
         stopEvent(e);
         return toggleJumpPopover();
@@ -13888,6 +13978,48 @@ ${endNoticeStyle}</style>
       background: rgba(96, 165, 250, 0.20);
       color: #93c5fd;
     }
+    #yhn-kfc-notice-slot:empty { display: none; }
+    .yhn-end-notice.is-kfc {
+      align-items: center;
+      flex-wrap: nowrap;
+      background: linear-gradient(90deg, rgba(220, 38, 38, 0.085), rgba(245, 158, 11, 0.04));
+      border-color: rgba(220, 38, 38, 0.22);
+      color: #7f1d1d;
+    }
+    .yhn-end-notice.is-kfc .yhn-end-detail { flex: 1; min-width: 0; }
+    .yhn-end-notice.is-kfc .yhn-end-badge {
+      background: #dc2626;
+      color: #fff;
+    }
+    .yhn-kfc-close {
+      flex-shrink: 0;
+      width: 22px;
+      height: 22px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: inherit;
+      opacity: 0.55;
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      margin: 0;
+    }
+    .yhn-kfc-close:hover { opacity: 1; background: rgba(220, 38, 38, 0.12); }
+    #yh-next-app.yhn-dark .yhn-end-notice.is-kfc {
+      background: linear-gradient(90deg, rgba(239, 68, 68, 0.14), rgba(245, 158, 11, 0.05));
+      border-color: rgba(239, 68, 68, 0.28);
+      color: #fecaca;
+    }
+    #yh-next-app.yhn-dark .yhn-end-notice.is-kfc .yhn-end-badge {
+      background: rgba(239, 68, 68, 0.28);
+      color: #fca5a5;
+    }
+    #yh-next-app.yhn-dark .yhn-kfc-close:hover { background: rgba(255, 255, 255, 0.10); }
     .yhn-end-detail {
       flex: 1;
       min-width: 0;
