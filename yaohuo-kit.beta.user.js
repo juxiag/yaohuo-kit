@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.39
+// @version      1.11.16-beta.40
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.39';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.40';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -20470,13 +20470,13 @@ ${endNoticeStyle}</style>
         padding: 0 2px 0 8px !important;
         min-width: 0 !important;
       }
-      .yhn-r1-nav { height: 30px !important; gap: 4px !important; }
-      .yhn-r1-tabs { gap: 8px !important; }
-      .yhn-r1-tab { font-size: 12.5px !important; }
+      .yhn-r1-nav { height: 30px !important; gap: 4px !important; overflow-x: auto !important; scrollbar-width: none !important; }
+      .yhn-r1-nav::-webkit-scrollbar { display: none !important; }
+      .yhn-r1-tabs { gap: 6px !important; }
+      .yhn-r1-tab { font-size: 12px !important; }
       .yhn-r1-cnt { display: none !important; }
-      .yhn-r1-days { margin-right: 3px !important; padding: 1px !important; }
-      .yhn-r1-day { font-size: 10px !important; padding: 1px 4px !important; }
-      .yhn-r1-more { font-size: 11px !important; }
+      .yhn-r1-days { display: none !important; }
+      .yhn-r1-more { font-size: 11px !important; margin-left: auto !important; }
       .yhn-r1-row {
         height: 30px !important; line-height: 30px !important;
         font-size: 14px !important; letter-spacing: 0 !important;
@@ -20659,9 +20659,11 @@ ${endNoticeStyle}</style>
       const items = [];
       const seen = new Set();
       const urls = [
-        '/bbs/book_list_hot.aspx?days=1&page=1',
-        '/bbs/book_list_hot.aspx?days=1&page=2',
-        '/bbs/book_list_hot.aspx?days=3&page=1'
+        '/bbs/book_list_hot.aspx?days=1',
+        '/bbs/book_list_hot.aspx?days=3',
+        '/bbs/book_list_hot.aspx?days=7',
+        '/bbs/book_list.aspx?gettotal=2026&action=new&page=1',
+        '/bbs/book_list.aspx?gettotal=2026&action=new&page=2'
       ];
       for (const u of urls) {
         if (items.length >= 18) break;
@@ -21822,7 +21824,8 @@ ${endNoticeStyle}</style>
       const popH = pEl.offsetHeight || 240;
       const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
       const spaceBelow = window.innerHeight - rect.bottom;
-      const top = spaceBelow >= popH + 12 ? (rect.bottom + 8) : Math.max(8, rect.top - popH - 8);
+      const rawTop = spaceBelow >= popH + 12 ? (rect.bottom + 8) : (rect.top - popH - 8);
+      const top = Math.max(8, Math.min(rawTop, window.innerHeight - popH - 8));
       pEl.style.left = `${Math.round(left)}px`;
       pEl.style.top = `${Math.round(top)}px`;
     };

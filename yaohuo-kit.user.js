@@ -20470,13 +20470,13 @@ ${endNoticeStyle}</style>
         padding: 0 2px 0 8px !important;
         min-width: 0 !important;
       }
-      .yhn-r1-nav { height: 30px !important; gap: 4px !important; }
-      .yhn-r1-tabs { gap: 8px !important; }
-      .yhn-r1-tab { font-size: 12.5px !important; }
+      .yhn-r1-nav { height: 30px !important; gap: 4px !important; overflow-x: auto !important; scrollbar-width: none !important; }
+      .yhn-r1-nav::-webkit-scrollbar { display: none !important; }
+      .yhn-r1-tabs { gap: 6px !important; }
+      .yhn-r1-tab { font-size: 12px !important; }
       .yhn-r1-cnt { display: none !important; }
-      .yhn-r1-days { margin-right: 3px !important; padding: 1px !important; }
-      .yhn-r1-day { font-size: 10px !important; padding: 1px 4px !important; }
-      .yhn-r1-more { font-size: 11px !important; }
+      .yhn-r1-days { display: none !important; }
+      .yhn-r1-more { font-size: 11px !important; margin-left: auto !important; }
       .yhn-r1-row {
         height: 30px !important; line-height: 30px !important;
         font-size: 14px !important; letter-spacing: 0 !important;
@@ -20659,9 +20659,11 @@ ${endNoticeStyle}</style>
       const items = [];
       const seen = new Set();
       const urls = [
-        '/bbs/book_list_hot.aspx?days=1&page=1',
-        '/bbs/book_list_hot.aspx?days=1&page=2',
-        '/bbs/book_list_hot.aspx?days=3&page=1'
+        '/bbs/book_list_hot.aspx?days=1',
+        '/bbs/book_list_hot.aspx?days=3',
+        '/bbs/book_list_hot.aspx?days=7',
+        '/bbs/book_list.aspx?gettotal=2026&action=new&page=1',
+        '/bbs/book_list.aspx?gettotal=2026&action=new&page=2'
       ];
       for (const u of urls) {
         if (items.length >= 18) break;
@@ -21822,7 +21824,8 @@ ${endNoticeStyle}</style>
       const popH = pEl.offsetHeight || 240;
       const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
       const spaceBelow = window.innerHeight - rect.bottom;
-      const top = spaceBelow >= popH + 12 ? (rect.bottom + 8) : Math.max(8, rect.top - popH - 8);
+      const rawTop = spaceBelow >= popH + 12 ? (rect.bottom + 8) : (rect.top - popH - 8);
+      const top = Math.max(8, Math.min(rawTop, window.innerHeight - popH - 8));
       pEl.style.left = `${Math.round(left)}px`;
       pEl.style.top = `${Math.round(top)}px`;
     };
