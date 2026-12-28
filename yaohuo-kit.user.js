@@ -2029,9 +2029,9 @@
         ` : ''}
       </div>
 
-      ${(state.config.enableReadMarks !== false && p._newRepliesDelta > 0 && p._prevSeenReplies > 0) ? `
-        <div class="yhn-new-jump-bar" data-jump-new-replies="${p._prevSeenReplies}">
-          <span>上次看到 #${p._prevSeenReplies} 楼 · 新增 <b>${p._newRepliesDelta}</b> 条回复</span>
+      ${(state.config.enableReadMarks !== false && p._newRepliesDelta > 0 && p._prevSeenFloor > 0) ? `
+        <div class="yhn-new-jump-bar" data-jump-new-replies="${p._prevSeenFloor}">
+          <span>上次看到 #${p._prevSeenFloor} 楼 · 新增 <b>${p._newRepliesDelta}</b> 条回复</span>
           <span class="yhn-new-jump-act">直达新回复 ↓</span>
         </div>
       ` : ''}
@@ -5676,9 +5676,14 @@
       if (post.actions.replyForm || post.actions.favForm) state.user.isLogin = true;
       if (!post.unavailableNotice && post.id && typeof recordPostRead === 'function') {
         const curTotal = Number(post.totalReplies) || replies.length || 0;
-        const rec = recordPostRead(post.id, curTotal);
-        if (rec && rec.delta > 0 && rec.prevReplies > 0) {
-          post._prevSeenReplies = rec.prevReplies;
+        let curMaxFloor = 0;
+        for (const r of replies) {
+          const f = Number(r.floor) || 0;
+          if (f > curMaxFloor) curMaxFloor = f;
+        }
+        const rec = recordPostRead(post.id, curTotal, curMaxFloor);
+        if (rec && rec.delta > 0 && rec.prevFloor > 0) {
+          post._prevSeenFloor = rec.prevFloor;
           post._newRepliesDelta = rec.delta;
         }
       }
@@ -22024,15 +22029,19 @@ ${endNoticeStyle}</style>
     try { localStorage.setItem(READ_STATE_KEY, JSON.stringify(st)); } catch (_) {}
   }
 
-  function recordPostRead(postId, totalReplies = 0) {
+  function recordPostRead(postId, totalReplies = 0, maxFloor = 0) {
     const id = String(postId || '').trim();
     if (!id) return null;
     const st = loadReadState();
     const prev = st.map[id];
     const prevReplies = prev ? (Number(prev.r) || 0) : 0;
+    const prevFloor = prev ? (Number(prev.f) || prevReplies) : 0;
     const curReplies = Math.max(prevReplies, Number(totalReplies) || 0);
-    const delta = (prevReplies > 0 && curReplies > prevReplies) ? (curReplies - prevReplies) : 0;
-    st.map[id] = { r: curReplies, t: Date.now() };
+    const curFloor = Math.max(prevFloor, Number(maxFloor) || curReplies);
+    const delta = (prevReplies > 0 && curReplies > prevReplies)
+      ? (curReplies - prevReplies)
+      : ((prevFloor > 0 && curFloor > prevFloor) ? (curFloor - prevFloor) : 0);
+    st.map[id] = { r: curReplies, f: curFloor, t: Date.now() };
     saveReadState();
     if (state.config.enableReadMarks !== false) {
       setTimeout(() => {
@@ -22040,7 +22049,7 @@ ${endNoticeStyle}</style>
         if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
       }, 60);
     }
-    return { prevReplies, curReplies, delta };
+    return { prevReplies, prevFloor, curReplies, curFloor, delta };
   }
 
   function applyReadMarksToPage() {
