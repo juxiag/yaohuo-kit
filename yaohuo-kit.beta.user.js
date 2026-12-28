@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.52
+// @version      1.11.16-beta.53
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.52';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.53';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -20816,24 +20816,33 @@ ${endNoticeStyle}</style>
       return { total: '', items };
     }
     if (tabKey === 'log') {
-      const url = uid ? `/bbs/book_list_log.aspx?action=my&touserid=${encodeURIComponent(uid)}` : '/bbs/book_list_log.aspx?action=my';
-      const html = await (await fetch(url, { credentials: 'same-origin' })).text();
-      const doc = parseHtmlToDoc(html);
-      const totalM = (doc.body?.textContent || '').match(/共\s*(\d+)\s*条/);
+      const baseUrl = uid ? `/bbs/book_list_log.aspx?action=my&touserid=${encodeURIComponent(uid)}` : '/bbs/book_list_log.aspx?action=my';
       const items = [];
       const seen = new Set();
-      doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
-        if (items.length >= 18) return;
-        const href = a.getAttribute('href') || '';
-        const row = a.closest('div, li, p') || a.parentElement;
-        const { title, flags } = extractHomeItemTitleAndFlags(a, row);
-        if (!title || seen.has(href)) return;
-        seen.add(href);
-        const rowTxt = (row?.textContent || '').replace(/\s+/g, ' ');
-        const timeM = rowTxt.match(/(\d+\s*(?:秒|分钟|小时|天)前|刚刚|\d{2}-\d{2}\s+\d{2}:\d{2})/);
-        items.push({ title, href, flags, meta: timeM ? timeM[1] : '' });
-      });
-      return { total: totalM ? totalM[1] : '', items };
+      let total = '';
+      for (let p = 1; p <= 2 && items.length < 15; p++) {
+        const html = await (await fetch(`${baseUrl}&page=${p}`, { credentials: 'same-origin' })).text();
+        const doc = parseHtmlToDoc(html);
+        if (p === 1) {
+          const totalM = (doc.body?.textContent || '').match(/共\s*(\d+)\s*条/);
+          if (totalM) total = totalM[1];
+        }
+        doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
+          if (items.length >= 18) return;
+          const href = a.getAttribute('href') || '';
+          const row = a.closest('.booklog-item, li, div, p') || a.parentElement;
+          const rowTxt = (row?.textContent || '').replace(/\s+/g, ' ');
+          // 仅保留真正的「回复了帖子」记录，过滤收藏/搜索/打赏等动态（「去看看」）
+          const isReply = !!(row && (row.querySelector('.booklog-kind--reply') || /回复了帖子/.test(rowTxt)));
+          if (!isReply) return;
+          const { title, flags } = extractHomeItemTitleAndFlags(a, row);
+          if (!title || title === '去看看' || seen.has(href)) return;
+          seen.add(href);
+          const timeM = rowTxt.match(/(\d+\s*(?:秒|分钟|小时|天)前|刚刚|\d{2}-\d{2}\s+\d{2}:\d{2}|\d{2}:\d{2})/);
+          items.push({ title, href, flags, meta: timeM ? timeM[1] : '' });
+        });
+      }
+      return { total, items };
     }
     const html = await (await fetch('/bbs/history.aspx', { credentials: 'same-origin' })).text();
     const doc = parseHtmlToDoc(html);

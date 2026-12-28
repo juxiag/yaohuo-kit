@@ -20816,24 +20816,33 @@ ${endNoticeStyle}</style>
       return { total: '', items };
     }
     if (tabKey === 'log') {
-      const url = uid ? `/bbs/book_list_log.aspx?action=my&touserid=${encodeURIComponent(uid)}` : '/bbs/book_list_log.aspx?action=my';
-      const html = await (await fetch(url, { credentials: 'same-origin' })).text();
-      const doc = parseHtmlToDoc(html);
-      const totalM = (doc.body?.textContent || '').match(/共\s*(\d+)\s*条/);
+      const baseUrl = uid ? `/bbs/book_list_log.aspx?action=my&touserid=${encodeURIComponent(uid)}` : '/bbs/book_list_log.aspx?action=my';
       const items = [];
       const seen = new Set();
-      doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
-        if (items.length >= 18) return;
-        const href = a.getAttribute('href') || '';
-        const row = a.closest('div, li, p') || a.parentElement;
-        const { title, flags } = extractHomeItemTitleAndFlags(a, row);
-        if (!title || seen.has(href)) return;
-        seen.add(href);
-        const rowTxt = (row?.textContent || '').replace(/\s+/g, ' ');
-        const timeM = rowTxt.match(/(\d+\s*(?:秒|分钟|小时|天)前|刚刚|\d{2}-\d{2}\s+\d{2}:\d{2})/);
-        items.push({ title, href, flags, meta: timeM ? timeM[1] : '' });
-      });
-      return { total: totalM ? totalM[1] : '', items };
+      let total = '';
+      for (let p = 1; p <= 2 && items.length < 15; p++) {
+        const html = await (await fetch(`${baseUrl}&page=${p}`, { credentials: 'same-origin' })).text();
+        const doc = parseHtmlToDoc(html);
+        if (p === 1) {
+          const totalM = (doc.body?.textContent || '').match(/共\s*(\d+)\s*条/);
+          if (totalM) total = totalM[1];
+        }
+        doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
+          if (items.length >= 18) return;
+          const href = a.getAttribute('href') || '';
+          const row = a.closest('.booklog-item, li, div, p') || a.parentElement;
+          const rowTxt = (row?.textContent || '').replace(/\s+/g, ' ');
+          // 仅保留真正的「回复了帖子」记录，过滤收藏/搜索/打赏等动态（「去看看」）
+          const isReply = !!(row && (row.querySelector('.booklog-kind--reply') || /回复了帖子/.test(rowTxt)));
+          if (!isReply) return;
+          const { title, flags } = extractHomeItemTitleAndFlags(a, row);
+          if (!title || title === '去看看' || seen.has(href)) return;
+          seen.add(href);
+          const timeM = rowTxt.match(/(\d+\s*(?:秒|分钟|小时|天)前|刚刚|\d{2}-\d{2}\s+\d{2}:\d{2}|\d{2}:\d{2})/);
+          items.push({ title, href, flags, meta: timeM ? timeM[1] : '' });
+        });
+      }
+      return { total, items };
     }
     const html = await (await fetch('/bbs/history.aspx', { credentials: 'same-origin' })).text();
     const doc = parseHtmlToDoc(html);
