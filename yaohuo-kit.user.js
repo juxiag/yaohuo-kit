@@ -2030,7 +2030,7 @@
       </div>
 
       ${(state.config.enableReadMarks !== false && p._newRepliesDelta > 0 && p._prevSeenReplies > 0) ? `
-        <div class="yhn-new-jump-bar" data-jump-floor="${p._prevSeenReplies + 1}">
+        <div class="yhn-new-jump-bar" data-jump-new-replies="${p._prevSeenReplies}">
           <span>上次看到 #${p._prevSeenReplies} 楼 · 新增 <b>${p._newRepliesDelta}</b> 条回复</span>
           <span class="yhn-new-jump-act">直达新回复 ↓</span>
         </div>
@@ -11587,7 +11587,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-copy-floor],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-sort-desc],[data-toggle-only-op],[data-filter-uid],[data-clear-comment-filter],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-scroll-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
+      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-copy-floor],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-sort-desc],[data-toggle-only-op],[data-filter-uid],[data-clear-comment-filter],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-new-replies],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-scroll-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -12011,6 +12011,18 @@ ${endNoticeStyle}</style>
         stopEvent(e);
         closeJumpPopover();
         return scrollToAndFocusReplyBox();
+      }
+      if (btn.dataset.jumpNewReplies) {
+        const prevFloor = Number(btn.dataset.jumpNewReplies) || 0;
+        const list = (state.post && state.post.replyList) || [];
+        let firstNew = 0;
+        for (const r of list) {
+          const f = Number(r.floor) || 0;
+          if (f > prevFloor && (!firstNew || f < firstNew)) firstNew = f;
+        }
+        if (firstNew) return jumpToFloor(firstNew);
+        if (list.length) return jumpToFloor(list[list.length - 1].floor);
+        return;
       }
       if (btn.dataset.jumpFloor) return jumpToFloor(btn.dataset.jumpFloor, btn.closest('.yhn-relation-panel'));
       if (btn.dataset.jumpInput) {
@@ -20516,11 +20528,12 @@ ${endNoticeStyle}</style>
 
   function saveHomeDashCache() {
     try {
+      const { unread, ...persistTabs } = homeDashState.tabs;
       localStorage.setItem(HOME_DASH_CACHE_KEY, JSON.stringify({
         ts: Date.now(),
         myfile: homeDashState.myfile,
         bank: homeDashState.bank,
-        tabs: homeDashState.tabs
+        tabs: persistTabs
       }));
     } catch (_) {}
   }
@@ -20799,10 +20812,11 @@ ${endNoticeStyle}</style>
       pop.addEventListener('mouseleave', () => hideHomeBankPopover(false));
       document.body.appendChild(pop);
     }
+    pop.dataset.popKind = 'bank';
     const href = anchorEl.getAttribute('href') || '/bbs/banklist.aspx';
     pop.innerHTML = buildHomeBankDetailHtml(homeDashState.bank, href, false);
     const rect = anchorEl.getBoundingClientRect();
-    const popW = 304;
+    const popW = 312;
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
     pop.style.left = `${Math.round(left)}px`;
     pop.style.top = `${Math.round(rect.bottom + 8)}px`;
@@ -20893,9 +20907,10 @@ ${endNoticeStyle}</style>
       pop.addEventListener('mouseleave', () => hideHomeBankPopover(false));
       document.body.appendChild(pop);
     }
+    pop.dataset.popKind = 'exp';
     pop.innerHTML = buildHomeExpDetailHtml(homeDashState.myfile, false);
     const rect = anchorEl.getBoundingClientRect();
-    const popW = 304;
+    const popW = 312;
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
     pop.style.left = `${Math.round(left)}px`;
     pop.style.top = `${Math.round(rect.bottom + 8)}px`;
@@ -20941,8 +20956,12 @@ ${endNoticeStyle}</style>
       ? `今日收入 +${todayInNum.toLocaleString()} 妖晶｜本月净入 ${bank.monthNet || '+0'}（悬停/点击看明细）`
       : '查看妖晶明细';
     const openPop = document.getElementById('yhn-home-bank-pop');
-    if (openPop && bank) {
-      openPop.innerHTML = buildHomeBankDetailHtml(bank, data.yaojingHref || '/bbs/banklist.aspx', false);
+    if (openPop) {
+      if (openPop.dataset.popKind === 'exp') {
+        openPop.innerHTML = buildHomeExpDetailHtml(data, false);
+      } else if (bank) {
+        openPop.innerHTML = buildHomeBankDetailHtml(bank, data.yaojingHref || '/bbs/banklist.aspx', false);
+      }
     }
     box.innerHTML = `
       <div class="yhn-hd-top">
@@ -21573,6 +21592,20 @@ ${endNoticeStyle}</style>
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
     }
     html.yh-theme-dark .yhn-new-rep-badge { background: rgba(45, 212, 191, 0.16); color: #2dd4bf; }
+    @media (prefers-color-scheme: dark) {
+      html.yh-theme-system .yhn-uc-pop { background: rgba(24, 24, 27, 0.96); border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); }
+      html.yh-theme-system .yhn-uc-name, html.yh-theme-system .yhn-uc-cv { color: #f4f4f5; }
+      html.yh-theme-system .yhn-uc-cell { background: rgba(255, 255, 255, 0.045); border-color: rgba(255, 255, 255, 0.06); }
+      html.yh-theme-system .yhn-uc-logs, html.yh-theme-system .yhn-uc-acts-sub { border-top-color: rgba(255, 255, 255, 0.08); }
+      html.yh-theme-system .yhn-uc-log-a { color: #d4d4d8 !important; }
+      html.yh-theme-system .yhn-uc-log-a:hover { background: rgba(255, 255, 255, 0.06); color: #2dd4bf !important; }
+      html.yh-theme-system .yhn-uc-btn { background: #27272a; border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7 !important; }
+      html.yh-theme-system .yhn-uc-btn.is-ghost { background: transparent; border-color: transparent; color: #a1a1aa !important; }
+      html.yh-theme-system .yhn-uc-btn.is-primary { background: #0d9488; border-color: #0d9488; color: #ffffff !important; }
+      html.yh-theme-system .yhn-is-read, html.yh-theme-system .yhn-is-read a { color: #71717a !important; }
+      html.yh-theme-system .yhn-read-tag { background: rgba(255, 255, 255, 0.08); color: #71717a; }
+      html.yh-theme-system .yhn-new-rep-badge { background: rgba(45, 212, 191, 0.16); color: #2dd4bf; }
+    }
     .yhn-new-jump-bar {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
       margin: 8px 14px 2px; padding: 7px 12px; border-radius: 9px; cursor: pointer;
@@ -21783,18 +21816,23 @@ ${endNoticeStyle}</style>
     pop.dataset.uid = uid;
     const cached = userCardCache.get(String(uid));
     pop.innerHTML = buildUserCardInnerHtml(uid, name, cached ? cached.data : null, false);
-    const rect = anchorEl.getBoundingClientRect();
-    const popW = 292;
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const top = spaceBelow >= 230 ? (rect.bottom + 8) : Math.max(8, rect.top - 220);
-    pop.style.left = `${Math.round(left)}px`;
-    pop.style.top = `${Math.round(top)}px`;
+    const placePop = (pEl) => {
+      const rect = anchorEl.getBoundingClientRect();
+      const popW = pEl.offsetWidth || 304;
+      const popH = pEl.offsetHeight || 240;
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const top = spaceBelow >= popH + 12 ? (rect.bottom + 8) : Math.max(8, rect.top - popH - 8);
+      pEl.style.left = `${Math.round(left)}px`;
+      pEl.style.top = `${Math.round(top)}px`;
+    };
+    placePop(pop);
     if (!cached || Date.now() - cached.ts >= 600000) {
       fetchUserCardData(uid, name).then((data) => {
         const cur = document.getElementById('yhn-user-card-pop');
         if (cur && cur.dataset.uid === String(uid) && data) {
           cur.innerHTML = buildUserCardInnerHtml(uid, name, data, false);
+          placePop(cur);
         }
       }).catch(() => {});
     }
@@ -22002,14 +22040,17 @@ ${endNoticeStyle}</style>
 
     // 2. 板块列表 / 新帖 / 热门列表页
     if (state.pageInfo.pageType === PageType.List || pathname.includes('/bbs/book_list') || pathname.includes('/bbs/list.aspx')) {
+      const markedRows = new Set();
       document.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
-        if (a.closest('#yh-next-app')) return;
+        if (a.closest('#yh-next-app, .newMessage, .pagination, .modern-pagination')) return;
         const id = extractTopicIdFromHref(a.getAttribute('href'));
         const rec = id ? readMap[id] : null;
         if (!rec) return;
+        const row = a.closest('.listdata, .line1, .line2, .modern-list-item, li, div') || a.parentElement;
+        if (row && markedRows.has(row)) return;
+        if (row) markedRows.add(row);
         a.classList.add('yhn-is-read');
         a.setAttribute('data-yhn-rm-host', '1');
-        const row = a.closest('.listdata, .line1, .line2, .modern-list-item, li, div') || a.parentElement;
         const rowTxt = (row?.textContent || '').replace(/\s+/g, ' ');
         const repM = rowTxt.match(/(\d+)\s*回/);
         const curRep = repM ? Number(repM[1]) : 0;
@@ -22069,6 +22110,7 @@ ${endNoticeStyle}</style>
       st.syncedAt = Date.now();
       saveReadState();
       if (changed) {
+        homeDashState.tabTs.unread = 0;
         applyReadMarksToPage();
         if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
       }
