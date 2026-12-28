@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.22
+// @version      1.11.16-beta.23
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.22';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.23';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -19659,11 +19659,41 @@ ${endNoticeStyle}</style>
       .yhn-relation-panel { position: fixed; inset: 8% 3%; width: auto; max-height: 84vh; z-index: 100030; }
       .yhn-modal-mask { padding: 10px; }
       .yhn-setting-box, .yhn-inbox-box { width: 96vw; max-height: 86dvh; }
-      .yhn-setting-tabs { width: 82px; padding: 8px 6px; }
-      .yhn-tab { padding: 7px 8px; font-size: 13px; }
-      .yhn-setting-content { padding: 10px 12px; }
-      .yhn-row { flex-wrap: wrap; gap: 8px; }
-      .yhn-radio-group span { padding: 4px 7px; font-size: 13px; }
+      .yhn-setting-body { flex-direction: column; min-height: 0; }
+      .yhn-setting-tabs {
+        width: 100%;
+        flex-direction: row;
+        padding: 6px 10px;
+        gap: 4px;
+        border-right: none;
+        border-bottom: 1px solid var(--yhn-border);
+        flex-shrink: 0;
+        overflow-x: auto;
+      }
+      .yhn-tab { flex: 1; text-align: center; padding: 7px 6px; font-size: 13px; white-space: nowrap; }
+      .yhn-setting-content { padding: 8px 14px 16px; min-width: 0; }
+      .yhn-row { flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+      .yhn-row > div:first-child { flex: 1 1 180px; min-width: 0; }
+      .yhn-row > span:first-child { flex: 1 1 180px; min-width: 0; }
+      .yhn-row:has(.yhn-radio-group),
+      .yhn-row:has(select),
+      .yhn-row:has(.yhn-input:not(.small)) {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+      }
+      .yhn-row:has(.yhn-radio-group) > div:first-child,
+      .yhn-row:has(.yhn-radio-group) > span:first-child,
+      .yhn-row:has(select) > div:first-child,
+      .yhn-row:has(select) > span:first-child,
+      .yhn-row:has(.yhn-input:not(.small)) > div:first-child,
+      .yhn-row:has(.yhn-input:not(.small)) > span:first-child {
+        flex: none;
+        width: 100%;
+      }
+      .yhn-radio-group { display: flex; width: 100%; }
+      .yhn-radio-group span { flex: 1; text-align: center; padding: 6px 6px; font-size: 12.5px; }
+      .yhn-switch { flex-shrink: 0; }
       .yhn-save-grid { grid-template-columns: 1fr; }
       .yhn-preview-nav { width: 38px; height: 54px; font-size: 28px; }
       .yhn-preview-nav.prev { left: 8px; }
