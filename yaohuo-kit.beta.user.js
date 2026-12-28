@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.46
+// @version      1.11.16-beta.47
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.46';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.47';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -148,6 +148,7 @@
       enableHomeAssetBar: true,
       enableHomeWorkbench: true,
       enableReadMarks: false,
+      unreadListSource: 'all', // all | hot
       autoOpenDetail: true,
       openTag: true,
       closePostDetailBySpace: true,
@@ -8739,6 +8740,18 @@ ${parts.scriptsHtml || ''}
           </div>
           ${sw('enableReadMarks', !!c.enableReadMarks)}
         </div>
+        ${c.enableReadMarks ? `
+          <div class="yhn-row">
+            <div>
+              <div>首页「未读榜」内容来源</div>
+              <div class="yhn-row-desc">选择未读榜展示全站所有未读新帖，或仅筛选热门榜单里的未读帖</div>
+            </div>
+            <div class="yhn-radio-group">
+              <span class="${(c.unreadListSource || 'all') === 'all' ? 'active' : ''}" data-cfg-set="unreadListSource" data-val="all">全部未读</span>
+              <span class="${c.unreadListSource === 'hot' ? 'active' : ''}" data-cfg-set="unreadListSource" data-val="hot">仅热门未读</span>
+            </div>
+          </div>
+        ` : ''}
       `;
     } else if (t === 1) {
       const styleDescMap = {
@@ -12345,6 +12358,18 @@ ${endNoticeStyle}</style>
         applyThemeAndStyle();
         updateDetailOptions(k);
         if (k === 'takeOverInbox') renderBottomNav();
+        if (k === 'unreadListSource') {
+          homeDashState.tabs.unread = null;
+          homeDashState.tabTs.unread = 0;
+          if (homeDashState.curTab === 'unread' && state.config.enableReadMarks) {
+            renderHomeWorkbenchList();
+            fetchHomeTabData('unread').then((td) => {
+              homeDashState.tabs.unread = td;
+              homeDashState.tabTs.unread = Date.now();
+              renderHomeWorkbenchList();
+            }).catch(() => {});
+          }
+        }
         return renderSettingModal(true);
       }
       if (e.target.closest('[data-clear-cache]')) {
@@ -20710,14 +20735,20 @@ ${endNoticeStyle}</style>
       const readMap = (typeof getReadStateMap === 'function') ? getReadStateMap() : {};
       const items = [];
       const seen = new Set();
-      const urls = [
-        '/bbs/book_list_hot.aspx?days=1',
-        '/bbs/book_list_hot.aspx?days=3',
-        '/bbs/book_list_hot.aspx?days=7',
-        '/bbs/book_list.aspx?gettotal=2026&action=new&page=1',
-        '/bbs/book_list.aspx?gettotal=2026&action=new&page=2',
-        '/bbs/book_list.aspx?gettotal=2026&action=new&page=3'
-      ];
+      const source = state.config.unreadListSource || 'all';
+      const urls = source === 'hot'
+        ? [
+            '/bbs/book_list_hot.aspx?days=1',
+            '/bbs/book_list_hot.aspx?days=3',
+            '/bbs/book_list_hot.aspx?days=7'
+          ]
+        : [
+            '/bbs/book_list.aspx?gettotal=2026&action=new&page=1',
+            '/bbs/book_list.aspx?gettotal=2026&action=new&page=2',
+            '/bbs/book_list.aspx?gettotal=2026&action=new&page=3',
+            '/bbs/book_list.aspx?gettotal=2026&action=new&page=4',
+            '/bbs/book_list.aspx?gettotal=2026&action=new&page=5'
+          ];
       for (const u of urls) {
         if (items.length >= 18) break;
         try {
@@ -21053,7 +21084,9 @@ ${endNoticeStyle}</style>
     const cacheKey = getHomeTabCacheKey(tab);
     const moreUrls = {
       hot: `/bbs/book_list_hot.aspx?days=${days}`,
-      unread: '/bbs/book_list_hot.aspx?days=3',
+      unread: (state.config.unreadListSource || 'all') === 'hot'
+        ? '/bbs/book_list_hot.aspx?days=3'
+        : '/bbs/book_list.aspx?gettotal=2026&action=new',
       log: uid ? `/bbs/book_list_log.aspx?action=my&touserid=${encodeURIComponent(uid)}` : '/bbs/book_list_log.aspx?action=my',
       hist: '/bbs/history.aspx'
     };

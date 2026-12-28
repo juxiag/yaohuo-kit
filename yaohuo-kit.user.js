@@ -148,6 +148,7 @@
       enableHomeAssetBar: true,
       enableHomeWorkbench: true,
       enableReadMarks: false,
+      unreadListSource: 'all', // all | hot
       autoOpenDetail: true,
       openTag: true,
       closePostDetailBySpace: true,
@@ -8739,6 +8740,18 @@ ${parts.scriptsHtml || ''}
           </div>
           ${sw('enableReadMarks', !!c.enableReadMarks)}
         </div>
+        ${c.enableReadMarks ? `
+          <div class="yhn-row">
+            <div>
+              <div>首页「未读榜」内容来源</div>
+              <div class="yhn-row-desc">选择未读榜展示全站所有未读新帖，或仅筛选热门榜单里的未读帖</div>
+            </div>
+            <div class="yhn-radio-group">
+              <span class="${(c.unreadListSource || 'all') === 'all' ? 'active' : ''}" data-cfg-set="unreadListSource" data-val="all">全部未读</span>
+              <span class="${c.unreadListSource === 'hot' ? 'active' : ''}" data-cfg-set="unreadListSource" data-val="hot">仅热门未读</span>
+            </div>
+          </div>
+        ` : ''}
       `;
     } else if (t === 1) {
       const styleDescMap = {
@@ -12345,6 +12358,18 @@ ${endNoticeStyle}</style>
         applyThemeAndStyle();
         updateDetailOptions(k);
         if (k === 'takeOverInbox') renderBottomNav();
+        if (k === 'unreadListSource') {
+          homeDashState.tabs.unread = null;
+          homeDashState.tabTs.unread = 0;
+          if (homeDashState.curTab === 'unread' && state.config.enableReadMarks) {
+            renderHomeWorkbenchList();
+            fetchHomeTabData('unread').then((td) => {
+              homeDashState.tabs.unread = td;
+              homeDashState.tabTs.unread = Date.now();
+              renderHomeWorkbenchList();
+            }).catch(() => {});
+          }
+        }
         return renderSettingModal(true);
       }
       if (e.target.closest('[data-clear-cache]')) {
@@ -20710,14 +20735,20 @@ ${endNoticeStyle}</style>
       const readMap = (typeof getReadStateMap === 'function') ? getReadStateMap() : {};
       const items = [];
       const seen = new Set();
-      const urls = [
-        '/bbs/book_list_hot.aspx?days=1',
-        '/bbs/book_list_hot.aspx?days=3',
-        '/bbs/book_list_hot.aspx?days=7',
-        '/bbs/book_list.aspx?gettotal=2026&action=new&page=1',
-        '/bbs/book_list.aspx?gettotal=2026&action=new&page=2',
-        '/bbs/book_list.aspx?gettotal=2026&action=new&page=3'
-      ];
+      const source = state.config.unreadListSource || 'all';
+      const urls = source === 'hot'
+        ? [
+            '/bbs/book_list_hot.aspx?days=1',
+            '/bbs/book_list_hot.aspx?days=3',
+            '/bbs/book_list_hot.aspx?days=7'
+          ]
+        : [
+            '/bbs/book_list.aspx?gettotal=2026&action=new&page=1',
+            '/bbs/book_list.aspx?gettotal=2026&action=new&page=2',
+            '/bbs/book_list.aspx?gettotal=2026&action=new&page=3',
+            '/bbs/book_list.aspx?gettotal=2026&action=new&page=4',
+            '/bbs/book_list.aspx?gettotal=2026&action=new&page=5'
+          ];
       for (const u of urls) {
         if (items.length >= 18) break;
         try {
@@ -21053,7 +21084,9 @@ ${endNoticeStyle}</style>
     const cacheKey = getHomeTabCacheKey(tab);
     const moreUrls = {
       hot: `/bbs/book_list_hot.aspx?days=${days}`,
-      unread: '/bbs/book_list_hot.aspx?days=3',
+      unread: (state.config.unreadListSource || 'all') === 'hot'
+        ? '/bbs/book_list_hot.aspx?days=3'
+        : '/bbs/book_list.aspx?gettotal=2026&action=new',
       log: uid ? `/bbs/book_list_log.aspx?action=my&touserid=${encodeURIComponent(uid)}` : '/bbs/book_list_log.aspx?action=my',
       hist: '/bbs/history.aspx'
     };
