@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.45
+// @version      1.11.16-beta.46
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.45';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.46';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -147,7 +147,7 @@
       showTopNav: true,
       enableHomeAssetBar: true,
       enableHomeWorkbench: true,
-      enableReadMarks: true,
+      enableReadMarks: false,
       autoOpenDetail: true,
       openTag: true,
       closePostDetailBySpace: true,
@@ -1831,7 +1831,7 @@
       `;
     }
 
-    const isNewUnreadFloor = !!(state.config.enableReadMarks !== false && state.post && state.post._prevSeenFloor > 0 && (Number(c.floor) || 0) > state.post._prevSeenFloor);
+    const isNewUnreadFloor = !!(state.config.enableReadMarks && state.post && state.post._prevSeenFloor > 0 && (Number(c.floor) || 0) > state.post._prevSeenFloor);
     const classes = `yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : 'yhn-level-sub'} ${c.isOp ? 'is-op-comment' : ''} ${isNewUnreadFloor ? 'is-new-unread' : ''} ${hasChildren ? 'has-children' : 'no-children'} ${collapsed ? 'is-collapsed' : ''} ${level >= 3 ? 'yhn-cap-mb' : ''} ${level >= 4 ? 'yhn-deep-mb' : ''} ${level >= 5 ? 'yhn-cap-pc' : ''} ${level >= 6 ? 'yhn-deep-pc' : ''}`;
     const replyParent = (level >= 4 || state.commentFilter?.type === 'unread') && c.replyFloor > 0 ? state.post.byFloor.get(c.replyFloor) : null;
     const replyToTagHtml = replyParent
@@ -2038,7 +2038,7 @@
         ` : ''}
       </div>
 
-      ${(state.config.enableReadMarks !== false && p._newRepliesDelta > 0 && p._prevSeenFloor > 0) ? (() => {
+      ${(state.config.enableReadMarks && p._newRepliesDelta > 0 && p._prevSeenFloor > 0) ? (() => {
         const unreadList = (p.replyList || []).filter((r) => (Number(r.floor) || 0) > p._prevSeenFloor);
         const unreadCnt = unreadList.length || p._newRepliesDelta;
         const isOnlyUnread = filter && filter.type === 'unread';
@@ -8734,10 +8734,10 @@ ${parts.scriptsHtml || ''}
         </div>
         <div class="yhn-row">
           <div>
-            <div>云端已读标记与新回复 +N 提示</div>
-            <div class="yhn-row-desc">同步浏览足迹实现跨端已读灰显，有新回复的已读帖显示 +N 增量与直达新楼入口</div>
+            <div>云端已读标记与新回复 +N 提示 <span class="yhn-beta-tag">Beta</span></div>
+            <div class="yhn-row-desc">实验性功能（默认关闭）：同步足迹标已读、未读榜与本机 +N 新回复直达（楼层进度仅存本机，双端暂不同步）</div>
           </div>
-          ${sw('enableReadMarks', c.enableReadMarks !== false)}
+          ${sw('enableReadMarks', !!c.enableReadMarks)}
         </div>
       `;
     } else if (t === 1) {
@@ -12328,6 +12328,8 @@ ${endNoticeStyle}</style>
         if (k === 'showTopNav') renderBottomNav();
         if (k === 'enableHomeAssetBar' || k === 'enableHomeWorkbench') syncHomeDashboard();
         if (k === 'enableReadMarks') {
+          if (!state.config.enableReadMarks && homeDashState.curTab === 'unread') homeDashState.curTab = 'hot';
+          if (state.config.enableReadMarks && typeof syncCloudReadHistory === 'function') syncCloudReadHistory(false);
           if (typeof applyReadMarksToPage === 'function') applyReadMarksToPage();
           if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
         }
@@ -21090,7 +21092,12 @@ ${endNoticeStyle}</style>
       listEl.innerHTML = `<div class="yhn-r1-empty">${tab === 'unread' ? '近期热门都已看完啦 🎉' : '暂无记录'}</div>`;
       return;
     }
-    const enableMarks = state.config.enableReadMarks !== false;
+    const enableMarks = !!state.config.enableReadMarks;
+    const unreadTabBtn = wb.querySelector('.yhn-r1-tab[data-r1-t="unread"]');
+    if (unreadTabBtn) unreadTabBtn.style.display = enableMarks ? '' : 'none';
+    if (!enableMarks && homeDashState.curTab === 'unread') {
+      homeDashState.curTab = 'hot';
+    }
     const readMap = (enableMarks && typeof getReadStateMap === 'function') ? getReadStateMap() : null;
     listEl.innerHTML = items.map((it, idx) => {
       const num = String(idx + 1).padStart(2, '0') + '.';
@@ -21687,6 +21694,13 @@ ${endNoticeStyle}</style>
       html.yh-theme-system .yhn-read-tag { background: rgba(255, 255, 255, 0.08); color: #71717a; }
       html.yh-theme-system .yhn-new-rep-badge { background: rgba(45, 212, 191, 0.16); color: #2dd4bf; }
     }
+    .yhn-beta-tag {
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: 0.3px;
+      padding: 2px 5px; border-radius: 5px; margin-left: 4px; vertical-align: middle;
+      background: rgba(245, 158, 11, 0.14); color: #b45309;
+    }
+    #yh-next-app.yhn-dark .yhn-beta-tag { background: rgba(251, 191, 36, 0.18); color: #fbbf24; }
     .yhn-new-jump-bar {
       display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
       margin: 8px 14px 2px; padding: 7px 10px 7px 12px; border-radius: 10px;
@@ -22094,6 +22108,7 @@ ${endNoticeStyle}</style>
   }
 
   function recordPostRead(postId, totalReplies = 0, maxFloor = 0) {
+    if (!state.config.enableReadMarks) return null;
     const id = String(postId || '').trim();
     if (!id) return null;
     const st = loadReadState();
@@ -22107,12 +22122,10 @@ ${endNoticeStyle}</style>
       : ((prevFloor > 0 && curFloor > prevFloor) ? (curFloor - prevFloor) : 0);
     st.map[id] = { r: curReplies, f: curFloor, t: Date.now() };
     saveReadState();
-    if (state.config.enableReadMarks !== false) {
-      setTimeout(() => {
-        applyReadMarksToPage();
-        if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
-      }, 60);
-    }
+    setTimeout(() => {
+      applyReadMarksToPage();
+      if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
+    }, 60);
     return { prevReplies, prevFloor, curReplies, curFloor, delta };
   }
 
@@ -22122,7 +22135,7 @@ ${endNoticeStyle}</style>
       el.classList.remove('yhn-is-read');
       el.removeAttribute('data-yhn-rm-host');
     });
-    if (state.config.enableReadMarks === false) return;
+    if (!state.config.enableReadMarks) return;
     const readMap = getReadStateMap();
     const pathname = (location.pathname || '').toLowerCase();
 
@@ -22183,7 +22196,7 @@ ${endNoticeStyle}</style>
 
   let cloudReadSyncing = false;
   async function syncCloudReadHistory(force = false) {
-    if (!state.user.isLogin || cloudReadSyncing || state.config.enableReadMarks === false) return;
+    if (!state.user.isLogin || cloudReadSyncing || !state.config.enableReadMarks) return;
     const st = loadReadState();
     const now = Date.now();
     if (!force && st.fullHistorySynced && (now - (st.syncedAt || 0) < 300000)) return;
@@ -22246,7 +22259,7 @@ ${endNoticeStyle}</style>
   }
 
   function initReadMarks() {
-    if (window.self !== window.top) return;
+    if (window.self !== window.top || !state.config.enableReadMarks) return;
     loadReadState();
     applyReadMarksToPage();
     if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
