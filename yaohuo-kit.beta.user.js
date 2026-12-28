@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.48
+// @version      1.11.16-beta.49
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.48';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.49';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -20353,15 +20353,16 @@ ${endNoticeStyle}</style>
       display: flex; flex-direction: column; box-sizing: border-box;
     }
     .yhn-r1-nav {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
       height: 33px; border-bottom: 1px solid rgba(13, 148, 136, 0.14); margin-bottom: 2px;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+      min-width: 0; overflow: hidden;
     }
-    .yhn-r1-tabs { display: inline-flex; align-items: center; gap: 14px; height: 100%; }
+    .yhn-r1-tabs { display: inline-flex; align-items: center; gap: 11px; height: 100%; min-width: 0; }
     .yhn-r1-tab {
       position: relative; height: 100%; border: none; background: transparent; padding: 0 2px;
-      font-family: inherit; font-size: 14px; font-weight: 500; color: #64748b;
-      cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+      font-family: inherit; font-size: 13.5px; font-weight: 500; color: #64748b;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
     }
     .yhn-r1-tab:hover { color: #0f766e; }
     .yhn-r1-tab.is-active { color: #0f766e; font-weight: 700; }
@@ -21361,10 +21362,10 @@ ${endNoticeStyle}</style>
         wb.innerHTML = `
           <div class="yhn-r1-nav">
             <div class="yhn-r1-tabs">
-              <button type="button" class="yhn-r1-tab is-active" data-r1-t="hot"><span class="yhn-r1-t-pc">热门榜单</span><span class="yhn-r1-t-mb">热门</span></button>
-              <button type="button" class="yhn-r1-tab" data-r1-t="unread"><span class="yhn-r1-t-pc">未读榜</span><span class="yhn-r1-t-mb">未读</span><span class="yhn-r1-cnt"></span></button>
+              <button type="button" class="yhn-r1-tab is-active" data-r1-t="hot"><span class="yhn-r1-t-pc">热门</span><span class="yhn-r1-t-mb">热门</span></button>
+              <button type="button" class="yhn-r1-tab" data-r1-t="unread"><span class="yhn-r1-t-pc">未读</span><span class="yhn-r1-t-mb">未读</span><span class="yhn-r1-cnt"></span></button>
               <button type="button" class="yhn-r1-tab" data-r1-t="log"><span class="yhn-r1-t-pc">我的回复</span><span class="yhn-r1-t-mb">我回</span><span class="yhn-r1-cnt"></span></button>
-              <button type="button" class="yhn-r1-tab" data-r1-t="hist"><span class="yhn-r1-t-pc">浏览足迹</span><span class="yhn-r1-t-mb">足迹</span><span class="yhn-r1-cnt"></span></button>
+              <button type="button" class="yhn-r1-tab" data-r1-t="hist"><span class="yhn-r1-t-pc">足迹</span><span class="yhn-r1-t-mb">足迹</span><span class="yhn-r1-cnt"></span></button>
             </div>
             <div class="yhn-r1-days" title="切换热门榜单时间范围">
               <button type="button" class="yhn-r1-day is-active" data-r1-days="1">1天</button>
