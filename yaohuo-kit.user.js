@@ -7601,16 +7601,28 @@ ${parts.scriptsHtml || ''}
         }
       }
       // 2. 若目标楼层被折叠进相同/复读回复聚合组（如多条 +30 / 谢谢分享），自动展开对应复读组
-      for (const item of list) {
-        if (item._dupGroupKey && Array.isArray(item._dupItems) && item._dupItems.some((d) => Number(d.floor) === target)) {
-          if (!state.expandedDupGroups.has(item._dupGroupKey)) {
-            state.expandedDupGroups.add(item._dupGroupKey);
-            needReRender = true;
+      const dupSources = Array.isArray(displayedRoots) && displayedRoots.length ? displayedRoots : list;
+      const walkDup = (nodes) => {
+        if (!Array.isArray(nodes)) return false;
+        for (const item of nodes) {
+          if (item._dupGroupKey && Array.isArray(item._dupItems) && item._dupItems.some((d) => Number(d.floor) === target)) {
+            if (!state.expandedDupGroups.has(item._dupGroupKey)) {
+              state.expandedDupGroups.add(item._dupGroupKey);
+              needReRender = true;
+            }
+            return true;
           }
-          break;
+          if (item.children && item.children.length && walkDup(item.children)) return true;
         }
+        return false;
+      };
+      walkDup(dupSources);
+      // 3. 若当前处于「只看楼主 / 只看TA」筛选态导致目标楼层被隐藏，自动解除筛选
+      if (state.commentFilter && list.some((r) => Number(r.floor) === target)) {
+        state.commentFilter = null;
+        needReRender = true;
       }
-      // 3. 若目标楼层的祖先楼层处于手动折叠态，一并展开
+      // 4. 若目标楼层的祖先楼层处于手动折叠态，一并展开
       if (state.collapsedFloors.size && state.post && state.post.byFloor) {
         let cur = state.post.byFloor.get(target);
         const guard = new Set();
