@@ -21009,6 +21009,13 @@ ${endNoticeStyle}</style>
       const cntEl = b.querySelector('.yhn-r1-cnt');
       const tData = homeDashState.tabs[b.dataset.r1T];
       if (cntEl && tData && tData.total) cntEl.textContent = tData.total;
+      if (b.dataset.r1T === 'hot') {
+        const mbSpan = b.querySelector('.yhn-r1-t-mb');
+        if (mbSpan) {
+          const dayLabel = days === 7 ? '周' : `${days}天`;
+          mbSpan.textContent = tab === 'hot' ? `热门·${dayLabel}` : '热门';
+        }
+      }
     });
     const daysWrap = wb.querySelector('.yhn-r1-days');
     if (daysWrap) {
@@ -21294,6 +21301,27 @@ ${endNoticeStyle}</style>
           if (!btn) return;
           stopEvent(e);
           const nextTab = btn.dataset.r1T;
+          // 手机端再次点击已选中的「热门」标签，循环切换 1天 -> 3天 -> 周
+          if (nextTab === 'hot' && homeDashState.curTab === 'hot' && window.innerWidth <= 680) {
+            const cycle = [1, 3, 7];
+            const nextDays = cycle[(cycle.indexOf(homeDashState.hotDays) + 1) % cycle.length];
+            homeDashState.hotDays = nextDays;
+            renderHomeWorkbenchList();
+            showToast(`已切换：${nextDays === 7 ? '近一周' : `近${nextDays}天`}热门`, 'info');
+            const cKey = getHomeTabCacheKey('hot');
+            const now = Date.now();
+            if (!homeDashState.tabs[cKey] || (now - (homeDashState.tabTs[cKey] || 0) > 60000)) {
+              try {
+                const td = await fetchHomeTabData('hot', nextDays);
+                homeDashState.tabs[cKey] = td;
+                homeDashState.tabTs[cKey] = Date.now();
+                if (nextDays === 1) homeDashState.tabs.hot = td;
+                renderHomeWorkbenchList();
+                saveHomeDashCache();
+              } catch (_) {}
+            }
+            return;
+          }
           homeDashState.curTab = nextTab;
           renderHomeWorkbenchList();
           const cKey = getHomeTabCacheKey(nextTab);

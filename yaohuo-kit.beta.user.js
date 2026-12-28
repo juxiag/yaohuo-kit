@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.40
+// @version      1.11.16-beta.41
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.40';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.41';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -21009,6 +21009,13 @@ ${endNoticeStyle}</style>
       const cntEl = b.querySelector('.yhn-r1-cnt');
       const tData = homeDashState.tabs[b.dataset.r1T];
       if (cntEl && tData && tData.total) cntEl.textContent = tData.total;
+      if (b.dataset.r1T === 'hot') {
+        const mbSpan = b.querySelector('.yhn-r1-t-mb');
+        if (mbSpan) {
+          const dayLabel = days === 7 ? '周' : `${days}天`;
+          mbSpan.textContent = tab === 'hot' ? `热门·${dayLabel}` : '热门';
+        }
+      }
     });
     const daysWrap = wb.querySelector('.yhn-r1-days');
     if (daysWrap) {
@@ -21294,6 +21301,27 @@ ${endNoticeStyle}</style>
           if (!btn) return;
           stopEvent(e);
           const nextTab = btn.dataset.r1T;
+          // 手机端再次点击已选中的「热门」标签，循环切换 1天 -> 3天 -> 周
+          if (nextTab === 'hot' && homeDashState.curTab === 'hot' && window.innerWidth <= 680) {
+            const cycle = [1, 3, 7];
+            const nextDays = cycle[(cycle.indexOf(homeDashState.hotDays) + 1) % cycle.length];
+            homeDashState.hotDays = nextDays;
+            renderHomeWorkbenchList();
+            showToast(`已切换：${nextDays === 7 ? '近一周' : `近${nextDays}天`}热门`, 'info');
+            const cKey = getHomeTabCacheKey('hot');
+            const now = Date.now();
+            if (!homeDashState.tabs[cKey] || (now - (homeDashState.tabTs[cKey] || 0) > 60000)) {
+              try {
+                const td = await fetchHomeTabData('hot', nextDays);
+                homeDashState.tabs[cKey] = td;
+                homeDashState.tabTs[cKey] = Date.now();
+                if (nextDays === 1) homeDashState.tabs.hot = td;
+                renderHomeWorkbenchList();
+                saveHomeDashCache();
+              } catch (_) {}
+            }
+            return;
+          }
           homeDashState.curTab = nextTab;
           renderHomeWorkbenchList();
           const cKey = getHomeTabCacheKey(nextTab);
