@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.25
+// @version      1.11.16-beta.26
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.25';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.26';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -19861,13 +19861,92 @@ ${endNoticeStyle}</style>
       html.yh-theme-system .yhn-r1-row:hover { background: rgba(255, 255, 255, 0.05); }
       html.yh-theme-system .yhn-r1-num { color: #a1a1aa; }
     }
+    .yhn-r1-t-mb { display: none; }
     @media (max-width: 680px) {
-      body.yhn-has-home-dash .logo { flex-wrap: wrap !important; padding: 6px 8px !important; gap: 6px !important; }
-      .yhn-hd { flex: 1 1 100%; max-width: 100%; border-left: none !important; border-top: 1px solid rgba(13, 148, 136, 0.14); padding: 7px 4px 2px !important; }
-      .yhn-hd-metrics { flex-wrap: wrap; gap: 4px 8px; }
-      .yhn-hs-wrap { display: block; padding: 0; }
-      .yhn-hs-left { flex: none; width: 100%; }
-      .yhn-hs-left-nav, .yhn-wb { display: none !important; }
+      .yhn-r1-t-pc { display: none !important; }
+      .yhn-r1-t-mb { display: inline !important; }
+      body.yhn-has-home-dash .logo {
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 8px !important;
+        padding: 4px 8px 4px 6px !important;
+        min-height: 52px !important;
+      }
+      body.yhn-has-home-dash .logo > a:first-child img {
+        height: 40px !important;
+        width: auto !important;
+        display: block !important;
+      }
+      .yhn-hd {
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        padding: 2px 0 2px 8px !important;
+        gap: 4px !important;
+      }
+      .yhn-hd-top { gap: 4px !important; }
+      .yhn-hd-lv { font-size: 10px !important; padding: 1px 4px !important; }
+      .yhn-hd-exp { font-size: 10.5px !important; }
+      .yhn-hd-bar { min-width: 24px !important; height: 4px !important; }
+      .yhn-hd-pct { font-size: 10px !important; }
+      .yhn-hd-ref { width: 18px !important; height: 18px !important; }
+      .yhn-hd-metrics {
+        flex-wrap: nowrap !important;
+        gap: 3px !important;
+        padding-top: 3px !important;
+      }
+      .yhn-hd-m { gap: 2px !important; padding: 0 !important; }
+      .yhn-hd-k { font-size: 10px !important; }
+      .yhn-hd-v { font-size: 11px !important; font-weight: 700 !important; }
+      .yhn-hd-m[title*="RMB"] { display: none !important; }
+
+      .yhn-hs-wrap {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+        gap: 0 !important;
+        padding: 0 4px 6px !important;
+      }
+      .yhn-hs-left { width: auto !important; min-width: 0 !important; padding-right: 6px !important; }
+      .yhn-hs-left-nav { display: flex !important; height: 30px !important; margin: 4px 0 2px 4px !important; }
+      .yhn-hs-left > .list {
+        padding: 2px 0 2px 4px !important;
+        font-size: 13.5px !important;
+        line-height: 30px !important;
+        letter-spacing: 0 !important;
+        overflow: hidden !important;
+        white-space: nowrap !important;
+      }
+      .yhn-hs-left > .list a {
+        font-size: 14px !important;
+        letter-spacing: 0 !important;
+        display: inline-block !important;
+        max-width: calc(100% - 22px) !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        vertical-align: bottom !important;
+      }
+      .yhn-hs-left > form { padding-left: 4px !important; display: flex !important; gap: 4px !important; }
+      .yhn-hs-left > form input:not([type="submit"]) { min-width: 0 !important; flex: 1 !important; width: 100% !important; }
+
+      .yhn-wb {
+        display: flex !important;
+        margin: 4px 0 0 0 !important;
+        padding: 0 2px 0 8px !important;
+        min-width: 0 !important;
+      }
+      .yhn-r1-nav { height: 30px !important; gap: 4px !important; }
+      .yhn-r1-tabs { gap: 8px !important; }
+      .yhn-r1-tab { font-size: 12.5px !important; }
+      .yhn-r1-cnt { display: none !important; }
+      .yhn-r1-more { font-size: 11px !important; }
+      .yhn-r1-row {
+        height: 30px !important; line-height: 30px !important;
+        font-size: 14px !important; letter-spacing: 0 !important;
+        padding: 0 2px !important; gap: 2px !important;
+      }
+      .yhn-r1-num { font-size: 12.5px !important; }
+      .yhn-r1-m { font-size: 10.5px !important; margin-left: 2px !important; }
     }
   `);
 
@@ -20169,9 +20248,9 @@ ${endNoticeStyle}</style>
         wb.innerHTML = `
           <div class="yhn-r1-nav">
             <div class="yhn-r1-tabs">
-              <button type="button" class="yhn-r1-tab is-active" data-r1-t="hot">今日热门</button>
-              <button type="button" class="yhn-r1-tab" data-r1-t="log">我的回复<span class="yhn-r1-cnt"></span></button>
-              <button type="button" class="yhn-r1-tab" data-r1-t="hist">浏览足迹<span class="yhn-r1-cnt"></span></button>
+              <button type="button" class="yhn-r1-tab is-active" data-r1-t="hot"><span class="yhn-r1-t-pc">今日热门</span><span class="yhn-r1-t-mb">热门</span></button>
+              <button type="button" class="yhn-r1-tab" data-r1-t="log"><span class="yhn-r1-t-pc">我的回复</span><span class="yhn-r1-t-mb">我回</span><span class="yhn-r1-cnt"></span></button>
+              <button type="button" class="yhn-r1-tab" data-r1-t="hist"><span class="yhn-r1-t-pc">浏览足迹</span><span class="yhn-r1-t-mb">足迹</span><span class="yhn-r1-cnt"></span></button>
             </div>
             <a class="yhn-r1-more" href="/bbs/book_list.aspx?action=hot&classid=0&days=1">全部 ↗</a>
           </div>
