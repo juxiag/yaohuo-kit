@@ -2022,6 +2022,74 @@
     `;
   }
 
+  // 根据待定位的 UID 或楼层号自动定位到目标回复（支持自动展开吃肉/复读/折叠父楼并高亮）
+  function tryResolvePendingScroll(post, isFinal = false) {
+    if (!post || !isCurrent(post) || !modalOverlay) return false;
+    const pendingUid = String(post._pendingScrollUid || '').trim();
+    if (pendingUid) {
+      const matches = (post.replyList || []).filter((r) => String(r.member?.uid || '') === pendingUid);
+      if (matches.length) {
+        let best = matches[0];
+        for (const r of matches) {
+          if ((Number(r.floor) || 0) > (Number(best.floor) || 0)) best = r;
+        }
+        const targetFloor = Number(best.floor) || 0;
+        post._pendingScrollUid = '';
+        post._pendingScrollFloor = targetFloor;
+        post._pendingScrollTs = Date.now();
+        if (targetFloor) {
+          jumpToFloor(targetFloor);
+          const isSelf = state.user.uid && String(state.user.uid) === pendingUid;
+          const who = isSelf ? '你的' : `${best.member?.username || 'TA'} 的`;
+          const extra = matches.length > 1 ? `（共 ${matches.length} 条）` : '';
+          showToast(`已定位到${who}回复 #${targetFloor} 楼${extra}`, 'success');
+          return true;
+        }
+      }
+      if (isFinal) {
+        post._pendingScrollUid = '';
+        showToast('未在已加载回复中找到该用户的回复', 'warning');
+      }
+      return false;
+    }
+
+    const pendingFloor = Number(post._pendingScrollFloor) || 0;
+    if (pendingFloor) {
+      const hasFloor = !!(post.byFloor && post.byFloor.has(pendingFloor))
+        || (post.replyList || []).some((r) => Number(r.floor) === pendingFloor);
+      if (hasFloor) {
+        const alreadyHighlighted = post._lastResolvedFloor === pendingFloor;
+        post._lastResolvedFloor = pendingFloor;
+        if (!alreadyHighlighted) {
+          jumpToFloor(pendingFloor);
+        } else {
+          const targetEl = modalOverlay.querySelector(`.yhn-floor-${pendingFloor}`);
+          if (targetEl) {
+            if (state.isStandalone) {
+              const top = (window.scrollY || document.documentElement.scrollTop || 0) + targetEl.getBoundingClientRect().top - 72;
+              window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+            } else {
+              const base = modalOverlay.getBoundingClientRect().top;
+              const top = modalOverlay.scrollTop + targetEl.getBoundingClientRect().top - base - 72;
+              modalOverlay.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+            }
+          }
+        }
+        if (isFinal) {
+          post._pendingScrollFloor = 0;
+          post._pendingScrollTs = 0;
+        }
+        return true;
+      }
+      if (isFinal) {
+        post._pendingScrollFloor = 0;
+        post._pendingScrollTs = 0;
+        showToast(`未在已加载回复中找到 #${pendingFloor} 楼`, 'warning');
+      }
+    }
+    return false;
+  }
+
   // 仅局部刷新评论区，不重绘主帖卡片、图片与底部原版回复框（避免闪烁、二次加载与补页跳偏）
   function renderCommentsOnly() {
     if (!modalOverlay || !state.showDetail) return;
@@ -2032,6 +2100,7 @@
     const now = Date.now();
     const pendingFresh = !!(p && (state.bgFetchingPages || (p._pendingScrollTs && (now - p._pendingScrollTs) < 4000)));
     const pendingReply = !!(p && p._pendingScrollTarget === 'reply');
+    const pendingUid = !!(p && p._pendingScrollUid);
     const pendingFloor = pendingFresh && p._pendingScrollFloor ? Number(p._pendingScrollFloor) : 0;
 
     // 若用户当前正在看回复框（或已滚动到底部准备回复），以回复框自身作为视觉锚点，防止上方补页插楼把回复框顶出屏幕
@@ -2048,7 +2117,7 @@
     const curScrollTop = state.isStandalone
       ? (window.scrollY || document.documentElement.scrollTop || 0)
       : modalOverlay.scrollTop;
-    if (!pendingReply && !pendingFloor && !replyInViewBefore && p && p._userScrolled && curScrollTop > 80) {
+    if (!pendingReply && !pendingFloor && !pendingUid && !replyInViewBefore && p && p._userScrolled && curScrollTop > 80) {
       const nodes = commentBox.querySelectorAll('.yhn-comment[data-floor]');
       for (const node of nodes) {
         const rect = node.getBoundingClientRect();
@@ -2069,22 +2138,8 @@
     if (pendingReply) {
       scrollReplyBoxIntoFullView(false);
       updateProgressRail();
-    } else if (pendingFloor) {
-      const targetEl = modalOverlay.querySelector(`.yhn-floor-${pendingFloor}`);
-      if (targetEl) {
-        if (state.isStandalone) {
-          const top = (window.scrollY || document.documentElement.scrollTop || 0) + targetEl.getBoundingClientRect().top - 72;
-          window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
-        } else {
-          const base = modalOverlay.getBoundingClientRect().top;
-          const top = modalOverlay.scrollTop + targetEl.getBoundingClientRect().top - base - 72;
-          modalOverlay.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
-        }
-      }
-      if (!state.bgFetchingPages) {
-        p._pendingScrollFloor = 0;
-        p._pendingScrollTs = 0;
-      }
+    } else if (pendingUid || pendingFloor) {
+      tryResolvePendingScroll(p, !state.bgFetchingPages);
       updateProgressRail();
     } else if (replyInViewBefore && replyBox) {
       const curViewTop = state.isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
@@ -5493,6 +5548,20 @@
       title: cached?.title || title, contentHtml: cached?.contentHtml || ''
     });
     post._userScrolled = false;
+    const rawLocateStr = `${href || ''} ${fromCurrentDoc ? (location.search + ' ' + location.hash) : ''}`;
+    const uidHashM = rawLocateStr.match(/#yhn-uid=(\d+)/i);
+    const floorParamM = rawLocateStr.match(/(?:[?&]tofloor=|#floor-)(\d+)/i);
+    const initLocateUid = String(navOpts.locateUid || (uidHashM ? uidHashM[1] : '') || '').trim();
+    const initLocateFloor = Number(navOpts.locateFloor || (floorParamM ? floorParamM[1] : 0)) || 0;
+    if (initLocateUid) {
+      post._pendingScrollUid = initLocateUid;
+      post._pendingScrollTs = Date.now();
+      post._userScrolled = true;
+    } else if (initLocateFloor) {
+      post._pendingScrollFloor = initLocateFloor;
+      post._pendingScrollTs = Date.now();
+      post._userScrolled = true;
+    }
     state.post = post;
     state.showDetail = true;
     state.detailLoading = !fromCurrentDoc && !cached;
@@ -5556,10 +5625,15 @@
       post.hasMorePages = post.loadedPages < post.totalPages;
       YaohuoParser.buildReplyTrees(post, replies);
       state.detailLoading = false;
-      state.bgFetchingPages = !!post.classid && post.hasMorePages && (missingFirst || autoLimit() > 1);
+      const hasPendingLocate = !!(post._pendingScrollUid || post._pendingScrollFloor);
+      state.bgFetchingPages = !!post.classid && post.hasMorePages && (missingFirst || autoLimit() > 1 || hasPendingLocate);
       renderPostDetail();
       restoreDeckScroll();
-      resetPostScrollTop(post);
+      if (hasPendingLocate) {
+        tryResolvePendingScroll(post, !state.bgFetchingPages);
+      } else {
+        resetPostScrollTop(post);
+      }
       scheduleAutoReplyPolling(post);
       if (state.bgFetchingPages) return loadPages('auto');
     } catch (err) {
@@ -5620,8 +5694,10 @@
     let failed = false;
     try {
       while (isCurrent(post) && post.hasMorePages) {
+        const searchingTarget = !!(post._pendingScrollUid || (post._pendingScrollFloor && !(post.byFloor && post.byFloor.has(post._pendingScrollFloor))));
+        const effectiveLimit = searchingTarget ? Math.min(post.totalPages, 15) : limit;
         const page = auto ? cursor : post.nextPageToLoad;
-        if (auto && page > Math.min(limit, post.totalPages)) break;
+        if (auto && page > Math.min(effectiveLimit, post.totalPages)) break;
         const batch = [page];
         if (auto && page > 1 && page < Math.min(limit, post.totalPages)) batch.push(page + 1);
         cursor += batch.length;
@@ -9221,8 +9297,31 @@ ${parts.scriptsHtml || ''}
     if (!container) return '';
     const clone = container.cloneNode(true);
     clone.querySelectorAll('script, style, iframe, form').forEach((n) => n.remove());
+    // 修复妖火通知预览截断导致的残缺 [img]<a href="...png">...</a>… 显示
     clone.querySelectorAll('a').forEach((a) => {
-      const href = a.getAttribute('href') || '';
+      const prev = a.previousSibling;
+      const href = (a.getAttribute('href') || '').trim();
+      if (prev && prev.nodeType === 3 && /\[img\]\s*$/i.test(prev.nodeValue || '')) {
+        prev.nodeValue = prev.nodeValue.replace(/\[img\]\s*$/i, '');
+        const next = a.nextSibling;
+        if (next && next.nodeType === 3 && /^\s*[…\.]{1,3}\s*$/.test(next.nodeValue || '')) {
+          next.nodeValue = '';
+        }
+        if (/^https?:\/\/.+\.(?:png|jpe?g|gif|webp|bmp|avif)(?:[?#].*)?$/i.test(href)) {
+          const img = document.createElement('img');
+          img.src = href;
+          img.referrerPolicy = 'no-referrer';
+          img.className = 'yhn-ic-pic';
+          img.setAttribute('loading', 'lazy');
+          a.replaceWith(img);
+        } else {
+          const tag = document.createElement('span');
+          tag.className = 'yhn-ic-img-tag';
+          tag.textContent = '[图片]';
+          a.replaceWith(tag);
+        }
+        return;
+      }
       if (/^javascript:/i.test(href)) {
         a.removeAttribute('href');
       } else if (href) {
@@ -9232,6 +9331,7 @@ ${parts.scriptsHtml || ''}
     });
     clone.querySelectorAll('img').forEach((img) => {
       const src = img.getAttribute('src') || '';
+      if (!img.getAttribute('referrerpolicy')) img.setAttribute('referrerpolicy', 'no-referrer');
       if (/face\/|emoji|emoticon/i.test(src) || img.classList.contains('is-inline') || img.classList.contains('is-face')) {
         img.classList.add('yhn-ic-inline-img');
       } else {
@@ -12466,18 +12566,8 @@ ${endNoticeStyle}</style>
           stopEvent(e);
           closeInboxModal();
           const targetHref = topic ? topic.href : `${location.origin}/bbs-${targetId}.html`;
-          openPostDetail(targetId, targetHref, topic ? topic.title : '', false).then(() => {
-            if (floorMatch && state.post && String(state.post.id) === String(targetId)) {
-              const targetFloor = Number(floorMatch[1]) || 0;
-              if (targetFloor) {
-                state.post._userScrolled = true;
-                state.post._pendingScrollFloor = targetFloor;
-                state.post._pendingScrollTs = Date.now();
-                const el = modalOverlay && modalOverlay.querySelector(`.yhn-floor-${targetFloor}`);
-                if (el) jumpToFloor(targetFloor);
-              }
-            }
-          });
+          const targetFloor = floorMatch ? (Number(floorMatch[1]) || 0) : 0;
+          openPostDetail(targetId, targetHref, topic ? topic.title : '', false, false, targetFloor ? { locateFloor: targetFloor } : {});
         } else {
           ensureYaohuoModernUiCookie();
           const modernHref = normalizeModernInboxUrl(rawHref);
@@ -12981,14 +13071,30 @@ ${endNoticeStyle}</style>
 
       const topic = parseTopicLink(a);
       if (topic && state.pageInfo.pageType !== PageType.Post) {
+        let locateUid = a.dataset.locateUid || '';
+        if (!locateUid && /\/bbs\/book_list_log\.aspx/i.test(location.pathname)) {
+          const row = a.closest('.booklog-item, li, div, p');
+          const isReplyLog = !!(row && (row.querySelector('.booklog-kind--reply') || /回复了帖子/.test(row.textContent || '')));
+          if (isReplyLog) {
+            const pageParams = new URLSearchParams(location.search || '');
+            locateUid = pageParams.get('touserid') || state.user.uid || '';
+          }
+        }
         if (state.config.openMode === 'modal') {
           stopEvent(e);
-          openPostDetail(topic.id, topic.href, topic.title, false);
+          openPostDetail(topic.id, topic.href, topic.title, false, false, locateUid ? { locateUid } : {});
           return;
         }
         if (state.config.openMode === 'newTab') {
           stopEvent(e);
-          gmOpenInTab(topic.href, state.config.newTabOpenActive);
+          const targetUrl = locateUid && !topic.href.includes('#')
+            ? `${topic.href}#yhn-uid=${encodeURIComponent(locateUid)}`
+            : topic.href;
+          gmOpenInTab(targetUrl, state.config.newTabOpenActive);
+          return;
+        }
+        if (locateUid && !(a.getAttribute('href') || '').includes('#')) {
+          a.setAttribute('href', `${topic.href}#yhn-uid=${encodeURIComponent(locateUid)}`);
         }
       }
     }, true);
@@ -18624,8 +18730,32 @@ ${endNoticeStyle}</style>
       border-left: 3px solid #007aff;
       background: rgba(0, 122, 255, 0.05);
       word-break: break-word;
+      overflow-wrap: anywhere;
+      overflow: hidden;
       cursor: pointer;
     }
+    .yhn-ic-notice img.yhn-ic-pic {
+      display: block;
+      max-width: min(240px, 100%);
+      max-height: 220px;
+      width: auto;
+      height: auto;
+      object-fit: cover;
+      border-radius: 8px;
+      margin-top: 6px;
+      cursor: zoom-in;
+    }
+    .yhn-ic-img-tag {
+      display: inline-block;
+      font-size: 11.5px;
+      line-height: 1.2;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(0, 122, 255, 0.10);
+      color: #007aff;
+      margin-top: 4px;
+    }
+    #yh-next-app.yhn-dark .yhn-ic-img-tag { background: rgba(10, 132, 255, 0.18); color: #60a5fa; }
     #yh-next-app.yhn-dark .yhn-ic-notice-quote { background: rgba(10, 132, 255, 0.12); border-left-color: #0a84ff; }
     .yhn-ic-notice-lead { font-size: 14px; font-weight: 500; color: var(--yhn-text); line-height: 1.5; }
     .yhn-ic-notice-sub { font-size: 13px; color: var(--yhn-text-sub); line-height: 1.5; }
@@ -20462,7 +20592,8 @@ ${endNoticeStyle}</style>
       const flagsHtml = (it.flags && it.flags.length)
         ? it.flags.map((f) => `<span class="yhn-r1-flag ${escHtml(f.cls)}">${escHtml(f.text)}</span>`).join('')
         : '';
-      return `<a class="yhn-r1-row" href="${escHtml(it.href)}"><span class="yhn-r1-num ${tab === 'hot' && idx < 3 ? 'is-top' : ''}">${num}</span>${flagsHtml}<span class="yhn-r1-t">${escHtml(it.title)}</span>${it.meta ? `<span class="yhn-r1-m">${escHtml(it.meta)}</span>` : ''}</a>`;
+      const locateAttr = (tab === 'log' && uid) ? ` data-locate-uid="${escHtml(uid)}"` : '';
+      return `<a class="yhn-r1-row" href="${escHtml(it.href)}"${locateAttr}><span class="yhn-r1-num ${tab === 'hot' && idx < 3 ? 'is-top' : ''}">${num}</span>${flagsHtml}<span class="yhn-r1-t">${escHtml(it.title)}</span>${it.meta ? `<span class="yhn-r1-m">${escHtml(it.meta)}</span>` : ''}</a>`;
     }).join('');
   }
 
