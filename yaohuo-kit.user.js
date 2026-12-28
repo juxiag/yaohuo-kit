@@ -20131,38 +20131,61 @@ ${endNoticeStyle}</style>
     }
     .yhn-hd-delta.is-pos { background: rgba(16, 185, 129, 0.13); color: #059669; }
 
-    /* 妖晶收支明细：PC 悬浮卡片 & 移动端底部抽屉 */
+    /* 妖晶收支明细 & 升级估算：PC 悬浮卡片 & 移动端底部抽屉 */
     .yhn-hbp {
-      position: fixed; z-index: 2147483000; width: 304px;
-      background: rgba(255, 255, 255, 0.98); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(15, 23, 42, 0.09); border-radius: 13px;
-      box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05);
-      padding: 13px 14px; box-sizing: border-box; color: #1f2937;
+      position: fixed; z-index: 2147483000; width: 312px;
+      background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid rgba(15, 23, 42, 0.08); border-radius: 14px;
+      box-shadow: 0 14px 36px -6px rgba(15, 23, 42, 0.13), 0 4px 12px -2px rgba(15, 23, 42, 0.05);
+      padding: 14px; box-sizing: border-box; color: #1f2937;
       line-height: 1.35 !important; letter-spacing: 0 !important;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
-      animation: yhnHbpIn 0.14s ease-out;
+      animation: yhnHbpIn 0.14s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .yhn-hbp *, .yhn-hbs * { box-sizing: border-box; letter-spacing: 0 !important; }
-    @keyframes yhnHbpIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
-    .yhn-hbp-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; line-height: 1.3 !important; }
-    .yhn-hbp-title { font-size: 13px; font-weight: 700; color: #111827; display: flex; align-items: center; gap: 6px; line-height: 1.3 !important; }
-    .yhn-hbp-sub { font-size: 11px; font-weight: 500; color: #64748b; }
-    .yhn-hbp-all { font-size: 11.5px !important; color: #0f766e !important; text-decoration: none !important; font-weight: 500; line-height: 1.3 !important; white-space: nowrap; }
-    .yhn-hbp-all:hover { text-decoration: underline !important; }
-    .yhn-hbp-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
-    .yhn-hbp-stat { background: rgba(13, 148, 136, 0.06); border-radius: 9px; padding: 8px 10px; }
+    @keyframes yhnHbpIn { from { opacity: 0; transform: translateY(-4px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    .yhn-hbp-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 11px; line-height: 1.3 !important; }
+    .yhn-hbp-title { font-size: 13px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 6px; line-height: 1.3 !important; }
+    .yhn-hbp-sub {
+      font-size: 10.5px; font-weight: 600; color: #0f766e;
+      background: rgba(13, 148, 136, 0.10); padding: 2px 6px; border-radius: 5px;
+    }
+    .yhn-hbp-all { font-size: 11.5px !important; color: #64748b !important; text-decoration: none !important; font-weight: 500; line-height: 1.3 !important; white-space: nowrap; transition: color 0.14s; }
+    .yhn-hbp-all:hover { color: #0f766e !important; }
+    .yhn-hbp-prog { margin-bottom: 11px; }
+    .yhn-hbp-prog-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #64748b; margin-bottom: 5px; font-variant-numeric: tabular-nums; }
+    .yhn-hbp-prog-meta b { color: #0f766e; font-weight: 700; }
+    .yhn-hbp-prog-track { height: 6px; border-radius: 999px; background: rgba(15, 23, 42, 0.07); overflow: hidden; }
+    .yhn-hbp-prog-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0d9488, #2dd4bf); }
+    .yhn-hbp-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 11px; }
+    .yhn-hbp-stat {
+      background: rgba(15, 23, 42, 0.03); border: 1px solid rgba(15, 23, 42, 0.045);
+      border-radius: 10px; padding: 9px 10px;
+    }
     .yhn-hbp-sl { font-size: 11px; color: #64748b; line-height: 1.3 !important; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .yhn-hbp-sv { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; color: #059669; line-height: 1.2 !important; }
-    .yhn-hbp-sv.is-out { color: #dc2626; }
+    .yhn-hbp-sv { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; color: #0f172a; line-height: 1.15 !important; }
+    .yhn-hbp-sv.is-accent { color: #0f766e; }
+    .yhn-hbp-sv.is-out { color: #e11d48; }
     .yhn-hbp-sn { font-size: 10.5px; color: #94a3b8; margin-top: 4px; line-height: 1.25 !important; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .yhn-hbp-list { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid rgba(15, 23, 42, 0.07); padding-top: 8px; }
-    .yhn-hbp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 2px; font-size: 12px; line-height: 1.3 !important; }
+    .yhn-hbp-rules {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
+      padding-top: 10px; border-top: 1px solid rgba(15, 23, 42, 0.06);
+    }
+    .yhn-hbp-rule {
+      background: rgba(15, 23, 42, 0.024); border-radius: 8px; padding: 6px 4px; text-align: center;
+    }
+    .yhn-hbp-rk { font-size: 10.5px; color: #64748b; line-height: 1.25 !important; }
+    .yhn-hbp-rv { font-size: 11px; font-weight: 600; color: #334155; font-variant-numeric: tabular-nums; margin-top: 2px; line-height: 1.25 !important; }
+    .yhn-hbp-rv em { font-style: normal; color: #94a3b8; font-weight: 400; margin: 0 2px; }
+    .yhn-hbp-list { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid rgba(15, 23, 42, 0.06); padding-top: 8px; }
+    .yhn-hbp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 4px; border-radius: 6px; font-size: 12px; line-height: 1.3 !important; transition: background 0.12s; }
+    .yhn-hbp-row:hover { background: rgba(15, 23, 42, 0.03); }
     .yhn-hbp-rl { min-width: 0; flex: 1; }
-    .yhn-hbp-act { color: #1f2937; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3 !important; }
+    .yhn-hbp-act { color: #1e293b; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3 !important; }
     .yhn-hbp-time { font-size: 10.5px; color: #94a3b8; font-variant-numeric: tabular-nums; line-height: 1.25 !important; margin-top: 2px; }
     .yhn-hbp-amt { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; flex-shrink: 0; line-height: 1.3 !important; }
-    .yhn-hbp-amt.is-in { color: #059669; }
-    .yhn-hbp-amt.is-out { color: #dc2626; }
+    .yhn-hbp-amt.is-in { color: #0f766e; }
+    .yhn-hbp-amt.is-out { color: #e11d48; }
     .yhn-hbp-empty { text-align: center; font-size: 12px; color: #94a3b8; padding: 12px 0; line-height: 1.4 !important; }
 
     .yhn-hbs-mask {
@@ -20268,11 +20291,18 @@ ${endNoticeStyle}</style>
       background: #18181b; border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7;
       box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
     }
-    html.yh-theme-dark .yhn-hbp-title, html.yh-theme-dark .yhn-hbp-act { color: #f4f4f5; }
-    html.yh-theme-dark .yhn-hbp-all { color: #2dd4bf !important; }
-    html.yh-theme-dark .yhn-hbp-stat { background: rgba(255, 255, 255, 0.05); }
-    html.yh-theme-dark .yhn-hbp-sv, html.yh-theme-dark .yhn-hbp-amt.is-in { color: #34d399; }
-    html.yh-theme-dark .yhn-hbp-sv.is-out, html.yh-theme-dark .yhn-hbp-amt.is-out { color: #f87171; }
+    html.yh-theme-dark .yhn-hbp-title, html.yh-theme-dark .yhn-hbp-act, html.yh-theme-dark .yhn-hbp-sv { color: #f4f4f5; }
+    html.yh-theme-dark .yhn-hbp-sub { background: rgba(45, 212, 191, 0.14); color: #2dd4bf; }
+    html.yh-theme-dark .yhn-hbp-all { color: #a1a1aa !important; }
+    html.yh-theme-dark .yhn-hbp-all:hover { color: #2dd4bf !important; }
+    html.yh-theme-dark .yhn-hbp-prog-meta b, html.yh-theme-dark .yhn-hbp-sv.is-accent, html.yh-theme-dark .yhn-hbp-amt.is-in { color: #2dd4bf; }
+    html.yh-theme-dark .yhn-hbp-prog-track { background: rgba(255, 255, 255, 0.09); }
+    html.yh-theme-dark .yhn-hbp-stat { background: rgba(255, 255, 255, 0.045); border-color: rgba(255, 255, 255, 0.06); }
+    html.yh-theme-dark .yhn-hbp-rules { border-top-color: rgba(255, 255, 255, 0.08); }
+    html.yh-theme-dark .yhn-hbp-rule { background: rgba(255, 255, 255, 0.035); }
+    html.yh-theme-dark .yhn-hbp-rv { color: #d4d4d8; }
+    html.yh-theme-dark .yhn-hbp-row:hover { background: rgba(255, 255, 255, 0.045); }
+    html.yh-theme-dark .yhn-hbp-sv.is-out, html.yh-theme-dark .yhn-hbp-amt.is-out { color: #fb7185; }
     html.yh-theme-dark .yhn-hbp-list { border-top-color: rgba(255, 255, 255, 0.08); }
     html.yh-theme-dark .yhn-hbs-btn.is-cancel { background: rgba(255, 255, 255, 0.09); color: #d4d4d8; }
     html.yh-theme-dark .yhn-wb { border-left-color: rgba(255, 255, 255, 0.09); }
@@ -20303,11 +20333,18 @@ ${endNoticeStyle}</style>
         background: #18181b; border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7;
         box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
       }
-      html.yh-theme-system .yhn-hbp-title, html.yh-theme-system .yhn-hbp-act { color: #f4f4f5; }
-      html.yh-theme-system .yhn-hbp-all { color: #2dd4bf !important; }
-      html.yh-theme-system .yhn-hbp-stat { background: rgba(255, 255, 255, 0.05); }
-      html.yh-theme-system .yhn-hbp-sv, html.yh-theme-system .yhn-hbp-amt.is-in { color: #34d399; }
-      html.yh-theme-system .yhn-hbp-sv.is-out, html.yh-theme-system .yhn-hbp-amt.is-out { color: #f87171; }
+      html.yh-theme-system .yhn-hbp-title, html.yh-theme-system .yhn-hbp-act, html.yh-theme-system .yhn-hbp-sv { color: #f4f4f5; }
+      html.yh-theme-system .yhn-hbp-sub { background: rgba(45, 212, 191, 0.14); color: #2dd4bf; }
+      html.yh-theme-system .yhn-hbp-all { color: #a1a1aa !important; }
+      html.yh-theme-system .yhn-hbp-all:hover { color: #2dd4bf !important; }
+      html.yh-theme-system .yhn-hbp-prog-meta b, html.yh-theme-system .yhn-hbp-sv.is-accent, html.yh-theme-system .yhn-hbp-amt.is-in { color: #2dd4bf; }
+      html.yh-theme-system .yhn-hbp-prog-track { background: rgba(255, 255, 255, 0.09); }
+      html.yh-theme-system .yhn-hbp-stat { background: rgba(255, 255, 255, 0.045); border-color: rgba(255, 255, 255, 0.06); }
+      html.yh-theme-system .yhn-hbp-rules { border-top-color: rgba(255, 255, 255, 0.08); }
+      html.yh-theme-system .yhn-hbp-rule { background: rgba(255, 255, 255, 0.035); }
+      html.yh-theme-system .yhn-hbp-rv { color: #d4d4d8; }
+      html.yh-theme-system .yhn-hbp-row:hover { background: rgba(255, 255, 255, 0.045); }
+      html.yh-theme-system .yhn-hbp-sv.is-out, html.yh-theme-system .yhn-hbp-amt.is-out { color: #fb7185; }
       html.yh-theme-system .yhn-hbp-list { border-top-color: rgba(255, 255, 255, 0.08); }
       html.yh-theme-system .yhn-hbs-btn.is-cancel { background: rgba(255, 255, 255, 0.09); color: #d4d4d8; }
       html.yh-theme-system .yhn-wb { border-left-color: rgba(255, 255, 255, 0.09); }
@@ -20668,7 +20705,7 @@ ${endNoticeStyle}</style>
       <div class="yhn-hbp-stats">
         <div class="yhn-hbp-stat">
           <div class="yhn-hbp-sl">今日收入</div>
-          <div class="yhn-hbp-sv">+${todayInNum.toLocaleString()}</div>
+          <div class="yhn-hbp-sv is-accent">+${todayInNum.toLocaleString()}</div>
           <div class="yhn-hbp-sn">${escHtml(todaySub)}</div>
         </div>
         <div class="yhn-hbp-stat">
@@ -20754,28 +20791,33 @@ ${endNoticeStyle}</style>
     const needExp = next ? Math.max(0, next.exp - expNum) : 0;
     const needReplies = Math.ceil(needExp / 10);
     const needPosts = Math.ceil(needExp / 50);
+    const pctNum = next ? Math.min(100, Math.max(0, Number(mf?.expPctNum) || ((expNum - cur.exp) / Math.max(1, next.exp - cur.exp) * 100))) : 100;
     return `
       <div class="yhn-hbp-hd">
-        <div class="yhn-hbp-title">升级进度估算 <span class="yhn-hbp-sub">${escHtml(cur.lv + '级 · ' + cur.title)}</span></div>
+        <div class="yhn-hbp-title">升级进度 <span class="yhn-hbp-sub">${escHtml(cur.lv + '级 · ' + cur.title)}</span></div>
         ${isSheet ? '' : `<a class="yhn-hbp-all" href="/bbs/tolvlinfo.aspx">等级规则 ↗</a>`}
       </div>
       ${next ? `
+        <div class="yhn-hbp-prog">
+          <div class="yhn-hbp-prog-meta"><span>${cur.lv}级 → ${next.lv}级「${escHtml(next.title)}」</span><b>${pctNum.toFixed(1)}%</b></div>
+          <div class="yhn-hbp-prog-track"><div class="yhn-hbp-prog-fill" style="width:${pctNum.toFixed(1)}%"></div></div>
+        </div>
         <div class="yhn-hbp-stats">
           <div class="yhn-hbp-stat">
-            <div class="yhn-hbp-sl">距 ${next.lv}级 · ${escHtml(next.title)}</div>
-            <div class="yhn-hbp-sv">差 ${needExp.toLocaleString()}</div>
-            <div class="yhn-hbp-sn">${expNum.toLocaleString()} / ${next.exp.toLocaleString()}</div>
+            <div class="yhn-hbp-sl">距离升级还差</div>
+            <div class="yhn-hbp-sv is-accent">${needExp.toLocaleString()}</div>
+            <div class="yhn-hbp-sn">${expNum.toLocaleString()} / ${next.exp.toLocaleString()} 经验</div>
           </div>
           <div class="yhn-hbp-stat">
             <div class="yhn-hbp-sl">按回帖 / 发帖折算</div>
             <div class="yhn-hbp-sv">${needReplies.toLocaleString()} 回</div>
-            <div class="yhn-hbp-sn">或发 ${needPosts.toLocaleString()} 帖（+50/帖）</div>
+            <div class="yhn-hbp-sn">或发 ${needPosts.toLocaleString()} 帖</div>
           </div>
         </div>
-        <div class="yhn-hbp-list">
-          <div class="yhn-hbp-row"><div class="yhn-hbp-rl"><div class="yhn-hbp-act">回帖奖励</div></div><div class="yhn-hbp-amt is-in">+10 经验 / +30 妖晶</div></div>
-          <div class="yhn-hbp-row"><div class="yhn-hbp-rl"><div class="yhn-hbp-act">发帖奖励</div></div><div class="yhn-hbp-amt is-in">+50 经验 / +100 妖晶</div></div>
-          <div class="yhn-hbp-row"><div class="yhn-hbp-rl"><div class="yhn-hbp-act">加精奖励</div></div><div class="yhn-hbp-amt is-in">+100 经验 / +200 妖晶</div></div>
+        <div class="yhn-hbp-rules">
+          <div class="yhn-hbp-rule"><div class="yhn-hbp-rk">回帖</div><div class="yhn-hbp-rv">+10<em>/</em>+30</div></div>
+          <div class="yhn-hbp-rule"><div class="yhn-hbp-rk">发帖</div><div class="yhn-hbp-rv">+50<em>/</em>+100</div></div>
+          <div class="yhn-hbp-rule"><div class="yhn-hbp-rk">加精</div><div class="yhn-hbp-rv">+100<em>/</em>+200</div></div>
         </div>
       ` : `<div class="yhn-hbp-empty">已达满级 ${cur.lv}级「${escHtml(cur.title)}」🎉</div>`}
     `;
@@ -21320,66 +21362,72 @@ ${endNoticeStyle}</style>
   gmAddStyle(`
     /* 妖友悬浮名片 */
     .yhn-uc-pop {
-      position: fixed; z-index: 2147483010; width: 300px;
-      background: rgba(255, 255, 255, 0.98); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(15, 23, 42, 0.09); border-radius: 14px;
-      box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
+      position: fixed; z-index: 2147483010; width: 304px;
+      background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid rgba(15, 23, 42, 0.08); border-radius: 14px;
+      box-shadow: 0 14px 36px -6px rgba(15, 23, 42, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.05);
       padding: 14px; box-sizing: border-box; color: #1f2937;
       line-height: 1.35 !important; letter-spacing: 0 !important;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
-      animation: yhnHbpIn 0.14s ease-out;
+      animation: yhnHbpIn 0.14s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .yhn-uc-pop * { box-sizing: border-box; letter-spacing: 0 !important; }
-    .yhn-uc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 11px; line-height: 1.3 !important; }
+    .yhn-uc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; line-height: 1.3 !important; }
     .yhn-uc-ava {
-      width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
+      width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
       display: inline-flex; align-items: center; justify-content: center;
       color: #fff; font-size: 16px; font-weight: 700; line-height: 1 !important;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
     }
     .yhn-uc-idwrap { min-width: 0; flex: 1; }
     .yhn-uc-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 1.3 !important; }
-    .yhn-uc-name { font-size: 14.5px; font-weight: 700; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .yhn-uc-uid { font-size: 11px; color: #64748b; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    .yhn-uc-name { font-size: 14.5px; font-weight: 700; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .yhn-uc-uid { font-size: 11px; color: #94a3b8; font-variant-numeric: tabular-nums; flex-shrink: 0; }
     .yhn-uc-sub { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 11.5px; color: #64748b; line-height: 1.25 !important; }
     .yhn-uc-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; background: #94a3b8; vertical-align: middle; margin-right: 2px; }
     .yhn-uc-dot.is-on { background: #10b981; box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22); }
     .yhn-uc-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 11px; }
-    .yhn-uc-cell { background: rgba(13, 148, 136, 0.06); border-radius: 9px; padding: 7px 4px; text-align: center; }
-    .yhn-uc-cv { font-size: 13px; font-weight: 700; color: #111827; font-variant-numeric: tabular-nums; line-height: 1.25 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .yhn-uc-cell { background: rgba(15, 23, 42, 0.03); border: 1px solid rgba(15, 23, 42, 0.045); border-radius: 9px; padding: 7px 4px; text-align: center; }
+    .yhn-uc-cv { font-size: 13px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; line-height: 1.25 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .yhn-uc-ck { font-size: 10.5px; color: #64748b; margin-top: 2px; line-height: 1.2 !important; }
-    .yhn-uc-logs { border-top: 1px solid rgba(15, 23, 42, 0.07); padding-top: 8px; margin-bottom: 11px; display: flex; flex-direction: column; gap: 2px; }
+    .yhn-uc-logs { border-top: 1px solid rgba(15, 23, 42, 0.06); padding-top: 8px; margin-bottom: 11px; display: flex; flex-direction: column; gap: 2px; }
     .yhn-uc-log-hd { font-size: 10.5px; color: #94a3b8; font-weight: 600; margin-bottom: 3px; line-height: 1.2 !important; }
     .yhn-uc-log-a {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       font-size: 12px; line-height: 1.4 !important; color: #334155 !important; text-decoration: none !important;
-      padding: 4px 6px; border-radius: 6px; transition: background 0.12s;
+      padding: 4px 6px; border-radius: 6px; transition: background 0.12s, color 0.12s;
     }
-    .yhn-uc-log-a:hover { background: rgba(13, 148, 136, 0.08); color: #0f766e !important; }
+    .yhn-uc-log-a:hover { background: rgba(15, 23, 42, 0.04); color: #0f766e !important; }
     .yhn-uc-log-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .yhn-uc-log-m { font-size: 10.5px; color: #94a3b8; flex-shrink: 0; }
-    .yhn-uc-acts-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
-    .yhn-uc-acts-sub { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-    .yhn-uc-btn {
-      width: 100%; height: 30px; padding: 0 8px; border-radius: 8px; line-height: 1 !important;
-      border: 1px solid rgba(15, 23, 42, 0.09); background: #f8fafc; color: #334155 !important;
-      font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none !important;
-      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-      font-family: inherit; transition: background 0.14s, border-color 0.14s; white-space: nowrap;
+    .yhn-uc-acts-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-bottom: 8px; }
+    .yhn-uc-acts-sub {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+      padding-top: 8px; border-top: 1px solid rgba(15, 23, 42, 0.06);
     }
-    .yhn-uc-btn.is-ghost { background: transparent; border-color: rgba(15, 23, 42, 0.08); font-weight: 500; font-size: 11.5px; height: 28px; color: #475569 !important; }
-    .yhn-uc-btn:hover { background: rgba(13, 148, 136, 0.10); border-color: rgba(13, 148, 136, 0.25); color: #0f766e !important; }
+    .yhn-uc-btn {
+      width: 100%; height: 32px; padding: 0 8px; border-radius: 9px; line-height: 1 !important;
+      border: 1px solid rgba(15, 23, 42, 0.09); background: #f8fafc; color: #1e293b !important;
+      font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none !important;
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      font-family: inherit; transition: background 0.14s, border-color 0.14s, color 0.14s; white-space: nowrap;
+    }
+    .yhn-uc-btn.is-ghost { background: transparent; border-color: transparent; font-weight: 500; font-size: 11.5px; height: 26px; border-radius: 7px; color: #64748b !important; }
+    .yhn-uc-btn:hover { background: rgba(15, 23, 42, 0.05); border-color: rgba(15, 23, 42, 0.12); color: #0f766e !important; }
+    .yhn-uc-btn.is-ghost:hover { background: rgba(15, 23, 42, 0.045); border-color: transparent; color: #0f766e !important; }
     .yhn-uc-btn.is-primary { background: #0d9488; border-color: #0d9488; color: #ffffff !important; }
-    .yhn-uc-btn.is-primary:hover { background: #0f766e; }
+    .yhn-uc-btn.is-primary:hover { background: #0f766e; border-color: #0f766e; color: #ffffff !important; }
 
     /* 暗色适配 */
-    html.yh-theme-dark .yhn-uc-pop { background: #18181b; border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7; }
+    html.yh-theme-dark .yhn-uc-pop { background: rgba(24, 24, 27, 0.96); border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); }
     html.yh-theme-dark .yhn-uc-name, html.yh-theme-dark .yhn-uc-cv { color: #f4f4f5; }
-    html.yh-theme-dark .yhn-uc-cell { background: rgba(255, 255, 255, 0.05); }
-    html.yh-theme-dark .yhn-uc-logs { border-top-color: rgba(255, 255, 255, 0.08); }
+    html.yh-theme-dark .yhn-uc-cell { background: rgba(255, 255, 255, 0.045); border-color: rgba(255, 255, 255, 0.06); }
+    html.yh-theme-dark .yhn-uc-logs, html.yh-theme-dark .yhn-uc-acts-sub { border-top-color: rgba(255, 255, 255, 0.08); }
     html.yh-theme-dark .yhn-uc-log-a { color: #d4d4d8 !important; }
-    html.yh-theme-dark .yhn-uc-log-a:hover { background: rgba(255, 255, 255, 0.07); color: #2dd4bf !important; }
+    html.yh-theme-dark .yhn-uc-log-a:hover { background: rgba(255, 255, 255, 0.06); color: #2dd4bf !important; }
     html.yh-theme-dark .yhn-uc-btn { background: #27272a; border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7 !important; }
-    html.yh-theme-dark .yhn-uc-btn.is-ghost { background: transparent; border-color: rgba(255, 255, 255, 0.09); color: #a1a1aa !important; }
+    html.yh-theme-dark .yhn-uc-btn.is-ghost { background: transparent; border-color: transparent; color: #a1a1aa !important; }
+    html.yh-theme-dark .yhn-uc-btn.is-ghost:hover { background: rgba(255, 255, 255, 0.07); color: #2dd4bf !important; }
     html.yh-theme-dark .yhn-uc-btn.is-primary { background: #0d9488; border-color: #0d9488; color: #ffffff !important; }
 
     /* 长按/划词精准复制隔离：避免选区误带入用户名、楼层号、按钮等干扰元素 */
