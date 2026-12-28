@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.33
+// @version      1.11.16-beta.34
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.33';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.34';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -20046,35 +20046,37 @@ ${endNoticeStyle}</style>
 
     /* 妖晶收支明细：PC 悬浮卡片 & 移动端底部抽屉 */
     .yhn-hbp {
-      position: fixed; z-index: 2147483000; width: 276px;
-      background: rgba(255, 255, 255, 0.98); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-      border: 1px solid rgba(15, 23, 42, 0.10); border-radius: 12px;
-      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
-      padding: 12px; box-sizing: border-box; color: #1f2937;
+      position: fixed; z-index: 2147483000; width: 304px;
+      background: rgba(255, 255, 255, 0.98); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(15, 23, 42, 0.09); border-radius: 13px;
+      box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05);
+      padding: 13px 14px; box-sizing: border-box; color: #1f2937;
+      line-height: 1.35 !important; letter-spacing: 0 !important;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
       animation: yhnHbpIn 0.14s ease-out;
     }
+    .yhn-hbp *, .yhn-hbs * { box-sizing: border-box; letter-spacing: 0 !important; }
     @keyframes yhnHbpIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
-    .yhn-hbp-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-    .yhn-hbp-title { font-size: 13px; font-weight: 700; color: #111827; display: flex; align-items: center; gap: 6px; }
+    .yhn-hbp-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; line-height: 1.3 !important; }
+    .yhn-hbp-title { font-size: 13px; font-weight: 700; color: #111827; display: flex; align-items: center; gap: 6px; line-height: 1.3 !important; }
     .yhn-hbp-sub { font-size: 11px; font-weight: 500; color: #64748b; }
-    .yhn-hbp-all { font-size: 11.5px !important; color: #0f766e !important; text-decoration: none !important; font-weight: 500; }
+    .yhn-hbp-all { font-size: 11.5px !important; color: #0f766e !important; text-decoration: none !important; font-weight: 500; line-height: 1.3 !important; white-space: nowrap; }
     .yhn-hbp-all:hover { text-decoration: underline !important; }
     .yhn-hbp-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
-    .yhn-hbp-stat { background: rgba(13, 148, 136, 0.06); border-radius: 8px; padding: 7px 9px; }
-    .yhn-hbp-sl { font-size: 10.5px; color: #64748b; margin-bottom: 2px; }
-    .yhn-hbp-sv { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: #059669; line-height: 1.2; }
+    .yhn-hbp-stat { background: rgba(13, 148, 136, 0.06); border-radius: 9px; padding: 8px 10px; }
+    .yhn-hbp-sl { font-size: 11px; color: #64748b; line-height: 1.3 !important; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .yhn-hbp-sv { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; color: #059669; line-height: 1.2 !important; }
     .yhn-hbp-sv.is-out { color: #dc2626; }
-    .yhn-hbp-sn { font-size: 10px; color: #94a3b8; margin-top: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .yhn-hbp-list { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid rgba(15, 23, 42, 0.07); padding-top: 8px; }
-    .yhn-hbp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px; font-size: 12px; }
+    .yhn-hbp-sn { font-size: 10.5px; color: #94a3b8; margin-top: 4px; line-height: 1.25 !important; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .yhn-hbp-list { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid rgba(15, 23, 42, 0.07); padding-top: 8px; }
+    .yhn-hbp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 2px; font-size: 12px; line-height: 1.3 !important; }
     .yhn-hbp-rl { min-width: 0; flex: 1; }
-    .yhn-hbp-act { color: #1f2937; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
-    .yhn-hbp-time { font-size: 10.5px; color: #94a3b8; font-variant-numeric: tabular-nums; line-height: 1.2; margin-top: 1px; }
-    .yhn-hbp-amt { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    .yhn-hbp-act { color: #1f2937; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3 !important; }
+    .yhn-hbp-time { font-size: 10.5px; color: #94a3b8; font-variant-numeric: tabular-nums; line-height: 1.25 !important; margin-top: 2px; }
+    .yhn-hbp-amt { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; flex-shrink: 0; line-height: 1.3 !important; }
     .yhn-hbp-amt.is-in { color: #059669; }
     .yhn-hbp-amt.is-out { color: #dc2626; }
-    .yhn-hbp-empty { text-align: center; font-size: 12px; color: #94a3b8; padding: 10px 0; }
+    .yhn-hbp-empty { text-align: center; font-size: 12px; color: #94a3b8; padding: 12px 0; line-height: 1.4 !important; }
 
     .yhn-hbs-mask {
       position: fixed; inset: 0; z-index: 2147483001; background: rgba(15, 23, 42, 0.42);
@@ -20086,6 +20088,7 @@ ${endNoticeStyle}</style>
       width: 100%; max-width: 480px; background: #ffffff; color: #1f2937;
       border-radius: 16px 16px 0 0; padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px));
       box-shadow: 0 -8px 30px rgba(15, 23, 42, 0.18); box-sizing: border-box;
+      line-height: 1.35 !important; letter-spacing: 0 !important;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
       animation: yhnHbsUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     }
@@ -20617,7 +20620,7 @@ ${endNoticeStyle}</style>
     const href = anchorEl.getAttribute('href') || '/bbs/banklist.aspx';
     pop.innerHTML = buildHomeBankDetailHtml(homeDashState.bank, href, false);
     const rect = anchorEl.getBoundingClientRect();
-    const popW = 276;
+    const popW = 304;
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
     pop.style.left = `${Math.round(left)}px`;
     pop.style.top = `${Math.round(rect.bottom + 8)}px`;
@@ -20672,9 +20675,9 @@ ${endNoticeStyle}</style>
       ${next ? `
         <div class="yhn-hbp-stats">
           <div class="yhn-hbp-stat">
-            <div class="yhn-hbp-sl">距离 ${next.lv}级「${escHtml(next.title)}」</div>
+            <div class="yhn-hbp-sl">距 ${next.lv}级 · ${escHtml(next.title)}</div>
             <div class="yhn-hbp-sv">差 ${needExp.toLocaleString()}</div>
-            <div class="yhn-hbp-sn">当前 ${expNum.toLocaleString()} / ${next.exp.toLocaleString()}</div>
+            <div class="yhn-hbp-sn">${expNum.toLocaleString()} / ${next.exp.toLocaleString()}</div>
           </div>
           <div class="yhn-hbp-stat">
             <div class="yhn-hbp-sl">按回帖 / 发帖折算</div>
@@ -20705,7 +20708,7 @@ ${endNoticeStyle}</style>
     }
     pop.innerHTML = buildHomeExpDetailHtml(homeDashState.myfile, false);
     const rect = anchorEl.getBoundingClientRect();
-    const popW = 276;
+    const popW = 304;
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
     pop.style.left = `${Math.round(left)}px`;
     pop.style.top = `${Math.round(rect.bottom + 8)}px`;
@@ -21180,7 +21183,6 @@ ${endNoticeStyle}</style>
           <a href="${escHtml(myRepliesUrl)}">我的回帖</a>
           <a href="${escHtml(mySpaceUrl)}">个人空间</a>
           <a href="/bbs/FriendList.aspx?friendtype=0">好友列表</a>
-          <a href="javascript:void(0)" data-open-fav-search="1">搜索收藏</a>
         </div>
       </span>
       <a class="yhn-dock-item yhn-dock-pc-only${isPost ? ' active' : ''}" href="/wapindex.aspx?classid=206">发帖</a>
@@ -21210,7 +21212,6 @@ ${endNoticeStyle}</style>
             <a href="${escHtml(myRepliesUrl)}">我的回帖</a>
             <a href="/bbs/messagelist.aspx?types=0" data-dock-inbox="1">站内信箱</a>
             <a href="${escHtml(mySpaceUrl)}">个人空间</a>
-            <a href="javascript:void(0)" data-open-fav-search="1">搜索收藏</a>
             <a href="/wapindex.aspx?classid=206">发表新帖</a>
             <a href="javascript:void(0)" data-dock-setting="1">⚙ 脚本设置</a>
           </div>
@@ -21228,128 +21229,71 @@ ${endNoticeStyle}</style>
     updateDockInboxBadge(detectPageInboxUnread());
   }
 
-  // ==================== 妖友悬浮名片（PC 悬停 / 手机底部抽屉） & 收藏夹极速搜索 ====================
+  // ==================== 妖友悬浮名片（PC 悬停 / 手机底部抽屉） ====================
   gmAddStyle(`
     /* 妖友悬浮名片 */
     .yhn-uc-pop {
-      position: fixed; z-index: 2147483010; width: 292px;
+      position: fixed; z-index: 2147483010; width: 300px;
       background: rgba(255, 255, 255, 0.98); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(15, 23, 42, 0.10); border-radius: 14px;
+      border: 1px solid rgba(15, 23, 42, 0.09); border-radius: 14px;
       box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
-      padding: 13px; box-sizing: border-box; color: #1f2937;
+      padding: 14px; box-sizing: border-box; color: #1f2937;
+      line-height: 1.35 !important; letter-spacing: 0 !important;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
       animation: yhnHbpIn 0.14s ease-out;
     }
-    .yhn-uc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .yhn-uc-pop * { box-sizing: border-box; letter-spacing: 0 !important; }
+    .yhn-uc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 11px; line-height: 1.3 !important; }
     .yhn-uc-ava {
       width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
       display: inline-flex; align-items: center; justify-content: center;
-      color: #fff; font-size: 16px; font-weight: 700;
+      color: #fff; font-size: 16px; font-weight: 700; line-height: 1 !important;
     }
     .yhn-uc-idwrap { min-width: 0; flex: 1; }
-    .yhn-uc-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .yhn-uc-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 1.3 !important; }
     .yhn-uc-name { font-size: 14.5px; font-weight: 700; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .yhn-uc-uid { font-size: 11px; color: #64748b; font-variant-numeric: tabular-nums; flex-shrink: 0; }
-    .yhn-uc-sub { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 11px; color: #64748b; flex-wrap: wrap; }
-    .yhn-uc-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; background: #94a3b8; }
+    .yhn-uc-sub { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 11.5px; color: #64748b; line-height: 1.25 !important; }
+    .yhn-uc-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; background: #94a3b8; vertical-align: middle; margin-right: 2px; }
     .yhn-uc-dot.is-on { background: #10b981; box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22); }
-    .yhn-uc-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
-    .yhn-uc-cell { background: rgba(13, 148, 136, 0.06); border-radius: 8px; padding: 6px 4px; text-align: center; }
-    .yhn-uc-cv { font-size: 12.5px; font-weight: 700; color: #111827; font-variant-numeric: tabular-nums; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .yhn-uc-ck { font-size: 10px; color: #64748b; margin-top: 1px; }
-    .yhn-uc-logs { border-top: 1px solid rgba(15, 23, 42, 0.07); padding-top: 8px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 4px; }
-    .yhn-uc-log-hd { font-size: 10.5px; color: #94a3b8; font-weight: 600; margin-bottom: 1px; }
+    .yhn-uc-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 11px; }
+    .yhn-uc-cell { background: rgba(13, 148, 136, 0.06); border-radius: 9px; padding: 7px 4px; text-align: center; }
+    .yhn-uc-cv { font-size: 13px; font-weight: 700; color: #111827; font-variant-numeric: tabular-nums; line-height: 1.25 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .yhn-uc-ck { font-size: 10.5px; color: #64748b; margin-top: 2px; line-height: 1.2 !important; }
+    .yhn-uc-logs { border-top: 1px solid rgba(15, 23, 42, 0.07); padding-top: 8px; margin-bottom: 11px; display: flex; flex-direction: column; gap: 2px; }
+    .yhn-uc-log-hd { font-size: 10.5px; color: #94a3b8; font-weight: 600; margin-bottom: 3px; line-height: 1.2 !important; }
     .yhn-uc-log-a {
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      font-size: 12px; color: #334155 !important; text-decoration: none !important;
-      padding: 3px 5px; border-radius: 6px; transition: background 0.12s;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px; line-height: 1.4 !important; color: #334155 !important; text-decoration: none !important;
+      padding: 4px 6px; border-radius: 6px; transition: background 0.12s;
     }
     .yhn-uc-log-a:hover { background: rgba(13, 148, 136, 0.08); color: #0f766e !important; }
     .yhn-uc-log-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .yhn-uc-log-m { font-size: 10.5px; color: #94a3b8; flex-shrink: 0; }
-    .yhn-uc-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+    .yhn-uc-acts-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
+    .yhn-uc-acts-sub { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
     .yhn-uc-btn {
-      flex: 1 1 auto; min-width: 60px; height: 29px; padding: 0 8px; border-radius: 8px;
-      border: 1px solid rgba(15, 23, 42, 0.10); background: #f8fafc; color: #334155 !important;
+      width: 100%; height: 30px; padding: 0 8px; border-radius: 8px; line-height: 1 !important;
+      border: 1px solid rgba(15, 23, 42, 0.09); background: #f8fafc; color: #334155 !important;
       font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none !important;
       display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-      font-family: inherit; transition: background 0.14s, border-color 0.14s;
+      font-family: inherit; transition: background 0.14s, border-color 0.14s; white-space: nowrap;
     }
+    .yhn-uc-btn.is-ghost { background: transparent; border-color: rgba(15, 23, 42, 0.08); font-weight: 500; font-size: 11.5px; height: 28px; color: #475569 !important; }
     .yhn-uc-btn:hover { background: rgba(13, 148, 136, 0.10); border-color: rgba(13, 148, 136, 0.25); color: #0f766e !important; }
     .yhn-uc-btn.is-primary { background: #0d9488; border-color: #0d9488; color: #ffffff !important; }
     .yhn-uc-btn.is-primary:hover { background: #0f766e; }
 
-    /* 收藏夹极速搜索弹窗 & 收藏页内嵌栏 */
-    .yhn-favs-inline {
-      display: flex; align-items: center; gap: 8px; margin: 10px 12px; padding: 8px 12px;
-      background: rgba(13, 148, 136, 0.07); border: 1px solid rgba(13, 148, 136, 0.18);
-      border-radius: 10px; cursor: pointer; color: #0f766e; font-size: 13px; font-weight: 600;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
-    }
-    .yhn-favs-inline:hover { background: rgba(13, 148, 136, 0.12); }
-    .yhn-favs-inline span { margin-left: auto; font-size: 11.5px; font-weight: 400; opacity: 0.8; }
-    .yhn-favs-mask {
-      position: fixed; inset: 0; z-index: 2147483020; background: rgba(15, 23, 42, 0.48);
-      display: flex; align-items: center; justify-content: center; padding: 14px; box-sizing: border-box;
-      animation: yhnHbsFade 0.15s ease-out;
-    }
-    .yhn-favs-box {
-      width: 100%; max-width: 560px; max-height: 82vh; background: #ffffff; color: #1f2937;
-      border-radius: 16px; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
-      display: flex; flex-direction: column; overflow: hidden;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
-    }
-    .yhn-favs-hd { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid rgba(15, 23, 42, 0.08); }
-    .yhn-favs-input {
-      flex: 1; min-width: 0; height: 36px; border: 1px solid rgba(15, 23, 42, 0.12); border-radius: 10px;
-      padding: 0 12px; font-size: 14px; background: #f8fafc; color: #111827; outline: none; font-family: inherit;
-    }
-    .yhn-favs-input:focus { border-color: #0d9488; background: #ffffff; }
-    .yhn-favs-act {
-      height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(15, 23, 42, 0.10);
-      background: #f8fafc; color: #475569; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; font-family: inherit;
-    }
-    .yhn-favs-act:hover { background: rgba(13, 148, 136, 0.10); color: #0f766e; }
-    .yhn-favs-cats { display: flex; align-items: center; gap: 6px; padding: 8px 14px; overflow-x: auto; border-bottom: 1px solid rgba(15, 23, 42, 0.06); scrollbar-width: none; }
-    .yhn-favs-cats::-webkit-scrollbar { display: none; }
-    .yhn-favs-cat {
-      border: none; background: rgba(100, 116, 139, 0.10); color: #475569; font-size: 12px; font-weight: 500;
-      padding: 4px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; font-family: inherit;
-    }
-    .yhn-favs-cat.is-active { background: #0d9488; color: #ffffff; font-weight: 600; }
-    .yhn-favs-status { padding: 6px 14px; font-size: 11.5px; color: #64748b; background: rgba(15, 23, 42, 0.02); border-bottom: 1px solid rgba(15, 23, 42, 0.05); display: flex; justify-content: space-between; align-items: center; }
-    .yhn-favs-list { flex: 1; overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
-    .yhn-favs-row {
-      display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 9px;
-      text-decoration: none !important; color: #1f2937 !important; transition: background 0.12s;
-    }
-    .yhn-favs-row:hover { background: rgba(13, 148, 136, 0.08); }
-    .yhn-favs-rt { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .yhn-favs-rt mark { background: rgba(250, 204, 21, 0.42); color: inherit; border-radius: 3px; padding: 0 2px; }
-    .yhn-favs-rc { font-size: 10.5px; padding: 1px 6px; border-radius: 4px; background: rgba(13, 148, 136, 0.10); color: #0f766e; flex-shrink: 0; }
-    .yhn-favs-rd { font-size: 11px; color: #94a3b8; font-variant-numeric: tabular-nums; flex-shrink: 0; }
-
     /* 暗色适配 */
-    html.yh-theme-dark .yhn-uc-pop, html.yh-theme-dark .yhn-favs-box { background: #18181b; border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7; }
+    html.yh-theme-dark .yhn-uc-pop { background: #18181b; border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7; }
     html.yh-theme-dark .yhn-uc-name, html.yh-theme-dark .yhn-uc-cv { color: #f4f4f5; }
     html.yh-theme-dark .yhn-uc-cell { background: rgba(255, 255, 255, 0.05); }
     html.yh-theme-dark .yhn-uc-logs { border-top-color: rgba(255, 255, 255, 0.08); }
     html.yh-theme-dark .yhn-uc-log-a { color: #d4d4d8 !important; }
     html.yh-theme-dark .yhn-uc-log-a:hover { background: rgba(255, 255, 255, 0.07); color: #2dd4bf !important; }
-    html.yh-theme-dark .yhn-uc-btn, html.yh-theme-dark .yhn-favs-act { background: #27272a; border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7 !important; }
+    html.yh-theme-dark .yhn-uc-btn { background: #27272a; border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7 !important; }
+    html.yh-theme-dark .yhn-uc-btn.is-ghost { background: transparent; border-color: rgba(255, 255, 255, 0.09); color: #a1a1aa !important; }
     html.yh-theme-dark .yhn-uc-btn.is-primary { background: #0d9488; border-color: #0d9488; color: #ffffff !important; }
-    html.yh-theme-dark .yhn-favs-inline { background: rgba(45, 212, 191, 0.10); border-color: rgba(45, 212, 191, 0.24); color: #2dd4bf; }
-    html.yh-theme-dark .yhn-favs-hd, html.yh-theme-dark .yhn-favs-cats, html.yh-theme-dark .yhn-favs-status { border-color: rgba(255, 255, 255, 0.08); }
-    html.yh-theme-dark .yhn-favs-input { background: #27272a; border-color: rgba(255, 255, 255, 0.12); color: #f4f4f5; }
-    html.yh-theme-dark .yhn-favs-cat { background: rgba(255, 255, 255, 0.08); color: #a1a1aa; }
-    html.yh-theme-dark .yhn-favs-cat.is-active { background: #0d9488; color: #ffffff; }
-    html.yh-theme-dark .yhn-favs-row { color: #e4e4e7 !important; }
-    html.yh-theme-dark .yhn-favs-row:hover { background: rgba(255, 255, 255, 0.06); }
-    html.yh-theme-dark .yhn-favs-rc { background: rgba(45, 212, 191, 0.16); color: #2dd4bf; }
-    @media (max-width: 680px) {
-      .yhn-favs-mask { align-items: flex-end; padding: 0; }
-      .yhn-favs-box { max-width: none; max-height: 86vh; border-radius: 16px 16px 0 0; }
-    }
   `);
 
   // ---- 妖友悬浮名片实现 ----
@@ -21439,14 +21383,16 @@ ${endNoticeStyle}</style>
         <div class="yhn-uc-cell"><div class="yhn-uc-cv">${escHtml(d.replies)}</div><div class="yhn-uc-ck">回复</div></div>
       </div>
       ${logsHtml}
-      <div class="yhn-uc-acts">
+      <div class="yhn-uc-acts-main" style="${(!canFilter || !state.user.isLogin) ? 'grid-template-columns:1fr;' : ''}">
         ${canFilter ? `<button type="button" class="yhn-uc-btn is-primary" data-uc-filter="${escHtml(uid)}" data-uc-name="${escHtml(dispName)}">只看TA</button>` : ''}
         ${state.user.isLogin ? `<button type="button" class="yhn-uc-btn" data-uc-msg="${escHtml(uid)}">发私信</button>` : ''}
-        <a class="yhn-uc-btn" href="/bbs/book_re_my.aspx?action=class&touserid=${escHtml(uid)}" target="_blank">TA的回复</a>
-        ${state.config.openTag ? `<button type="button" class="yhn-uc-btn" data-uc-tag="${escHtml(uid)}" data-uc-name="${escHtml(dispName)}">+标签</button>` : ''}
-        <a class="yhn-uc-btn" href="/bbs/userinfo.aspx?touserid=${escHtml(uid)}" target="_blank">空间 ↗</a>
-        ${isSheet ? `<button type="button" class="yhn-uc-btn" data-uc-close="1">关闭</button>` : ''}
       </div>
+      <div class="yhn-uc-acts-sub" style="${!state.config.openTag ? 'grid-template-columns:repeat(2,minmax(0,1fr));' : ''}">
+        <a class="yhn-uc-btn is-ghost" href="/bbs/book_re_my.aspx?action=class&touserid=${escHtml(uid)}" target="_blank">TA的回复</a>
+        ${state.config.openTag ? `<button type="button" class="yhn-uc-btn is-ghost" data-uc-tag="${escHtml(uid)}" data-uc-name="${escHtml(dispName)}">+标签</button>` : ''}
+        <a class="yhn-uc-btn is-ghost" href="/bbs/userinfo.aspx?touserid=${escHtml(uid)}" target="_blank">空间 ↗</a>
+      </div>
+      ${isSheet ? `<button type="button" class="yhn-uc-btn" style="margin-top:8px;height:34px;" data-uc-close="1">关闭</button>` : ''}
     `;
   }
 
@@ -21597,249 +21543,6 @@ ${endNoticeStyle}</style>
     });
   }
 
-  // ---- 收藏夹极速搜索实现 ----
-  const FAV_INDEX_CACHE_KEY = STORAGE_PREFIX + 'fav-index-v1';
-  const favSearchState = {
-    items: [],
-    cats: ['全部'],
-    syncedAt: 0,
-    syncing: false,
-    progressText: '',
-    query: '',
-    curCat: '全部'
-  };
-
-  function loadFavIndexCache() {
-    try {
-      const raw = localStorage.getItem(FAV_INDEX_CACHE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.items)) {
-        favSearchState.items = parsed.items;
-        favSearchState.cats = Array.isArray(parsed.cats) && parsed.cats.length ? parsed.cats : ['全部'];
-        favSearchState.syncedAt = Number(parsed.syncedAt) || 0;
-      }
-    } catch (_) {}
-  }
-
-  function saveFavIndexCache() {
-    try {
-      localStorage.setItem(FAV_INDEX_CACHE_KEY, JSON.stringify({
-        syncedAt: favSearchState.syncedAt,
-        cats: favSearchState.cats,
-        items: favSearchState.items
-      }));
-    } catch (_) {}
-  }
-
-  function parseFavPageDoc(doc) {
-    const items = [];
-    const seen = new Set();
-    const cats = [];
-    doc.querySelectorAll('a[href*="favlist.aspx?favtypeid="]').forEach((a) => {
-      const txt = (a.textContent || '').replace(/\d+\s*$/, '').trim();
-      if (txt && !cats.includes(txt)) cats.push(txt);
-    });
-    doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
-      const href = a.getAttribute('href') || '';
-      const title = (a.textContent || '').replace(/\s+/g, ' ').trim();
-      if (!title || seen.has(href)) return;
-      seen.add(href);
-      const row = a.closest('li, .fav-item, .listdata, .line1, .line2, div') || a.parentElement;
-      const rowTxt = (row?.textContent || '').replace(/\s+/g, ' ').trim();
-      const dateM = rowTxt.match(/(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}|\d{2}-\d{2}\s+\d{2}:\d{2})/);
-      let cat = '';
-      if (row) {
-        const badge = row.querySelector('.fav-cat, .fav-tag, .badge, .tag');
-        if (badge) cat = (badge.textContent || '').trim();
-        else if (dateM) {
-          const afterDate = rowTxt.slice(rowTxt.indexOf(dateM[1]) + dateM[1].length).trim();
-          if (afterDate && afterDate.length <= 16) cat = afterDate;
-        }
-      }
-      items.push({ title, href, date: dateM ? dateM[1].slice(0, 10) : '', cat: cat || '未分类' });
-    });
-    const pageM = (doc.body?.textContent || '').match(/第\s*\d+\s*\/\s*(\d+)\s*页/);
-    const totalPages = pageM ? Math.max(1, Number(pageM[1]) || 1) : 1;
-    return { items, cats, totalPages };
-  }
-
-  function renderFavSearchModalBody() {
-    const box = document.getElementById('yhn-favs-box');
-    if (!box) return;
-    const catsEl = box.querySelector('.yhn-favs-cats');
-    if (catsEl) {
-      catsEl.innerHTML = favSearchState.cats.map((c) =>
-        `<button type="button" class="yhn-favs-cat ${favSearchState.curCat === c ? 'is-active' : ''}" data-favs-cat="${escHtml(c)}">${escHtml(c)}</button>`
-      ).join('');
-    }
-    const q = favSearchState.query.trim().toLowerCase();
-    const filtered = favSearchState.items.filter((it) => {
-      if (favSearchState.curCat !== '全部' && it.cat !== favSearchState.curCat) return false;
-      if (q && !it.title.toLowerCase().includes(q) && !it.cat.toLowerCase().includes(q)) return false;
-      return true;
-    });
-    const statusEl = box.querySelector('.yhn-favs-status');
-    if (statusEl) {
-      const left = favSearchState.syncing
-        ? favSearchState.progressText
-        : `共索引 ${favSearchState.items.length} 条，当前匹配 ${filtered.length} 条`;
-      statusEl.innerHTML = `<span>${escHtml(left)}</span>`;
-    }
-    const listEl = box.querySelector('.yhn-favs-list');
-    if (!listEl) return;
-    if (!filtered.length) {
-      listEl.innerHTML = `<div class="yhn-hbp-empty" style="padding:28px 0">${favSearchState.syncing ? '正在拉取收藏夹索引...' : '没有找到匹配的收藏'}</div>`;
-      return;
-    }
-    const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const hl = (txt) => {
-      if (!q) return escHtml(txt);
-      try {
-        return escHtml(txt).replace(new RegExp(`(${escRe(escHtml(q))})`, 'gi'), '<mark>$1</mark>');
-      } catch (_) { return escHtml(txt); }
-    };
-    listEl.innerHTML = filtered.slice(0, 120).map((it) => `
-      <a class="yhn-favs-row" href="${escHtml(it.href)}" data-favs-open="1">
-        <span class="yhn-favs-rt">${hl(it.title)}</span>
-        ${it.cat && it.cat !== '未分类' ? `<span class="yhn-favs-rc">${escHtml(it.cat)}</span>` : ''}
-        ${it.date ? `<span class="yhn-favs-rd">${escHtml(it.date)}</span>` : ''}
-      </a>
-    `).join('');
-  }
-
-  async function syncFavSearchIndex(force = false) {
-    if (favSearchState.syncing) return;
-    if (!force && favSearchState.items.length && (Date.now() - favSearchState.syncedAt < 43200000)) return;
-    favSearchState.syncing = true;
-    favSearchState.progressText = '正在读取第 1 页...';
-    renderFavSearchModalBody();
-    try {
-      const r1 = await fetch('/bbs/favlist.aspx?page=1', { credentials: 'same-origin' });
-      const d1 = parseHtmlToDoc(await r1.text());
-      const p1 = parseFavPageDoc(d1);
-      const map = new Map();
-      p1.items.forEach((it) => map.set(it.href, it));
-      const catSet = new Set(['全部', ...p1.cats, '未分类']);
-      favSearchState.items = Array.from(map.values());
-      favSearchState.cats = Array.from(catSet);
-      const total = Math.min(p1.totalPages, 50);
-      favSearchState.progressText = `正在索引收藏夹 1 / ${total} 页...`;
-      renderFavSearchModalBody();
-      for (let p = 2; p <= total; p += 3) {
-        const batch = [];
-        for (let k = p; k < p + 3 && k <= total; k++) batch.push(k);
-        const resList = await Promise.allSettled(
-          batch.map((n) => fetch(`/bbs/favlist.aspx?page=${n}`, { credentials: 'same-origin' }).then((r) => r.text()))
-        );
-        resList.forEach((r) => {
-          if (r.status === 'fulfilled') {
-            const parsed = parseFavPageDoc(parseHtmlToDoc(r.value));
-            parsed.items.forEach((it) => {
-              map.set(it.href, it);
-              if (it.cat) catSet.add(it.cat);
-            });
-          }
-        });
-        favSearchState.items = Array.from(map.values());
-        favSearchState.cats = Array.from(catSet);
-        favSearchState.progressText = `正在索引收藏夹 ${Math.min(p + 2, total)} / ${total} 页...`;
-        renderFavSearchModalBody();
-        if (p + 3 <= total) await sleep(160);
-      }
-      favSearchState.syncedAt = Date.now();
-      saveFavIndexCache();
-    } catch (_) {
-    } finally {
-      favSearchState.syncing = false;
-      favSearchState.progressText = '';
-      renderFavSearchModalBody();
-    }
-  }
-
-  function closeFavSearchModal() {
-    document.getElementById('yhn-fav-search-mask')?.remove();
-  }
-
-  function openFavSearchModal() {
-    closeAllDockMenus();
-    loadFavIndexCache();
-    closeFavSearchModal();
-    const mask = document.createElement('div');
-    mask.id = 'yhn-fav-search-mask';
-    mask.className = 'yhn-favs-mask';
-    mask.innerHTML = `
-      <div class="yhn-favs-box" id="yhn-favs-box">
-        <div class="yhn-favs-hd">
-          <input type="search" class="yhn-favs-input" placeholder="搜索全部收藏标题或分类..." value="${escHtml(favSearchState.query)}" autocomplete="off">
-          <button type="button" class="yhn-favs-act" data-favs-sync="1" title="重新同步全部收藏页">同步</button>
-          <button type="button" class="yhn-favs-act" data-favs-close="1">关闭</button>
-        </div>
-        <div class="yhn-favs-cats"></div>
-        <div class="yhn-favs-status"></div>
-        <div class="yhn-favs-list"></div>
-      </div>
-    `;
-    mask.addEventListener('click', (e) => {
-      if (e.target === mask || e.target.closest('[data-favs-close]')) {
-        stopEvent(e);
-        closeFavSearchModal();
-        return;
-      }
-      if (e.target.closest('[data-favs-sync]')) {
-        stopEvent(e);
-        syncFavSearchIndex(true);
-        return;
-      }
-      const catBtn = e.target.closest('[data-favs-cat]');
-      if (catBtn) {
-        stopEvent(e);
-        favSearchState.curCat = catBtn.dataset.favsCat || '全部';
-        renderFavSearchModalBody();
-        return;
-      }
-      const openA = e.target.closest('[data-favs-open]');
-      if (openA) {
-        const topic = parseTopicLink(openA);
-        if (topic && state.config.openMode === 'modal') {
-          stopEvent(e);
-          closeFavSearchModal();
-          openPostDetail(topic.id, topic.href, topic.title, false);
-        }
-      }
-    });
-    const inp = mask.querySelector('.yhn-favs-input');
-    if (inp) {
-      inp.addEventListener('input', () => {
-        favSearchState.query = inp.value || '';
-        renderFavSearchModalBody();
-      });
-      setTimeout(() => inp.focus(), 40);
-    }
-    document.body.appendChild(mask);
-    renderFavSearchModalBody();
-    syncFavSearchIndex(false);
-  }
-
-  function initFavSearch() {
-    document.addEventListener('click', (e) => {
-      if (e.target.closest('[data-open-fav-search]')) {
-        stopEvent(e);
-        openFavSearchModal();
-      }
-    });
-    if (location.pathname.toLowerCase().includes('/bbs/favlist.aspx') && !document.getElementById('yhn-fav-search-inline')) {
-      const anchor = document.querySelector('.fav-page, .favlist-page, .welcome, .title, body > div');
-      const bar = document.createElement('div');
-      bar.id = 'yhn-fav-search-inline';
-      bar.className = 'yhn-favs-inline';
-      bar.innerHTML = '🔍 极速搜索全部收藏<span>支持跨页搜标题与分类</span>';
-      bar.addEventListener('click', openFavSearchModal);
-      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(bar, anchor.nextSibling);
-      else document.body.prepend(bar);
-    }
-  }
-
   // ==================== 启动挂载 ====================
   function bootstrap() {
     if (document.getElementById('yh-next-app')) return;
@@ -21913,7 +21616,6 @@ ${endNoticeStyle}</style>
     renderBottomNav();
     syncHomeDashboard();
     initUserHoverCard();
-    initFavSearch();
     positionFabGroup();
     window.addEventListener('resize', positionFabGroup);
     bindEvents();
