@@ -1538,6 +1538,12 @@
       ));
       return sortDesc ? list.slice().sort((a, b) => (b.floor || 0) - (a.floor || 0)) : list;
     }
+    if (filter && filter.type === 'unread') {
+      state.dupCollapsedCount = 0;
+      const afterFloor = Number(filter.afterFloor) || 0;
+      const list = replyList.filter((r) => visible(r) && (Number(r.floor) || 0) > afterFloor);
+      return sortDesc ? list.slice().sort((a, b) => (b.floor || 0) - (a.floor || 0)) : list;
+    }
 
     let out = replyList;
     if (dt === CommentDisplayType.FloorInFloorNoCallUser || dt === CommentDisplayType.FloorInFloor) {
@@ -1825,8 +1831,9 @@
       `;
     }
 
-    const classes = `yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : 'yhn-level-sub'} ${c.isOp ? 'is-op-comment' : ''} ${hasChildren ? 'has-children' : 'no-children'} ${collapsed ? 'is-collapsed' : ''} ${level >= 3 ? 'yhn-cap-mb' : ''} ${level >= 4 ? 'yhn-deep-mb' : ''} ${level >= 5 ? 'yhn-cap-pc' : ''} ${level >= 6 ? 'yhn-deep-pc' : ''}`;
-    const replyParent = level >= 4 && c.replyFloor > 0 ? state.post.byFloor.get(c.replyFloor) : null;
+    const isNewUnreadFloor = !!(state.config.enableReadMarks !== false && state.post && state.post._prevSeenFloor > 0 && (Number(c.floor) || 0) > state.post._prevSeenFloor);
+    const classes = `yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : 'yhn-level-sub'} ${c.isOp ? 'is-op-comment' : ''} ${isNewUnreadFloor ? 'is-new-unread' : ''} ${hasChildren ? 'has-children' : 'no-children'} ${collapsed ? 'is-collapsed' : ''} ${level >= 3 ? 'yhn-cap-mb' : ''} ${level >= 4 ? 'yhn-deep-mb' : ''} ${level >= 5 ? 'yhn-cap-pc' : ''} ${level >= 6 ? 'yhn-deep-pc' : ''}`;
+    const replyParent = (level >= 4 || state.commentFilter?.type === 'unread') && c.replyFloor > 0 ? state.post.byFloor.get(c.replyFloor) : null;
     const replyToTagHtml = replyParent
       ? `<span class="yhn-reply-to-tag" title="回复 #${replyParent.floor}楼">↪ ${escHtml(replyParent.username || '')} #${replyParent.floor}</span>`
       : '';
@@ -1850,7 +1857,7 @@
               ${plus1BtnHtml}
               ${state.user.isLogin ? `<span class="yhn-tool" data-reply-floor="${c.floor}">回复</span>` : ''}
             </div>
-            <span class="yhn-floor">#${c.floor}</span>
+            <span class="yhn-floor">${isNewUnreadFloor ? `<span class="yhn-floor-new-pill">新</span>` : ''}#${c.floor}</span>
           </div>
         </div>
         ${!collapsed ? `
@@ -1993,7 +2000,9 @@
     displayedRoots = replies;
     const filterChipHtml = filter && filter.type === 'user'
       ? `<span class="yhn-filter-chip" data-clear-comment-filter="1" title="点击取消只看此人">仅看 ${escHtml(filter.username || ('ID:' + filter.uid))} (${replies.length}条) <b>×</b></span>`
-      : '';
+      : (filter && filter.type === 'unread'
+        ? `<span class="yhn-filter-chip" data-clear-comment-filter="1" title="点击返回完整楼中楼">仅看未读新回复 (${replies.length}条) <b>×</b></span>`
+        : '');
 
     return `
       <div class="yhn-cell yhn-flex-between">
@@ -2029,12 +2038,22 @@
         ` : ''}
       </div>
 
-      ${(state.config.enableReadMarks !== false && p._newRepliesDelta > 0 && p._prevSeenFloor > 0) ? `
-        <div class="yhn-new-jump-bar" data-jump-new-replies="${p._prevSeenFloor}">
-          <span>上次看到 #${p._prevSeenFloor} 楼 · 新增 <b>${p._newRepliesDelta}</b> 条回复</span>
-          <span class="yhn-new-jump-act">直达新回复 ↓</span>
-        </div>
-      ` : ''}
+      ${(state.config.enableReadMarks !== false && p._newRepliesDelta > 0 && p._prevSeenFloor > 0) ? (() => {
+        const unreadList = (p.replyList || []).filter((r) => (Number(r.floor) || 0) > p._prevSeenFloor);
+        const unreadCnt = unreadList.length || p._newRepliesDelta;
+        const isOnlyUnread = filter && filter.type === 'unread';
+        const stepIdx = Number(p._unreadStepIdx) || 0;
+        const stepLabel = stepIdx > 0 ? `下一条 (${Math.min(stepIdx, unreadCnt)}/${unreadCnt}) ↓` : `逐条定位 ↓`;
+        return `
+          <div class="yhn-new-jump-bar">
+            <span class="yhn-new-jump-info">上次看到 #${p._prevSeenFloor} 楼 · 新增 <b>${unreadCnt}</b> 条</span>
+            <span class="yhn-new-jump-acts">
+              <button type="button" class="yhn-new-jump-btn ${isOnlyUnread ? 'is-active' : ''}" data-filter-unread="${p._prevSeenFloor}">${isOnlyUnread ? '查看全部' : `只看这${unreadCnt}条`}</button>
+              <button type="button" class="yhn-new-jump-btn is-primary" data-jump-new-replies="${p._prevSeenFloor}">${stepLabel}</button>
+            </span>
+          </div>
+        `;
+      })() : ''}
 
       ${state.detailLoading || (state.bgFetchingPages && replies.length === 0)
         ? `<div class="yhn-center-pad"><div class="yhn-loading large"></div></div>`
@@ -11604,7 +11623,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-copy-floor],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-sort-desc],[data-toggle-only-op],[data-filter-uid],[data-clear-comment-filter],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-new-replies],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-scroll-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
+      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-copy-floor],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-sort-desc],[data-toggle-only-op],[data-filter-uid],[data-filter-unread],[data-clear-comment-filter],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-new-replies],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-scroll-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -11945,6 +11964,11 @@ ${endNoticeStyle}</style>
         if (!same) showToast(`已筛选：仅看 ${username || ('ID:' + uid)} 的回复`, 'info');
         return;
       }
+      if (btn.dataset.filterUnread) {
+        const afterFloor = Number(btn.dataset.filterUnread) || 0;
+        const same = state.commentFilter && state.commentFilter.type === 'unread';
+        return applyCommentFilter(same ? null : { type: 'unread', afterFloor }, 0);
+      }
       if (btn.dataset.clearCommentFilter) {
         return applyCommentFilter(null, 0);
       }
@@ -12032,13 +12056,22 @@ ${endNoticeStyle}</style>
       if (btn.dataset.jumpNewReplies) {
         const prevFloor = Number(btn.dataset.jumpNewReplies) || 0;
         const list = (state.post && state.post.replyList) || [];
-        let firstNew = 0;
-        for (const r of list) {
-          const f = Number(r.floor) || 0;
-          if (f > prevFloor && (!firstNew || f < firstNew)) firstNew = f;
+        const newFloors = list
+          .map((r) => Number(r.floor) || 0)
+          .filter((f) => f > prevFloor)
+          .sort((a, b) => a - b);
+        if (!newFloors.length) {
+          if (list.length) return jumpToFloor(list[list.length - 1].floor);
+          return showToast('暂无已加载的新回复', 'warning');
         }
-        if (firstNew) return jumpToFloor(firstNew);
-        if (list.length) return jumpToFloor(list[list.length - 1].floor);
+        const curIdx = Number(state.post._unreadStepIdx) || 0;
+        const nextIdx = curIdx % newFloors.length;
+        const targetFloor = newFloors[nextIdx];
+        state.post._unreadStepIdx = nextIdx + 1;
+        // 若处于「只看未读」模式则保留，若在完整楼中楼则直接跳转并自动展开折叠/复读/吃肉
+        jumpToFloor(targetFloor);
+        const stepBtn = modalOverlay && modalOverlay.querySelector('[data-jump-new-replies]');
+        if (stepBtn) stepBtn.textContent = `下一条 (${nextIdx + 1}/${newFloors.length}) ↓`;
         return;
       }
       if (btn.dataset.jumpFloor) return jumpToFloor(btn.dataset.jumpFloor, btn.closest('.yhn-relation-panel'));
@@ -21655,15 +21688,33 @@ ${endNoticeStyle}</style>
       html.yh-theme-system .yhn-new-rep-badge { background: rgba(45, 212, 191, 0.16); color: #2dd4bf; }
     }
     .yhn-new-jump-bar {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      margin: 8px 14px 2px; padding: 7px 12px; border-radius: 9px; cursor: pointer;
-      background: rgba(13, 148, 136, 0.08); border: 1px solid rgba(13, 148, 136, 0.18);
-      font-size: 12.5px; color: #0f766e; transition: background 0.14s;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      margin: 8px 14px 2px; padding: 7px 10px 7px 12px; border-radius: 10px;
+      background: rgba(13, 148, 136, 0.07); border: 1px solid rgba(13, 148, 136, 0.16);
+      font-size: 12.5px; color: #0f766e;
     }
-    .yhn-new-jump-bar:hover { background: rgba(13, 148, 136, 0.14); }
+    .yhn-new-jump-info { display: inline-flex; align-items: center; gap: 3px; }
     .yhn-new-jump-bar b { font-weight: 700; }
-    .yhn-new-jump-act { font-weight: 600; white-space: nowrap; }
-    #yh-next-app.yhn-dark .yhn-new-jump-bar { background: rgba(45, 212, 191, 0.10); border-color: rgba(45, 212, 191, 0.22); color: #2dd4bf; }
+    .yhn-new-jump-acts { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+    .yhn-new-jump-btn {
+      border: 1px solid rgba(13, 148, 136, 0.24); background: rgba(255, 255, 255, 0.85); color: #0f766e;
+      font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 7px; cursor: pointer;
+      line-height: 1.3; font-family: inherit; white-space: nowrap; transition: background 0.14s, color 0.14s;
+    }
+    .yhn-new-jump-btn:hover { background: #ffffff; border-color: #0d9488; }
+    .yhn-new-jump-btn.is-primary, .yhn-new-jump-btn.is-active { background: #0d9488; border-color: #0d9488; color: #ffffff; }
+    .yhn-new-jump-btn.is-primary:hover, .yhn-new-jump-btn.is-active:hover { background: #0f766e; }
+    .yhn-floor-new-pill {
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 700; line-height: 1; padding: 2px 4px; border-radius: 4px;
+      background: rgba(13, 148, 136, 0.14); color: #0f766e; margin-right: 4px; vertical-align: middle;
+    }
+    .yhn-comment.is-new-unread { box-shadow: inset 2.5px 0 0 rgba(13, 148, 136, 0.55); }
+    #yh-next-app.yhn-dark .yhn-new-jump-bar { background: rgba(45, 212, 191, 0.09); border-color: rgba(45, 212, 191, 0.22); color: #2dd4bf; }
+    #yh-next-app.yhn-dark .yhn-new-jump-btn { background: rgba(255, 255, 255, 0.07); border-color: rgba(45, 212, 191, 0.28); color: #2dd4bf; }
+    #yh-next-app.yhn-dark .yhn-new-jump-btn.is-primary, #yh-next-app.yhn-dark .yhn-new-jump-btn.is-active { background: #0d9488; border-color: #0d9488; color: #ffffff; }
+    #yh-next-app.yhn-dark .yhn-floor-new-pill { background: rgba(45, 212, 191, 0.18); color: #2dd4bf; }
+    #yh-next-app.yhn-dark .yhn-comment.is-new-unread { box-shadow: inset 2.5px 0 0 rgba(45, 212, 191, 0.55); }
     @media (max-width: 680px) {
       .yhn-read-tag { display: none !important; }
       .yhn-new-rep-badge { font-size: 9.5px !important; padding: 1px 4px !important; margin-left: 3px !important; }
