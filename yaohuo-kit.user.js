@@ -351,7 +351,7 @@
       nextPageToLoad: 2,
       node: { title: '', url: '' },
       member: { username: '', uid: '', level: '', isOnline: false, medalsHtml: '' },
-      actions: { reportUrl: '', rewardUrl: '', allRepliesUrl: '', favForm: null, replyForm: null },
+      actions: { reportUrl: '', rewardUrl: '', adminUrl: '', allRepliesUrl: '', favForm: null, replyForm: null },
       isFavorite: false,
       replyList: [],
       nestedReplies: [],
@@ -406,6 +406,7 @@
   const TOOL_ICON_STAR = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
   const TOOL_ICON_STAR_FILLED = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
   const TOOL_ICON_REWARD = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M14.8 9A2 2 0 0 0 13 8h-2a2 2 0 0 0 0 4h2a2 2 0 0 1 0 4h-2a2 2 0 0 1-1.8-1"/><path d="M12 6v2m0 8v2"/></svg>';
+  const TOOL_ICON_MANAGE = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
   const TOOL_ICON_LINK = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
   const TOOL_ICON_SAVE = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>';
   const TOOL_ICON_REPORT = '<svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
@@ -821,6 +822,9 @@
         if (reportA) post.actions.reportUrl = reportA.getAttribute('href');
         const rewardA = opBox.querySelector('a.showReward, a[href*="SendMoney"]');
         if (rewardA) post.actions.rewardUrl = rewardA.getAttribute('href');
+        const adminA = opBox.querySelector('a[href*="book_view_admin.aspx" i]')
+          || doc.querySelector('a[href*="book_view_admin.aspx" i]');
+        if (adminA) post.actions.adminUrl = adminA.getAttribute('href');
 
         const favParsed = extractFavFormFromDoc(opBox);
         if (favParsed) {
@@ -4802,6 +4806,7 @@
               ${state.user.isLogin ? `<span class="yhn-tool" data-focus-reply="1" title="快捷回复 (R)">${TOOL_ICON_REPLY}<span>回复</span></span>` : ''}
               ${p.actions.favForm ? `<span class="yhn-tool ${p.isFavorite ? 'is-faved' : ''}" data-toggle-fav="1">${renderFavToolInnerHtml(p)}</span>` : ''}
               ${p.actions.rewardUrl ? `<a class="yhn-tool" href="${escHtml(p.actions.rewardUrl)}" target="_blank">${TOOL_ICON_REWARD}<span>打赏</span></a>` : ''}
+              ${p.actions.adminUrl ? `<a class="yhn-tool" href="${escHtml(p.actions.adminUrl)}" target="_blank" title="管理帖子（修改/续帖/附件/结帖/删除）">${TOOL_ICON_MANAGE}<span>管理</span></a>` : ''}
               <div class="yhn-tool-more-wrap">
                 <span class="yhn-tool yhn-tool-more-btn" data-toggle-post-more="1" title="更多操作">···</span>
                 <div class="yhn-tool-more-menu" style="display:none">
