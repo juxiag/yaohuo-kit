@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.20
+// @version      1.11.16-beta.21
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.20';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.21';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -158,6 +158,7 @@
       quickReplyPosition: 'replyBox', // replyBox | postBottom | both
       quickReplyInstantSend: false,
       quickReplyRandomEmoji: true,
+      quickReplyAutoSort: true,
       voteAutoPreview: false,
       voteAutoSort: true,
       autoRefreshReplies: true,
@@ -215,6 +216,10 @@
     const item = { text };
     if (ubb && ubb !== text) item.ubb = ubb;
     if (thumb) item.thumb = thumb;
+    const hits = Number(raw.hits);
+    if (Number.isFinite(hits) && hits > 0) item.hits = Math.floor(hits);
+    const lastUsed = Number(raw.lastUsed);
+    if (Number.isFinite(lastUsed) && lastUsed > 0) item.lastUsed = Math.floor(lastUsed);
     return item;
   }
 
@@ -1748,9 +1753,8 @@
     const repeatCheck = extractRepeatablePayload(c);
     const plus1Key = dupGroupKey || `floor-${c.floor}`;
     const plus1Done = state.plus1SentKeys.has(plus1Key);
-    const stolenDone = repeatCheck.ok && isQuickReplyStolen(repeatCheck);
     const stealBtnHtml = repeatCheck.ok
-      ? `<button type="button" class="yhn-steal-btn ${stolenDone ? 'is-stolen' : ''}" data-steal-floor="${c.floor}" ${stolenDone ? 'disabled' : ''} title="${stolenDone ? '已在快捷回复中' : '收到我的快捷回复'}">${stolenDone ? `${QR_ICON_CHECK}<span>已收</span>` : `${QR_ICON_STEAL}<span>收</span>`}</button>`
+      ? `<button type="button" class="yhn-steal-btn" data-steal-floor="${c.floor}" title="收到我的快捷回复">${QR_ICON_STEAL}<span>收</span></button>`
       : '';
     const plus1BtnHtml = repeatCheck.ok
       ? `<button type="button" class="yhn-plus1-btn ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '直接发送同样回复'}">${plus1Done ? `${QR_ICON_CHECK}<span>已+1</span>` : '+1'}</button>`
@@ -3045,6 +3049,23 @@
     return true;
   }
 
+  function recordQuickReplyUsage(item) {
+    if (!item) return;
+    item.hits = (Number(item.hits) > 0 ? Math.floor(Number(item.hits)) : 0) + 1;
+    item.lastUsed = Date.now();
+    // 仅静默持久化计数，不在当前帖内立刻重排，避免连续点击时按钮跳位
+    saveQuickReplies(state.quickReplies);
+  }
+
+  function getQuickReplyFrecencyScore(item, nowTs) {
+    const hits = Number(item && item.hits) || 0;
+    if (hits <= 0) return 0;
+    const lastUsed = Number(item && item.lastUsed) || 0;
+    const ageDays = lastUsed > 0 ? Math.max(0, (nowTs - lastUsed) / 86400000) : 30;
+    const recencyBoost = 1 + 2.5 * Math.exp(-ageDays / 7);
+    return hits * recencyBoost;
+  }
+
   async function handleQuickReplyChipClick(idx, chipEl) {
     const item = state.quickReplies[idx];
     if (!item) return;
@@ -3069,6 +3090,7 @@
       if (!chipEl.isConnected) return;
       chipEl.classList.remove('is-sending');
       if (res.ok) {
+        recordQuickReplyUsage(item);
         if (state.replyTarget) {
           state.replyTarget = null;
           updateReplyBox();
@@ -3087,6 +3109,7 @@
       return;
     }
 
+    recordQuickReplyUsage(item);
     fillQuickReplyIntoEditor(finalUbb);
   }
 
@@ -3124,6 +3147,15 @@
       if (isMediaQuickReplyItem(item)) emojiEntries.push({ item, idx });
       else textEntries.push({ item, idx });
     });
+    if (state.config.quickReplyAutoSort !== false) {
+      const nowTs = Date.now();
+      const sortByFrecency = (a, b) => {
+        const diff = getQuickReplyFrecencyScore(b.item, nowTs) - getQuickReplyFrecencyScore(a.item, nowTs);
+        return Math.abs(diff) > 0.001 ? diff : (a.idx - b.idx);
+      };
+      textEntries.sort(sortByFrecency);
+      emojiEntries.sort(sortByFrecency);
+    }
 
     const renderTextChip = ({ item, idx }) => {
       const label = item.text ? escHtml(item.text) : '快捷';
@@ -3270,6 +3302,8 @@
           showToast(state.config[key] ? '已开启快捷回复「点击直接发送」' : '已切换为「点击填入回复框」', 'info');
         } else if (key === 'quickReplyRandomEmoji') {
           showToast(state.config[key] ? '已开启「快捷回复附带随机表情」' : '已关闭随机表情', 'info');
+        } else if (key === 'quickReplyAutoSort') {
+          showToast(state.config[key] ? '已开启「常用快捷回复自动前置」' : '已关闭自动前置，恢复手动排序', 'info');
         }
         return;
       }
@@ -3399,6 +3433,15 @@
       if (isMediaQuickReplyItem(item)) emojiEntries.push({ item, idx });
       else textEntries.push({ item, idx });
     });
+    if (state.config.quickReplyAutoSort !== false) {
+      const nowTs = Date.now();
+      const sortByFrecency = (a, b) => {
+        const diff = getQuickReplyFrecencyScore(b.item, nowTs) - getQuickReplyFrecencyScore(a.item, nowTs);
+        return Math.abs(diff) > 0.001 ? diff : (a.idx - b.idx);
+      };
+      textEntries.sort(sortByFrecency);
+      emojiEntries.sort(sortByFrecency);
+    }
 
     const renderManageGroup = (entries, emptyTip, showThumb) => {
       if (!entries.length) return `<div class="yhn-rand-pool-empty">${emptyTip}</div>`;
@@ -3466,6 +3509,13 @@
                 <span class="yhn-ios-row-sub">从下方随机池自动抽取表情拼接在文字末尾</span>
               </div>
               <span class="yhn-switch ${randEmoji ? 'active' : ''}"></span>
+            </div>
+            <div class="yhn-ios-list-row" data-qr-toggle-cfg="quickReplyAutoSort" style="cursor:pointer">
+              <div class="yhn-ios-row-text">
+                <span class="yhn-ios-row-label">常用自动前置</span>
+                <span class="yhn-ios-row-sub">按近期点击热度把常用词与表情排到前排（切帖生效，不破坏手动排序）</span>
+              </div>
+              <span class="yhn-switch ${state.config.quickReplyAutoSort !== false ? 'active' : ''}"></span>
             </div>
           </div>
 
@@ -3744,7 +3794,7 @@
         updateRelationPanel(state.relationTarget);
       }
     }
-    if (['enableQuickReply', 'quickReplyPosition', 'quickReplyInstantSend', 'quickReplyRandomEmoji'].includes(key)) {
+    if (['enableQuickReply', 'quickReplyPosition', 'quickReplyInstantSend', 'quickReplyRandomEmoji', 'quickReplyAutoSort'].includes(key)) {
       updateQuickReplySlot();
     }
     if (key === 'detectKfcCrazyThursday' && modalOverlay && state.showDetail && state.post) {
@@ -8265,6 +8315,7 @@ ${parts.scriptsHtml || ''}
         </div>
         <div class="yhn-row"><span>快捷回复点击直接发送</span>${sw('quickReplyInstantSend', !!c.quickReplyInstantSend)}</div>
         <div class="yhn-row"><span>快捷回复自动附带随机表情</span>${sw('quickReplyRandomEmoji', c.quickReplyRandomEmoji !== false)}</div>
+        <div class="yhn-row"><span>常用快捷回复自动前置（按点击热度排序）</span>${sw('quickReplyAutoSort', c.quickReplyAutoSort !== false)}</div>
         <div class="yhn-row"><span>投票帖未投票时默认预览结果</span>${sw('voteAutoPreview', c.voteAutoPreview)}</div>
         <div class="yhn-row"><span>投票结果默认按票数从多到少排序</span>${sw('voteAutoSort', c.voteAutoSort)}</div>
         <div class="yhn-row"><span>打开帖子时自动刷新新回复</span>${sw('autoRefreshReplies', c.autoRefreshReplies)}</div>
@@ -11221,6 +11272,8 @@ ${endNoticeStyle}</style>
           showToast(state.config[key] ? '已开启快捷回复「点击直接发送」' : '已切换为「点击填入回复框」', 'info');
         } else if (key === 'quickReplyRandomEmoji') {
           showToast(state.config[key] ? '已开启「快捷回复附带随机表情」' : '已关闭随机表情', 'info');
+        } else if (key === 'quickReplyAutoSort') {
+          showToast(state.config[key] ? '已开启「常用快捷回复自动前置」' : '已关闭自动前置，恢复手动排序', 'info');
         }
         return;
       }
