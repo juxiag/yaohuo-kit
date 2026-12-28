@@ -1787,7 +1787,7 @@
     const plus1Key = dupGroupKey || `floor-${c.floor}`;
     const plus1Done = state.plus1SentKeys.has(plus1Key);
     const stealBtnHtml = repeatCheck.ok
-      ? `<button type="button" class="yhn-steal-btn" data-steal-floor="${c.floor}" title="收到我的快捷回复">${QR_ICON_STEAL}<span>收</span></button>`
+      ? `<button type="button" class="yhn-steal-btn" data-steal-floor="${c.floor}" title="收到我的快捷回复">收</button>`
       : '';
     const plus1BtnHtml = repeatCheck.ok
       ? `<button type="button" class="yhn-plus1-btn ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '直接发送同样回复'}">${plus1Done ? `${QR_ICON_CHECK}<span>已+1</span>` : '+1'}</button>`
@@ -2140,6 +2140,8 @@
     if (!commentBox) return renderPostDetail();
 
     const p = state.post;
+    const skipAnchor = !!(p && p._skipScrollAnchorOnce);
+    if (p && p._skipScrollAnchorOnce) p._skipScrollAnchorOnce = false;
     const now = Date.now();
     const pendingFresh = !!(p && (state.bgFetchingPages || (p._pendingScrollTs && (now - p._pendingScrollTs) < 4000)));
     const pendingReply = !!(p && p._pendingScrollTarget === 'reply');
@@ -2151,7 +2153,7 @@
     const viewTop = state.isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
     const viewBottom = state.isStandalone ? window.innerHeight : modalOverlay.getBoundingClientRect().bottom;
     const replyRectBefore = replyBox ? replyBox.getBoundingClientRect() : null;
-    const replyInViewBefore = !!(replyRectBefore && replyRectBefore.top < viewBottom - 40 && replyRectBefore.bottom > viewTop + 40);
+    const replyInViewBefore = !skipAnchor && !!(replyRectBefore && replyRectBefore.top < viewBottom - 40 && replyRectBefore.bottom > viewTop + 40);
     const replyAnchorTop = replyRectBefore ? (replyRectBefore.top - viewTop) : 0;
 
     // 若用户已主动滚动阅读评论区，记录当前视口顶部可见楼层及偏移，重绘后做像素级锚点补偿
@@ -2160,7 +2162,7 @@
     const curScrollTop = state.isStandalone
       ? (window.scrollY || document.documentElement.scrollTop || 0)
       : modalOverlay.scrollTop;
-    if (!pendingReply && !pendingFloor && !pendingUid && !replyInViewBefore && p && p._userScrolled && curScrollTop > 80) {
+    if (!skipAnchor && !pendingReply && !pendingFloor && !pendingUid && !replyInViewBefore && p && p._userScrolled && curScrollTop > 80) {
       const nodes = commentBox.querySelectorAll('.yhn-comment[data-floor]');
       for (const node of nodes) {
         const rect = node.getBoundingClientRect();
@@ -5614,6 +5616,8 @@
     state.hiddenFloors.clear();
     state.expandedDupGroups.clear();
     state.commentFilter = null;
+    state._preFilterFloor = 0;
+    state._preFilterScrollTop = 0;
     if (!state.isStandalone && !navOpts.fromHistoryBack) {
       state.ignoreNextPopstate = false;
       clearTimeout(ignorePopstateTimer);
@@ -11805,32 +11809,84 @@ ${endNoticeStyle}</style>
         if (menu) menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
         return;
       }
+      const applyCommentFilter = (nextFilter, originFloor = 0) => {
+        const hadFilter = !!state.commentFilter;
+        if (!hadFilter && nextFilter) {
+          let f = Number(originFloor) || 0;
+          if (!f && modalOverlay) {
+            const viewTop = state.isStandalone ? 0 : modalOverlay.getBoundingClientRect().top;
+            const nodes = modalOverlay.querySelectorAll('.yhn-comment[data-floor]');
+            for (const n of nodes) {
+              if (n.getBoundingClientRect().bottom > viewTop + 30) {
+                f = Number(n.dataset.floor) || 0;
+                break;
+              }
+            }
+          }
+          state._preFilterFloor = f;
+          state._preFilterScrollTop = state.isStandalone
+            ? (window.scrollY || document.documentElement.scrollTop || 0)
+            : (modalOverlay ? modalOverlay.scrollTop : 0);
+        }
+        state.commentFilter = nextFilter;
+        if (state.post) state.post._skipScrollAnchorOnce = true;
+        renderCommentsOnly();
+        if (nextFilter) {
+          const cb = modalOverlay && modalOverlay.querySelector('.yhn-comment-box');
+          if (cb) {
+            if (state.isStandalone) {
+              const top = (window.scrollY || document.documentElement.scrollTop || 0) + cb.getBoundingClientRect().top - 16;
+              window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+            } else {
+              const base = modalOverlay.getBoundingClientRect().top;
+              const top = modalOverlay.scrollTop + cb.getBoundingClientRect().top - base - 16;
+              modalOverlay.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+            }
+          }
+        } else if (hadFilter) {
+          const backFloor = Number(state._preFilterFloor) || 0;
+          const backScroll = Number(state._preFilterScrollTop) || 0;
+          state._preFilterFloor = 0;
+          state._preFilterScrollTop = 0;
+          const backEl = backFloor && modalOverlay ? modalOverlay.querySelector(`.yhn-floor-${backFloor}`) : null;
+          if (backEl) {
+            jumpToFloor(backFloor);
+          } else if (backScroll > 0) {
+            if (state.isStandalone) window.scrollTo({ top: backScroll, behavior: 'auto' });
+            else if (modalOverlay) modalOverlay.scrollTo({ top: backScroll, behavior: 'auto' });
+          } else {
+            const cb = modalOverlay && modalOverlay.querySelector('.yhn-comment-box');
+            if (cb) cb.scrollIntoView({ behavior: 'auto', block: 'start' });
+          }
+        }
+      };
+
       if (btn.dataset.toggleSortDesc) {
         state.config.commentSortDesc = !state.config.commentSortDesc;
         saveConfig(state.config);
         return renderCommentsOnly();
       }
       if (btn.dataset.toggleOnlyOp) {
-        state.commentFilter = (state.commentFilter && state.commentFilter.type === 'op') ? null : { type: 'op' };
-        return renderCommentsOnly();
+        const next = (state.commentFilter && state.commentFilter.type === 'op') ? null : { type: 'op' };
+        return applyCommentFilter(next, 0);
       }
       if (btn.dataset.filterUid) {
         const uid = btn.dataset.filterUid;
         const username = btn.dataset.filterName || '';
         const same = state.commentFilter && state.commentFilter.type === 'user' && String(state.commentFilter.uid) === String(uid);
-        state.commentFilter = same ? null : { type: 'user', uid, username };
-        renderCommentsOnly();
+        const commentEl = btn.closest('.yhn-comment');
+        const floorM = commentEl ? (commentEl.className.match(/yhn-floor-(\d+)/) || [])[1] : 0;
+        applyCommentFilter(same ? null : { type: 'user', uid, username }, Number(floorM) || 0);
         if (!same) showToast(`已筛选：仅看 ${username || ('ID:' + uid)} 的回复`, 'info');
         return;
       }
       if (btn.dataset.clearCommentFilter) {
-        state.commentFilter = null;
-        return renderCommentsOnly();
+        return applyCommentFilter(null, 0);
       }
       if (btn.dataset.setDt !== undefined) {
         state.config.commentDisplayType = Number(btn.dataset.setDt);
-        if (state.commentFilter) state.commentFilter = null;
         saveConfig(state.config);
+        if (state.commentFilter) return applyCommentFilter(null, 0);
         return renderCommentsOnly();
       }
       if (btn.dataset.toggleCollapse) {
@@ -15775,23 +15831,29 @@ ${endNoticeStyle}</style>
       flex-shrink: 0;
     }
     .yhn-steal-btn {
-      border: 1px solid transparent;
+      border: none;
       background: transparent;
       color: var(--yhn-text-muted);
+      opacity: 0.62;
+      padding: 0 4px;
+      height: 20px;
+      font-size: 11.5px;
+      font-weight: 400;
     }
     .yhn-steal-btn:hover:not(:disabled) {
-      border-color: var(--yhn-border);
-      background: var(--yhn-card-alt);
-      color: var(--yhn-text);
+      background: transparent;
+      color: var(--yhn-primary);
+      opacity: 1;
     }
     .yhn-steal-btn.is-stolen {
-      border-color: transparent;
-      background: rgba(22, 163, 74, 0.10);
+      border: none;
+      background: transparent;
       color: #16a34a;
+      opacity: 0.85;
       cursor: default;
     }
     #yh-next-app.yhn-dark .yhn-steal-btn.is-stolen {
-      background: rgba(34, 197, 94, 0.14);
+      background: transparent;
       color: #4ade80;
     }
     .yhn-plus1-btn {
@@ -21415,9 +21477,27 @@ ${endNoticeStyle}</style>
       stopEvent(e);
       const uid = filterBtn.dataset.ucFilter;
       const name = filterBtn.dataset.ucName || '';
+      if (!state.commentFilter) {
+        state._preFilterFloor = Number(state._ucOriginFloor) || 0;
+        state._preFilterScrollTop = state.isStandalone
+          ? (window.scrollY || document.documentElement.scrollTop || 0)
+          : (modalOverlay ? modalOverlay.scrollTop : 0);
+      }
       state.commentFilter = { type: 'user', uid, username: name };
+      if (state.post) state.post._skipScrollAnchorOnce = true;
       renderCommentsOnly();
       closeUserCard(true);
+      const cb = modalOverlay && modalOverlay.querySelector('.yhn-comment-box');
+      if (cb) {
+        if (state.isStandalone) {
+          const top = (window.scrollY || document.documentElement.scrollTop || 0) + cb.getBoundingClientRect().top - 16;
+          window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+        } else {
+          const base = modalOverlay.getBoundingClientRect().top;
+          const top = modalOverlay.scrollTop + cb.getBoundingClientRect().top - base - 16;
+          modalOverlay.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+        }
+      }
       showToast(`已筛选：仅看 ${name || ('ID:' + uid)} 的回复`, 'info');
       return;
     }
@@ -21521,6 +21601,8 @@ ${endNoticeStyle}</style>
       if (!m) return;
       const uid = m[1];
       const name = (a.textContent || '').trim();
+      const cEl = a.closest('.yhn-comment');
+      state._ucOriginFloor = cEl ? (Number((cEl.className.match(/yhn-floor-(\d+)/) || [])[1]) || 0) : 0;
       clearTimeout(userCardHideTimer);
       clearTimeout(userCardShowTimer);
       userCardShowTimer = setTimeout(() => showUserCardPopover(a, uid, name), 280);
@@ -21538,6 +21620,8 @@ ${endNoticeStyle}</style>
       if (!a) return;
       const m = (a.getAttribute('href') || '').match(/touserid=(\d+)/i);
       if (!m) return;
+      const cEl = a.closest('.yhn-comment');
+      state._ucOriginFloor = cEl ? (Number((cEl.className.match(/yhn-floor-(\d+)/) || [])[1]) || 0) : 0;
       stopEvent(e);
       openUserCardSheet(m[1], (a.textContent || '').trim());
     });
