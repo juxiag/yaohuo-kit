@@ -145,7 +145,8 @@
     return {
       showToolbar: true,
       showTopNav: true,
-      enableHomeDashboard: true,
+      enableHomeAssetBar: true,
+      enableHomeWorkbench: true,
       autoOpenDetail: true,
       openTag: true,
       closePostDetailBySpace: true,
@@ -8525,10 +8526,17 @@ ${parts.scriptsHtml || ''}
         </div>
         <div class="yhn-row">
           <div>
-            <div>首页个人资产条与双栏工作台</div>
-            <div class="yhn-row-desc">在首页 Logo 右侧显示等级经验条与妖晶/RMB/帖子/回复/信箱，PC 宽屏右侧展示今日热门、我的回复与浏览足迹（实时刷新）</div>
+            <div>首页顶部个人资产与经验条</div>
+            <div class="yhn-row-desc">在首页 Logo 右侧显示等级进度条、妖晶、帖子、回复与信箱，支持实时刷新</div>
           </div>
-          ${sw('enableHomeDashboard', c.enableHomeDashboard !== false)}
+          ${sw('enableHomeAssetBar', c.enableHomeAssetBar !== false)}
+        </div>
+        <div class="yhn-row">
+          <div>
+            <div>首页双栏（热门 / 我的回复 / 足迹）</div>
+            <div class="yhn-row-desc">利用首页帖子右侧空白展示今日热门、我的回复与浏览足迹</div>
+          </div>
+          ${sw('enableHomeWorkbench', c.enableHomeWorkbench !== false)}
         </div>
       `;
     } else if (t === 1) {
@@ -11970,7 +11978,7 @@ ${endNoticeStyle}</style>
         saveConfig(state.config);
         applyThemeAndStyle();
         if (k === 'showTopNav') renderBottomNav();
-        if (k === 'enableHomeDashboard') syncHomeDashboard();
+        if (k === 'enableHomeAssetBar' || k === 'enableHomeWorkbench') syncHomeDashboard();
         updateDetailOptions(k);
         return renderSettingModal(true);
       }
@@ -20132,23 +20140,30 @@ ${endNoticeStyle}</style>
   }
 
   async function refreshHomeDashboard(forceTab = false, showSpin = false) {
-    if (state.pageInfo.pageType !== PageType.Home || !state.user.isLogin || state.config.enableHomeDashboard === false) return;
+    if (state.pageInfo.pageType !== PageType.Home || !state.user.isLogin) return;
+    const showAsset = state.config.enableHomeAssetBar !== false;
+    const showWb = state.config.enableHomeWorkbench !== false;
+    if (!showAsset && !showWb) return;
     const now = Date.now();
     if (showSpin && now - homeDashState.lastRefreshAt < 2500) return;
     homeDashState.lastRefreshAt = now;
     const refBtn = document.querySelector('#yhn-home-asset [data-hd-refresh]');
     if (showSpin && refBtn) refBtn.classList.add('is-spin');
     try {
-      const mf = await fetchHomeMyfileData();
-      homeDashState.myfile = mf;
-      renderHomeAssetBarEl(mf);
-      if (typeof updateDockInboxBadge === 'function') updateDockInboxBadge(mf.inboxUnread);
-      const tab = homeDashState.curTab;
-      if (forceTab || !homeDashState.tabs[tab] || (now - (homeDashState.tabTs[tab] || 0) > 60000)) {
-        const td = await fetchHomeTabData(tab);
-        homeDashState.tabs[tab] = td;
-        homeDashState.tabTs[tab] = Date.now();
-        renderHomeWorkbenchList();
+      if (showAsset) {
+        const mf = await fetchHomeMyfileData();
+        homeDashState.myfile = mf;
+        renderHomeAssetBarEl(mf);
+        if (typeof updateDockInboxBadge === 'function') updateDockInboxBadge(mf.inboxUnread);
+      }
+      if (showWb) {
+        const tab = homeDashState.curTab;
+        if (forceTab || !homeDashState.tabs[tab] || (now - (homeDashState.tabTs[tab] || 0) > 60000)) {
+          const td = await fetchHomeTabData(tab);
+          homeDashState.tabs[tab] = td;
+          homeDashState.tabTs[tab] = Date.now();
+          renderHomeWorkbenchList();
+        }
       }
       saveHomeDashCache();
     } catch (_) {
@@ -20160,14 +20175,18 @@ ${endNoticeStyle}</style>
 
   let homeDashRefreshTimer = 0;
   function scheduleHomeDashboardRefresh() {
-    if (state.pageInfo.pageType !== PageType.Home || state.config.enableHomeDashboard === false) return;
+    if (state.pageInfo.pageType !== PageType.Home) return;
+    if (state.config.enableHomeAssetBar === false && state.config.enableHomeWorkbench === false) return;
     clearTimeout(homeDashRefreshTimer);
     homeDashRefreshTimer = setTimeout(() => refreshHomeDashboard(homeDashState.curTab === 'log', false), 600);
   }
 
-  function unmountHomeDashboard() {
+  function unmountHomeAssetBar() {
     document.body.classList.remove('yhn-has-home-dash');
     document.getElementById('yhn-home-asset')?.remove();
+  }
+
+  function unmountHomeWorkbench() {
     const split = document.getElementById('yhn-home-split');
     if (split) {
       const left = split.querySelector('.yhn-hs-left');
@@ -20181,13 +20200,11 @@ ${endNoticeStyle}</style>
 
   function syncHomeDashboard() {
     if (state.pageInfo.pageType !== PageType.Home || window.self !== window.top) return;
-    if (!state.user.isLogin || state.config.enableHomeDashboard === false) {
-      unmountHomeDashboard();
-      return;
-    }
-    const logoEl = document.querySelector('.logo');
-    if (!logoEl) return;
-    document.body.classList.add('yhn-has-home-dash');
+    const showAsset = state.user.isLogin && state.config.enableHomeAssetBar !== false;
+    const showWb = state.user.isLogin && state.config.enableHomeWorkbench !== false;
+    if (!showAsset) unmountHomeAssetBar();
+    if (!showWb) unmountHomeWorkbench();
+    if (!showAsset && !showWb) return;
 
     // 先从本地缓存 0ms 瞬时渲染，彻底零闪烁
     const cached = loadHomeDashCache();
@@ -20199,27 +20216,33 @@ ${endNoticeStyle}</style>
     }
 
     // 1. 顶部 Logo 右侧个人资产条
-    let assetEl = document.getElementById('yhn-home-asset');
-    if (!assetEl) {
-      assetEl = document.createElement('div');
-      assetEl.id = 'yhn-home-asset';
-      assetEl.className = 'yhn-hd';
-      assetEl.addEventListener('click', (e) => {
-        if (e.target.closest('[data-hd-refresh]')) {
-          stopEvent(e);
-          refreshHomeDashboard(true, true);
+    if (showAsset) {
+      const logoEl = document.querySelector('.logo');
+      if (logoEl) {
+        document.body.classList.add('yhn-has-home-dash');
+        let assetEl = document.getElementById('yhn-home-asset');
+        if (!assetEl) {
+          assetEl = document.createElement('div');
+          assetEl.id = 'yhn-home-asset';
+          assetEl.className = 'yhn-hd';
+          assetEl.addEventListener('click', (e) => {
+            if (e.target.closest('[data-hd-refresh]')) {
+              stopEvent(e);
+              refreshHomeDashboard(true, true);
+            }
+          });
+          logoEl.appendChild(assetEl);
         }
-      });
-      logoEl.appendChild(assetEl);
-    }
-    if (homeDashState.myfile) {
-      renderHomeAssetBarEl(homeDashState.myfile);
-    } else {
-      assetEl.innerHTML = '<div class="yhn-hd-top"><span class="yhn-hd-exp">正在同步个人数据...</span></div>';
+        if (homeDashState.myfile) {
+          renderHomeAssetBarEl(homeDashState.myfile);
+        } else {
+          assetEl.innerHTML = '<div class="yhn-hd-top"><span class="yhn-hd-exp">正在同步个人数据...</span></div>';
+        }
+      }
     }
 
     // 2. 帖子列表左右对齐双栏（左栏新增与右栏齐平的「最新回复」标头）
-    if (!document.getElementById('yhn-home-split')) {
+    if (showWb && !document.getElementById('yhn-home-split')) {
       const listEl = document.querySelector('body > .list');
       if (listEl) {
         const nextForm = listEl.nextElementSibling && listEl.nextElementSibling.tagName === 'FORM' ? listEl.nextElementSibling : null;
@@ -20278,7 +20301,7 @@ ${endNoticeStyle}</style>
       }
     }
 
-    renderHomeWorkbenchList();
+    if (showWb) renderHomeWorkbenchList();
     refreshHomeDashboard(false, false);
 
     if (!homeDashState.visBound) {
