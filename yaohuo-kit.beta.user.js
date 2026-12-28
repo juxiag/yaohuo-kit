@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.30
+// @version      1.11.16-beta.31
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.30';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.31';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -2027,7 +2027,7 @@
     if (!post || !isCurrent(post) || !modalOverlay) return false;
     const pendingUid = String(post._pendingScrollUid || '').trim();
     if (pendingUid) {
-      const matches = (post.replyList || []).filter((r) => String(r.member?.uid || '') === pendingUid);
+      const matches = (post.replyList || []).filter((r) => String(r.uid || r.member?.uid || '') === pendingUid);
       if (matches.length) {
         let best = matches[0];
         for (const r of matches) {
@@ -2040,7 +2040,7 @@
         if (targetFloor) {
           jumpToFloor(targetFloor);
           const isSelf = state.user.uid && String(state.user.uid) === pendingUid;
-          const who = isSelf ? '你的' : `${best.member?.username || 'TA'} 的`;
+          const who = isSelf ? '你的' : `${best.username || best.member?.username || 'TA'} 的`;
           const extra = matches.length > 1 ? `（共 ${matches.length} 条）` : '';
           showToast(`已定位到${who}回复 #${targetFloor} 楼${extra}`, 'success');
           return true;
@@ -5707,6 +5707,14 @@
           if (result.status === 'fulfilled') acceptPage(post, batch[i], result.value);
           else failed = true;
         });
+        if (searchingTarget && post.pendingReplies?.length) {
+          const hitUid = post._pendingScrollUid && post.pendingReplies.some((r) => String(r.uid || r.member?.uid || '') === String(post._pendingScrollUid));
+          const hitFloor = post._pendingScrollFloor && post.pendingReplies.some((r) => Number(r.floor) === Number(post._pendingScrollFloor));
+          if (hitUid || hitFloor) {
+            flushPages(post);
+            renderCommentsOnly();
+          }
+        }
         if (mode === 'next' || (failed && (!auto || page === 1))) break;
         if (auto && page === 1 && post.hasMorePages && limit > 1) renderCommentsOnly();
         if (!auto && post.hasMorePages) await sleep(220);
