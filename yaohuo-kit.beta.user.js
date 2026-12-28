@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.50
+// @version      1.11.16-beta.51
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.50';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.51';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1870,7 +1870,6 @@
               <div class="yhn-mb-meta-bar">
                 ${renderReplyDateHtml(c.date, 'yhn-mb-date')}
                 <span class="yhn-mb-acts">
-                  ${c.uid ? `<span class="yhn-mb-act" data-filter-uid="${escHtml(c.uid)}" data-filter-name="${escHtml(c.username || '')}">只看TA</span>` : ''}
                   ${mbCopyFloorBtnHtml}
                   ${stealBtnHtml}
                   ${plus1BtnHtml}
@@ -2026,7 +2025,6 @@
         ${state.config.showToolbar ? `
           <div class="yhn-display-type">
             <div class="yhn-dt-btn ${sortDesc ? 'active' : ''}" data-toggle-sort-desc="1" title="${sortDesc ? '当前：最新优先（点击切回正序）' : '当前：正序（点击切换最新优先）'}">最新</div>
-            <div class="yhn-dt-btn ${filter?.type === 'op' ? 'active' : ''}" data-toggle-only-op="1" title="可与「最新」叠加使用">只看楼主</div>
             <div class="yhn-dt-drop-wrap">
               <div class="yhn-dt-btn ${!filter ? 'active' : ''}" data-toggle-dt-menu="1" title="切换回复排版结构（可与「最新」叠加）">${getDisplayModeLabel(dt)} ▾</div>
               <div class="yhn-dt-menu" style="display:none">
@@ -2036,6 +2034,7 @@
                 <div class="yhn-dt-item ${dt === CommentDisplayType.Origin ? 'active' : ''}" data-set-dt="${CommentDisplayType.Origin}">妖火原版</div>
               </div>
             </div>
+            <div class="yhn-dt-btn ${filter?.type === 'op' ? 'active' : ''}" data-toggle-only-op="1" title="可与「最新」叠加使用">只看楼主</div>
           </div>
         ` : ''}
       </div>
@@ -4938,12 +4937,13 @@
               ${state.user.isLogin ? `<span class="yhn-tool" data-focus-reply="1" title="快捷回复 (R)">${TOOL_ICON_REPLY}<span>回复</span></span>` : ''}
               ${p.actions.favForm ? `<span class="yhn-tool ${p.isFavorite ? 'is-faved' : ''}" data-toggle-fav="1">${renderFavToolInnerHtml(p)}</span>` : ''}
               ${p.actions.rewardUrl ? `<a class="yhn-tool" href="${escHtml(p.actions.rewardUrl)}" target="_blank">${TOOL_ICON_REWARD}<span>打赏</span></a>` : ''}
-              ${p.actions.adminUrl ? `<a class="yhn-tool" href="${escHtml(p.actions.adminUrl)}" target="_blank" title="管理帖子（修改/续帖/附件/结帖/删除）">${TOOL_ICON_MANAGE}<span>管理</span></a>` : ''}
+              ${(p.actions.adminUrl && state.user.uid && p.member.uid && String(p.member.uid) === String(state.user.uid)) ? `<a class="yhn-tool" href="${escHtml(p.actions.adminUrl)}" target="_blank" title="管理帖子（修改/续帖/附件/结帖/删除）">${TOOL_ICON_MANAGE}<span>管理</span></a>` : ''}
               <div class="yhn-tool-more-wrap">
                 <span class="yhn-tool yhn-tool-more-btn" data-toggle-post-more="1" title="更多操作">···</span>
                 <div class="yhn-tool-more-menu" style="display:none">
                   <span class="yhn-tool-more-item" data-copy-link="1">${TOOL_ICON_LINK}<span>复制链接</span></span>
                   <span class="yhn-tool-more-item" data-open-save="1">${TOOL_ICON_SAVE}<span>保存帖子</span></span>
+                  ${(p.actions.adminUrl && (!state.user.uid || !p.member.uid || String(p.member.uid) !== String(state.user.uid))) ? `<a class="yhn-tool-more-item" href="${escHtml(p.actions.adminUrl)}" target="_blank">${TOOL_ICON_MANAGE}<span>管理帖子</span></a>` : ''}
                   ${p.actions.reportUrl ? `<a class="yhn-tool-more-item" href="${escHtml(p.actions.reportUrl)}" target="_blank">${TOOL_ICON_REPORT}<span>举报</span></a>` : ''}
                   ${p.actions.allRepliesUrl ? `<a class="yhn-tool-more-item" href="${escHtml(p.actions.allRepliesUrl)}" target="_blank">${TOOL_ICON_ORIGIN}<span>原版全部回复</span></a>` : ''}
                 </div>
@@ -22331,12 +22331,29 @@ ${endNoticeStyle}</style>
     }
   }
 
+  let listReadMarksObserver = null;
   function initReadMarks() {
     if (window.self !== window.top || state.config.enableReadMarks === false) return;
     loadReadState();
     applyReadMarksToPage();
     if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
     syncCloudReadHistory(false);
+    // 列表页点击「加载更多」动态追加第 2/3/4... 页帖子时，自动补打已读与 +N 标记
+    const pathname = (location.pathname || '').toLowerCase();
+    if (!listReadMarksObserver && (state.pageInfo.pageType === PageType.List || pathname.includes('/bbs/book_list') || pathname.includes('/bbs/list.aspx'))) {
+      let timer = 0;
+      listReadMarksObserver = new MutationObserver((records) => {
+        if (state.config.enableReadMarks === false) return;
+        const hasNewTopics = records.some((r) => Array.from(r.addedNodes || []).some((n) =>
+          n && n.nodeType === 1 && !n.closest?.('#yh-next-app') && !n.hasAttribute?.('data-yhn-rm') &&
+          (n.classList?.contains('listdata') || n.querySelector?.('a[href*="bbs-"], a[href*="book_view"]'))
+        ));
+        if (!hasNewTopics) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => applyReadMarksToPage(), 120);
+      });
+      listReadMarksObserver.observe(document.body, { childList: true, subtree: true });
+    }
   }
 
   // ==================== 启动挂载 ====================
