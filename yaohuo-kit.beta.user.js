@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.21
+// @version      1.11.16-beta.22
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.21';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.22';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -153,6 +153,7 @@
       groupDuplicateReplies: true,
       collapseEatMeatReplies: true,
       detectKfcCrazyThursday: true,
+      enableBlessingFx: true,
       enablePlus1: true,
       enableQuickReply: true,
       quickReplyPosition: 'replyBox', // replyBox | postBottom | both
@@ -2642,8 +2643,297 @@
     });
   }
 
+  // ==================== 祝福回复彩蛋（方案 B：高空烟花 + 礼花彩带，零外链原生 Canvas） ====================
+  let blessingFxCanvas = null;
+  let blessingFxRaf = 0;
+  let blessingFxShells = [];
+  let blessingFxSparks = [];
+  let blessingFxConfettis = [];
+  let lastBlessingFxAt = 0;
+
+  const BLESSING_NEG_RE = /(?:不恭喜|没恭喜|别恭喜|没中奖|未中奖|不祝贺|没上岸)/;
+  const BLESSING_CONFETTI_RE = /(?:恭喜发财|恭喜|祝贺|生日快乐|新婚快乐|百年好合|早生贵子|金榜题名|升职加薪|乔迁之喜|前程似锦|喜提|中奖|上岸)/;
+  const BLESSING_FIREWORK_RE = /(?:平安顺利|一路平安|平安喜乐|顺顺利利|万事如意|心想事成|身体健康|阖家幸福|好运连连|步步高升|一切顺利|大吉大利|财源广进|新年快乐|新春快乐|春节快乐|元旦快乐|跨年快乐|除夕快乐|过年好|拜年|20\d{2}快乐|元宵快乐|端午安康|端午快乐|七夕快乐|中秋快乐|花好月圆|重阳安康|冬至快乐|腊八快乐|国庆快乐|五一快乐|劳动节快乐|圣诞快乐|平安夜快乐|情人节快乐|儿童节快乐|母亲节快乐|父亲节快乐|教师节快乐)/;
+
+  function captureElementCenter(el) {
+    if (!el || !el.getBoundingClientRect) return null;
+    const r = el.getBoundingClientRect();
+    if (!r || (r.width === 0 && r.height === 0)) return null;
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    if (x < 0 || x > window.innerWidth || y < 0 || y > window.innerHeight) return null;
+    return { x, y };
+  }
+
+  function matchBlessingReply(raw) {
+    const clean = String(raw || '')
+      .replace(/\[quote\][\s\S]*?\[\/quote\]/gi, ' ')
+      .replace(/\[img\][\s\S]*?\[\/img\]/gi, ' ')
+      .replace(/\[\/?[a-z]+(?:=[^\]]*)?\]/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean || clean.length > 120) return null;
+    if (BLESSING_NEG_RE.test(clean)) return null;
+    const fw = clean.match(BLESSING_FIREWORK_RE);
+    if (fw) return { kind: 'firework', keyword: fw[0] };
+    const cf = clean.match(BLESSING_CONFETTI_RE);
+    if (cf) return { kind: 'confetti', keyword: cf[0] };
+    return null;
+  }
+
+  function getPostStageBounds() {
+    const vw = window.innerWidth || 390;
+    const vh = window.innerHeight || 720;
+    const wrap = modalOverlay && modalOverlay.querySelector('.yhn-main-wrap');
+    if (wrap) {
+      const r = wrap.getBoundingClientRect();
+      if (r.width >= 240) {
+        return {
+          left: Math.max(0, r.left),
+          right: Math.min(vw, r.right),
+          width: Math.min(vw, r.right) - Math.max(0, r.left),
+          vw,
+          vh
+        };
+      }
+    }
+    return { left: 0, right: vw, width: vw, vw, vh };
+  }
+
+  function ensureBlessingFxCanvas() {
+    if (blessingFxCanvas && blessingFxCanvas.isConnected) return blessingFxCanvas;
+    const c = document.createElement('canvas');
+    c.id = 'yhn-blessing-fx-canvas';
+    c.setAttribute('aria-hidden', 'true');
+    c.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:100220;';
+    document.body.appendChild(c);
+    blessingFxCanvas = c;
+    return c;
+  }
+
+  function startBlessingFxLoop() {
+    if (blessingFxRaf) return;
+    const tick = () => {
+      if (!blessingFxCanvas || !blessingFxCanvas.isConnected) {
+        blessingFxRaf = 0;
+        return;
+      }
+      const vw = window.innerWidth || 390;
+      const vh = window.innerHeight || 720;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.round(vw * dpr);
+      const targetH = Math.round(vh * dpr);
+      if (blessingFxCanvas.width !== targetW || blessingFxCanvas.height !== targetH) {
+        blessingFxCanvas.width = targetW;
+        blessingFxCanvas.height = targetH;
+      }
+      const ctx = blessingFxCanvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, vw, vh);
+
+      const dark = isDarkMode(state.config.themeMode);
+      ctx.save();
+      if (dark) ctx.globalCompositeOperation = 'lighter';
+
+      for (let i = blessingFxShells.length - 1; i >= 0; i--) {
+        const s = blessingFxShells[i];
+        s.px = s.x; s.py = s.y;
+        s.x += s.vx; s.y += s.vy; s.vy += 0.16;
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(s.px, s.py);
+        ctx.lineTo(s.x, s.y);
+        ctx.stroke();
+        if (s.vy >= -0.4 || s.y <= s.targetY) {
+          const isMb = isMobileViewport();
+          const count = isMb ? 34 : 52;
+          const palette = dark
+            ? ['#ffd166', '#ff6b6b', '#4cc9f0', '#a78bfa', '#34d399', '#fb923c', '#f472b6']
+            : ['#d97706', '#dc2626', '#2563eb', '#7c3aed', '#059669', '#ea580c', '#db2777'];
+          const secColor = palette[Math.floor(Math.random() * palette.length)];
+          for (let k = 0; k < count; k++) {
+            const ang = (Math.PI * 2 * k) / count + (Math.random() - 0.5) * 0.15;
+            const spd = (isMb ? 2.1 : 2.6) + Math.random() * (isMb ? 3.2 : 4.2);
+            const inner = k % 3 === 0;
+            blessingFxSparks.push({
+              x: s.x, y: s.y, px: s.x, py: s.y,
+              vx: Math.cos(ang) * spd * (inner ? 0.58 : 1),
+              vy: Math.sin(ang) * spd * (inner ? 0.58 : 1),
+              alpha: 1,
+              decay: 0.013 + Math.random() * 0.011,
+              size: inner ? 1.9 : (1.7 + Math.random() * 1.4),
+              color: inner ? secColor : s.color,
+              twinkle: Math.random() < 0.35
+            });
+          }
+          blessingFxShells.splice(i, 1);
+        }
+      }
+
+      for (let i = blessingFxSparks.length - 1; i >= 0; i--) {
+        const p = blessingFxSparks[i];
+        p.px = p.x; p.py = p.y;
+        p.vx *= 0.966; p.vy *= 0.966; p.vy += 0.055;
+        p.x += p.vx; p.y += p.vy;
+        p.alpha -= p.decay;
+        if (p.alpha <= 0.02) { blessingFxSparks.splice(i, 1); continue; }
+        const a = p.twinkle ? p.alpha * (0.55 + Math.random() * 0.45) : p.alpha;
+        ctx.globalAlpha = Math.max(0, Math.min(1, a));
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.size;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.px, p.py);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      for (let i = blessingFxConfettis.length - 1; i >= 0; i--) {
+        const c = blessingFxConfettis[i];
+        c.vx *= 0.982;
+        c.vy = Math.min(c.vy + 0.14, 3.4);
+        c.sway += 0.09;
+        c.x += c.vx + Math.sin(c.sway) * 0.7;
+        c.y += c.vy;
+        c.rot += c.vrot;
+        c.tilt += c.vtilt;
+        if (c.y > vh + 24) c.alpha -= 0.14;
+        else if (c.vy > 0.5) c.alpha -= 0.007;
+        if (c.alpha <= 0.02) { blessingFxConfettis.splice(i, 1); continue; }
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, c.alpha);
+        ctx.translate(c.x, c.y);
+        ctx.rotate(c.rot);
+        ctx.scale(1, Math.max(0.25, Math.abs(Math.cos(c.tilt))));
+        ctx.fillStyle = c.color;
+        ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+        ctx.restore();
+      }
+
+      if (blessingFxShells.length || blessingFxSparks.length || blessingFxConfettis.length) {
+        blessingFxRaf = requestAnimationFrame(tick);
+      } else {
+        blessingFxRaf = 0;
+        if (blessingFxCanvas) {
+          blessingFxCanvas.remove();
+          blessingFxCanvas = null;
+        }
+      }
+    };
+    blessingFxRaf = requestAnimationFrame(tick);
+  }
+
+  function maybeTriggerBlessingFx(rawText, originPoint = null) {
+    if (state.config.enableBlessingFx === false) return;
+    try {
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    } catch (_) {}
+    const now = Date.now();
+    if (now - lastBlessingFxAt < 1500) return;
+    const match = matchBlessingReply(rawText);
+    if (!match) return;
+    lastBlessingFxAt = now;
+
+    // 延迟 100ms 起飞，衔接奖励提示弹出且避开跳楼滚动首帧
+    setTimeout(() => {
+      ensureBlessingFxCanvas();
+      const dark = isDarkMode(state.config.themeMode);
+      const palette = dark
+        ? ['#ffd166', '#ff6b6b', '#4cc9f0', '#a78bfa', '#34d399', '#fb923c', '#f472b6']
+        : ['#f59e0b', '#ef4444', '#3b82f6', '#8b5cf6', '#10b981', '#f97316', '#ec4899'];
+      const pick = () => palette[Math.floor(Math.random() * palette.length)];
+      const bounds = getPostStageBounds();
+      const isMb = isMobileViewport();
+
+      if (match.kind === 'firework') {
+        // 节日 / 平安祝福：高空烟花锁在帖子主列正上方绽放
+        const relSpots = [0.22, 0.5, 0.78, 0.36];
+        const total = isMb ? 3 : 4;
+        for (let i = 0; i < total; i++) {
+          setTimeout(() => {
+            ensureBlessingFxCanvas();
+            const x = bounds.left + bounds.width * (relSpots[i % relSpots.length] + (Math.random() - 0.5) * 0.08);
+            const targetY = bounds.vh * (0.22 + Math.random() * 0.24);
+            blessingFxShells.push({
+              x, y: bounds.vh + 8, px: x, py: bounds.vh + 8,
+              vx: (Math.random() - 0.5) * 1.1,
+              vy: -(Math.sqrt(2 * 0.16 * (bounds.vh - targetY)) + 0.5),
+              targetY,
+              color: pick()
+            });
+            startBlessingFxLoop();
+          }, i * 210 + Math.random() * 90);
+        }
+        return;
+      }
+
+      // 恭喜 / 生日 / 中奖等：礼花彩带
+      if (originPoint) {
+        // 快捷回复胶囊 / +1 按钮：就近从按钮中心向上扇形喷发
+        const count = isMb ? 36 : 52;
+        for (let i = 0; i < count; i++) {
+          const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.35;
+          const speed = 4.6 + Math.random() * 5.2;
+          const isRibbon = i % 3 === 0;
+          blessingFxConfettis.push({
+            x: originPoint.x + (Math.random() - 0.5) * 18,
+            y: originPoint.y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            w: isRibbon ? (11 + Math.random() * 5) : (6.5 + Math.random() * 4),
+            h: isRibbon ? (3.5 + Math.random() * 1.5) : (5 + Math.random() * 3),
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 0.24,
+            tilt: Math.random() * Math.PI * 2,
+            vtilt: 0.14 + Math.random() * 0.14,
+            sway: Math.random() * Math.PI * 2,
+            alpha: 1,
+            color: pick()
+          });
+        }
+      } else {
+        // 回复框发送：从帖子主列底部左右两角向帖子中央交汇喷射双礼炮
+        const pad = Math.min(42, bounds.width * 0.08);
+        const cannons = [
+          { x: bounds.left + pad, y: bounds.vh - 36, baseAngle: -Math.PI * 0.32 },
+          { x: bounds.right - pad, y: bounds.vh - 36, baseAngle: -Math.PI * 0.68 }
+        ];
+        const perCannon = isMb ? 28 : 42;
+        const speedScale = Math.max(0.75, Math.min(1.2, bounds.width / 680));
+        cannons.forEach((cn) => {
+          for (let i = 0; i < perCannon; i++) {
+            const angle = cn.baseAngle + (Math.random() - 0.5) * 0.52;
+            const speed = (6.2 + Math.random() * 5.6) * speedScale;
+            const isRibbon = i % 3 === 0;
+            blessingFxConfettis.push({
+              x: cn.x, y: cn.y,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed * 1.15,
+              w: isRibbon ? (11 + Math.random() * 5) : (6.5 + Math.random() * 4),
+              h: isRibbon ? (3.5 + Math.random() * 1.5) : (5 + Math.random() * 3),
+              rot: Math.random() * Math.PI * 2,
+              vrot: (Math.random() - 0.5) * 0.24,
+              tilt: Math.random() * Math.PI * 2,
+              vtilt: 0.14 + Math.random() * 0.14,
+              sway: Math.random() * Math.PI * 2,
+              alpha: 1,
+              color: pick()
+            });
+          }
+        });
+      }
+      startBlessingFxLoop();
+    }, 100);
+  }
+
   async function sendDirectReply(ubbContent, opts = {}) {
-    const { replyTarget = null, label = '已发送', jumpToNewFloor = false } = opts;
+    const { replyTarget = null, label = '已发送', jumpToNewFloor = false, originEl = null } = opts;
+    const originPoint = captureElementCenter(originEl);
     const left = Math.ceil((state.quickSendCooldownUntil - Date.now()) / 1000);
     if (left > 0) {
       showToast(`发帖冷却中，请 ${left} 秒后再发`, 'error');
@@ -2659,7 +2949,10 @@
     // 优先走妖火原版 QuickReplyAjax 提交通道，确保经验/妖晶奖励提示与普通回复 100% 一致
     const nativeRes = await submitViaNativeQuickReply(ubbContent, { replyTarget, jumpToNewFloor });
     if (nativeRes !== null) {
-      if (nativeRes.ok) state.quickSendCooldownUntil = Date.now() + 5000;
+      if (nativeRes.ok) {
+        state.quickSendCooldownUntil = Date.now() + 5000;
+        maybeTriggerBlessingFx(ubbContent, originPoint);
+      }
       return nativeRes;
     }
 
@@ -2730,6 +3023,7 @@
             renderCommentsOnly();
             const rewardMsg = String(jsonPayload.toast || jsonPayload.message || '').replace(/<[^>]+>/g, '').trim();
             showReplyRewardToast(parsed[0].floor, rewardMsg, jsonPayload);
+            maybeTriggerBlessingFx(ubbContent, originPoint);
             if (jumpToNewFloor) {
               setTimeout(() => isCurrent(post) && jumpToFloor(parsed[0].floor), 120);
             }
@@ -2799,7 +3093,8 @@
     const res = await sendDirectReply(payload.ubb, {
       replyTarget: null,
       label: `已 +1 复读${payload.text ? `「${payload.text.slice(0, 14)}」` : '表情包'}`,
-      jumpToNewFloor: true
+      jumpToNewFloor: true,
+      originEl: btn
     });
 
     if (res.ok) {
@@ -3085,7 +3380,8 @@
       const res = await sendDirectReply(finalUbb, {
         replyTarget: state.replyTarget,
         label: `快捷直发「${item.text || '表情包'}」`,
-        jumpToNewFloor: true
+        jumpToNewFloor: true,
+        originEl: chipEl
       });
       if (!chipEl.isConnected) return;
       chipEl.classList.remove('is-sending');
@@ -5462,6 +5758,9 @@
           if (nativeTip) nativeTip.remove();
         } catch (_) {}
         showReplyRewardToast(newestFloor, rewardMsg, payload);
+        if (!directPending) {
+          maybeTriggerBlessingFx(parsed[0].contentHtml || replyHtml || '', null);
+        }
         if (shouldJump) {
           setTimeout(() => isCurrent(p) && jumpToFloor(newestFloor), 120);
         }
@@ -8299,6 +8598,13 @@ ${parts.scriptsHtml || ''}
             <div class="yhn-row-desc">识别段子帖中的疯四/肯德基/V我50等变体关键词，在正文开头提前提醒</div>
           </div>
           ${sw('detectKfcCrazyThursday', c.detectKfcCrazyThursday !== false)}
+        </div>
+        <div class="yhn-row">
+          <div>
+            <div>祝福回复触发烟花彩蛋</div>
+            <div class="yhn-row-desc">发送新年/端午/平安顺利等放高空烟花，发送恭喜/生日/中奖等放礼花彩带</div>
+          </div>
+          ${sw('enableBlessingFx', c.enableBlessingFx !== false)}
         </div>
         <div class="yhn-row"><span>显示楼层「+1」复读与「偷」快捷回复按钮</span>${sw('enablePlus1', c.enablePlus1 !== false)}</div>
         <div class="yhn-row"><span>回复框顶部显示快捷回复栏</span>${sw('enableQuickReply', c.enableQuickReply !== false)}</div>
