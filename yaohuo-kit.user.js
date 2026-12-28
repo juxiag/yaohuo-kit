@@ -145,6 +145,7 @@
     return {
       showToolbar: true,
       showTopNav: true,
+      enableHomeDashboard: true,
       autoOpenDetail: true,
       openTag: true,
       closePostDetailBySpace: true,
@@ -2952,6 +2953,7 @@
       if (nativeRes.ok) {
         state.quickSendCooldownUntil = Date.now() + 5000;
         maybeTriggerBlessingFx(ubbContent, originPoint);
+        scheduleHomeDashboardRefresh();
       }
       return nativeRes;
     }
@@ -5760,6 +5762,7 @@
         showReplyRewardToast(newestFloor, rewardMsg, payload);
         if (!directPending) {
           maybeTriggerBlessingFx(parsed[0].contentHtml || replyHtml || '', null);
+          scheduleHomeDashboardRefresh();
         }
         if (shouldJump) {
           setTimeout(() => isCurrent(p) && jumpToFloor(newestFloor), 120);
@@ -8519,6 +8522,13 @@ ${parts.scriptsHtml || ''}
             <div class="yhn-row-desc">在页面底部居中悬浮显示「首页 / 新帖 / 热门 / 收藏 / 板块 / 我的」，避开顶部圆角挖孔</div>
           </div>
           ${sw('showTopNav', c.showTopNav !== false)}
+        </div>
+        <div class="yhn-row">
+          <div>
+            <div>首页个人资产条与双栏工作台</div>
+            <div class="yhn-row-desc">在首页 Logo 右侧显示等级经验条与妖晶/RMB/帖子/回复/信箱，PC 宽屏右侧展示今日热门、我的回复与浏览足迹（实时刷新）</div>
+          </div>
+          ${sw('enableHomeDashboard', c.enableHomeDashboard !== false)}
         </div>
       `;
     } else if (t === 1) {
@@ -11960,6 +11970,7 @@ ${endNoticeStyle}</style>
         saveConfig(state.config);
         applyThemeAndStyle();
         if (k === 'showTopNav') renderBottomNav();
+        if (k === 'enableHomeDashboard') syncHomeDashboard();
         updateDetailOptions(k);
         return renderSettingModal(true);
       }
@@ -19699,7 +19710,507 @@ ${endNoticeStyle}</style>
       .yhn-preview-nav.prev { left: 8px; }
       .yhn-preview-nav.next { right: 8px; }
     }
+
+    /* ==================== 首页融入式个人资产条 + 左右对齐双栏工作台 ==================== */
+    body.yhn-has-home-dash .logo {
+      display: flex !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+      gap: 12px !important;
+      padding: 4px 10px 4px 6px !important;
+      height: auto !important;
+      min-height: 68px !important;
+      box-sizing: border-box !important;
+    }
+    body.yhn-has-home-dash .logo > a:first-child,
+    body.yhn-has-home-dash .logo > img:first-child { flex-shrink: 0 !important; }
+    .yhn-hd {
+      flex: 1;
+      max-width: 496px;
+      min-width: 0;
+      padding: 4px 4px 4px 14px;
+      border-left: 1px solid rgba(13, 148, 136, 0.18);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", "Microsoft YaHei", sans-serif;
+      color: #1f2937;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      line-height: 1.2;
+      box-sizing: border-box;
+    }
+    .yhn-hd-top { display: flex; align-items: center; gap: 7px; }
+    .yhn-hd-lv {
+      font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 5px;
+      background: rgba(13, 148, 136, 0.13); color: #0f766e;
+      white-space: nowrap; flex-shrink: 0;
+    }
+    .yhn-hd-exp { font-size: 12px; color: #4b5563; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .yhn-hd-exp b { color: #111827; font-weight: 600; margin-left: 3px; }
+    .yhn-hd-bar { flex: 1; height: 5px; border-radius: 999px; background: rgba(13, 148, 136, 0.14); overflow: hidden; min-width: 44px; }
+    .yhn-hd-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0d9488, #2dd4bf); transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+    .yhn-hd-pct { font-size: 11px; font-weight: 600; color: #0f766e; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .yhn-hd-ref {
+      width: 22px; height: 22px; border: none; border-radius: 6px; background: transparent;
+      color: #6b7280; display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; padding: 0; margin: 0; flex-shrink: 0; transition: background 0.15s, color 0.15s;
+    }
+    .yhn-hd-ref:hover { background: rgba(13, 148, 136, 0.12); color: #0f766e; }
+    @keyframes yhnHdSpin { to { transform: rotate(360deg); } }
+    .yhn-hd-ref.is-spin svg { animation: yhnHdSpin 0.7s linear infinite; }
+    .yhn-hd-metrics {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding-top: 6px; border-top: 1px solid rgba(13, 148, 136, 0.10);
+    }
+    .yhn-hd-m {
+      display: inline-flex !important; align-items: baseline !important; gap: 5px !important;
+      padding: 1px 5px; border-radius: 5px; text-decoration: none !important;
+      font-size: 12px !important; line-height: 1.3 !important; white-space: nowrap; transition: background 0.14s;
+    }
+    .yhn-hd-m:hover { background: rgba(13, 148, 136, 0.10); }
+    .yhn-hd-k { font-size: 11px; color: #6b7280; }
+    .yhn-hd-v { font-size: 12.5px; font-weight: 600; color: #111827; font-variant-numeric: tabular-nums; }
+    .yhn-hd-m.is-accent .yhn-hd-v { color: #b45309; }
+    .yhn-hd-m.is-unread .yhn-hd-v { color: #ef4444; }
+
+    .yhn-hs-wrap { display: flex; align-items: stretch; gap: 0; padding: 0 10px 8px 0; box-sizing: border-box; }
+    .yhn-hs-left { flex: 0 0 264px; min-width: 0; display: flex; flex-direction: column; }
+    .yhn-hs-left > .list { padding-top: 2px !important; padding-right: 4px !important; }
+    .yhn-hs-left > form { padding-left: 7px; margin-top: 4px; }
+    .yhn-hs-left-nav {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      height: 33px; margin: 7px 4px 2px 7px;
+      border-bottom: 1px solid rgba(13, 148, 136, 0.14);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    .yhn-wb {
+      flex: 1; min-width: 0; margin: 7px 0 0 8px; padding: 0 4px 0 16px;
+      border-left: 1px solid rgba(13, 148, 136, 0.16);
+      display: flex; flex-direction: column; box-sizing: border-box;
+    }
+    .yhn-r1-nav {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      height: 33px; border-bottom: 1px solid rgba(13, 148, 136, 0.14); margin-bottom: 2px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    .yhn-r1-tabs { display: inline-flex; align-items: center; gap: 14px; height: 100%; }
+    .yhn-r1-tab {
+      position: relative; height: 100%; border: none; background: transparent; padding: 0 2px;
+      font-family: inherit; font-size: 14px; font-weight: 500; color: #64748b;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+    }
+    .yhn-r1-tab:hover { color: #0f766e; }
+    .yhn-r1-tab.is-active { color: #0f766e; font-weight: 700; }
+    .yhn-r1-tab.is-active::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: #0d9488;
+    }
+    .yhn-r1-cnt { font-size: 11.5px; font-weight: 400; opacity: 0.72; font-variant-numeric: tabular-nums; }
+    .yhn-r1-more { font-size: 12.5px !important; color: #0f766e !important; text-decoration: none !important; opacity: 0.85; white-space: nowrap; }
+    .yhn-r1-more:hover { opacity: 1; text-decoration: underline !important; }
+    .yhn-r1-list { display: flex; flex-direction: column; }
+    .yhn-r1-empty { padding: 28px 0; text-align: center; font-size: 13px; color: #94a3b8; }
+    .yhn-r1-row {
+      display: flex !important; align-items: center !important; gap: 4px !important;
+      height: 33px !important; line-height: 33px !important;
+      font-size: 17px !important; letter-spacing: 0.7px !important;
+      color: #3d68a8 !important; text-decoration: none !important;
+      padding: 0 4px !important; border-radius: 4px;
+    }
+    .yhn-r1-row:visited { color: #8e8e93 !important; }
+    .yhn-r1-row:hover { background: rgba(13, 148, 136, 0.06); text-decoration: underline !important; }
+    .yhn-r1-num { font-size: 16px; color: #3d3d3d; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    .yhn-r1-num.is-top { color: #d97706; font-weight: 600; }
+    .yhn-r1-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .yhn-r1-m { font-size: 12px; letter-spacing: 0; color: #94a3b8; font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; margin-left: 6px; }
+
+    /* 首页仪表板暗色适配 */
+    html.yh-theme-dark .yhn-hd { border-left-color: rgba(255, 255, 255, 0.10); color: #e4e4e7; }
+    html.yh-theme-dark .yhn-hd-lv { background: rgba(20, 184, 166, 0.18); color: #2dd4bf; }
+    html.yh-theme-dark .yhn-hd-exp { color: #a1a1aa; }
+    html.yh-theme-dark .yhn-hd-exp b, html.yh-theme-dark .yhn-hd-v { color: #f4f4f5; }
+    html.yh-theme-dark .yhn-hd-bar { background: rgba(255, 255, 255, 0.10); }
+    html.yh-theme-dark .yhn-hd-pct, html.yh-theme-dark .yhn-r1-tab.is-active, html.yh-theme-dark .yhn-r1-more { color: #2dd4bf !important; }
+    html.yh-theme-dark .yhn-hd-metrics { border-top-color: rgba(255, 255, 255, 0.07); }
+    html.yh-theme-dark .yhn-hd-m:hover, html.yh-theme-dark .yhn-hd-ref:hover { background: rgba(255, 255, 255, 0.08); }
+    html.yh-theme-dark .yhn-hd-k, html.yh-theme-dark .yhn-r1-m { color: #71717a; }
+    html.yh-theme-dark .yhn-hd-m.is-accent .yhn-hd-v, html.yh-theme-dark .yhn-r1-num.is-top { color: #fbbf24; }
+    html.yh-theme-dark .yhn-wb { border-left-color: rgba(255, 255, 255, 0.09); }
+    html.yh-theme-dark .yhn-r1-nav, html.yh-theme-dark .yhn-hs-left-nav { border-bottom-color: rgba(255, 255, 255, 0.08); }
+    html.yh-theme-dark .yhn-r1-tab { color: #a1a1aa; }
+    html.yh-theme-dark .yhn-r1-tab.is-active::after { background: #2dd4bf; }
+    html.yh-theme-dark .yhn-r1-row { color: #60a5fa !important; }
+    html.yh-theme-dark .yhn-r1-row:visited { color: #71717a !important; }
+    html.yh-theme-dark .yhn-r1-row:hover { background: rgba(255, 255, 255, 0.05); }
+    html.yh-theme-dark .yhn-r1-num { color: #a1a1aa; }
+    @media (prefers-color-scheme: dark) {
+      html.yh-theme-system .yhn-hd { border-left-color: rgba(255, 255, 255, 0.10); color: #e4e4e7; }
+      html.yh-theme-system .yhn-hd-lv { background: rgba(20, 184, 166, 0.18); color: #2dd4bf; }
+      html.yh-theme-system .yhn-hd-exp { color: #a1a1aa; }
+      html.yh-theme-system .yhn-hd-exp b, html.yh-theme-system .yhn-hd-v { color: #f4f4f5; }
+      html.yh-theme-system .yhn-hd-bar { background: rgba(255, 255, 255, 0.10); }
+      html.yh-theme-system .yhn-hd-pct, html.yh-theme-system .yhn-r1-tab.is-active, html.yh-theme-system .yhn-r1-more { color: #2dd4bf !important; }
+      html.yh-theme-system .yhn-hd-metrics { border-top-color: rgba(255, 255, 255, 0.07); }
+      html.yh-theme-system .yhn-hd-m:hover, html.yh-theme-system .yhn-hd-ref:hover { background: rgba(255, 255, 255, 0.08); }
+      html.yh-theme-system .yhn-hd-k, html.yh-theme-system .yhn-r1-m { color: #71717a; }
+      html.yh-theme-system .yhn-hd-m.is-accent .yhn-hd-v, html.yh-theme-system .yhn-r1-num.is-top { color: #fbbf24; }
+      html.yh-theme-system .yhn-wb { border-left-color: rgba(255, 255, 255, 0.09); }
+      html.yh-theme-system .yhn-r1-nav, html.yh-theme-system .yhn-hs-left-nav { border-bottom-color: rgba(255, 255, 255, 0.08); }
+      html.yh-theme-system .yhn-r1-tab { color: #a1a1aa; }
+      html.yh-theme-system .yhn-r1-tab.is-active::after { background: #2dd4bf; }
+      html.yh-theme-system .yhn-r1-row { color: #60a5fa !important; }
+      html.yh-theme-system .yhn-r1-row:visited { color: #71717a !important; }
+      html.yh-theme-system .yhn-r1-row:hover { background: rgba(255, 255, 255, 0.05); }
+      html.yh-theme-system .yhn-r1-num { color: #a1a1aa; }
+    }
+    @media (max-width: 680px) {
+      body.yhn-has-home-dash .logo { flex-wrap: wrap !important; padding: 6px 8px !important; gap: 6px !important; }
+      .yhn-hd { flex: 1 1 100%; max-width: 100%; border-left: none !important; border-top: 1px solid rgba(13, 148, 136, 0.14); padding: 7px 4px 2px !important; }
+      .yhn-hd-metrics { flex-wrap: wrap; gap: 4px 8px; }
+      .yhn-hs-wrap { display: block; padding: 0; }
+      .yhn-hs-left { flex: none; width: 100%; }
+      .yhn-hs-left-nav, .yhn-wb { display: none !important; }
+    }
   `);
+
+  // ==================== 首页融入式个人资产条 + 左右对齐双栏工作台 ====================
+  const HOME_DASH_CACHE_KEY = STORAGE_PREFIX + 'home-dash-v1';
+  const homeDashState = {
+    curTab: 'hot',
+    myfile: null,
+    tabs: { hot: null, log: null, hist: null },
+    tabTs: { hot: 0, log: 0, hist: 0 },
+    lastRefreshAt: 0,
+    visBound: false
+  };
+
+  function loadHomeDashCache() {
+    try {
+      const raw = localStorage.getItem(HOME_DASH_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return (parsed && typeof parsed === 'object') ? parsed : null;
+    } catch (_) { return null; }
+  }
+
+  function saveHomeDashCache() {
+    try {
+      localStorage.setItem(HOME_DASH_CACHE_KEY, JSON.stringify({
+        ts: Date.now(),
+        myfile: homeDashState.myfile,
+        tabs: homeDashState.tabs
+      }));
+    } catch (_) {}
+  }
+
+  async function fetchHomeMyfileData() {
+    const res = await fetch(`/myfile.aspx?_=${Date.now()}`, { credentials: 'same-origin', cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const html = await res.text();
+    const doc = parseHtmlToDoc(html);
+    const getStat = (kw) => {
+      const a = Array.from(doc.querySelectorAll('a.stat-item')).find((el) => (el.textContent || '').includes(kw));
+      if (!a) return { val: '-', href: '/myfile.aspx' };
+      const m = (a.textContent || '').replace(/\s+/g, ' ').trim().match(/^([^\s]+)/);
+      return { val: m ? m[1] : '-', href: a.getAttribute('href') || '/myfile.aspx' };
+    };
+    const inbox = getStat('信箱');
+    const posts = getStat('帖子');
+    const replies = getStat('回复');
+    const expText = (doc.querySelector('.progress-label')?.textContent || '').replace(/[^\d,]/g, '') || '-';
+    const levelText = (doc.querySelector('.progress-level')?.textContent || '').trim() || '-';
+    const pctMatch = (doc.querySelector('.progress-fill')?.getAttribute('style') || '').match(/width\s*:\s*([\d.]+)%/i);
+    const expPctNum = pctMatch ? Number(pctMatch[1]) : 0;
+    const expPct = pctMatch ? `${expPctNum.toFixed(1)}%` : '0%';
+    let yaojing = '-', yaojingHref = '/myfile.aspx', rmb = '-', rmbHref = '/myfile.aspx';
+    doc.querySelectorAll('.info-row').forEach((row) => {
+      const label = (row.querySelector('.info-label')?.textContent || '').trim();
+      const valEl = row.querySelector('.info-value');
+      const link = row.querySelector('a.inline-link');
+      const rawVal = valEl ? (valEl.textContent || '').replace(/明细|充值/g, '').replace(/\s+/g, '').trim() : '-';
+      if (label.includes('妖晶')) { yaojing = rawVal; if (link) yaojingHref = link.getAttribute('href') || yaojingHref; }
+      if (label.includes('RMB')) { rmb = rawVal; if (link) rmbHref = link.getAttribute('href') || rmbHref; }
+    });
+    const inboxUnread = Number((inbox.val.split('/')[0] || '0').replace(/[^\d]/g, '')) || 0;
+    return { inbox, inboxUnread, posts, replies, expText, levelText, expPct, expPctNum, yaojing, yaojingHref, rmb, rmbHref };
+  }
+
+  async function fetchHomeTabData(tabKey) {
+    const uid = state.user.uid || '';
+    if (tabKey === 'hot') {
+      const html = await (await fetch('/bbs/book_list.aspx?action=hot&classid=0&days=1', { credentials: 'same-origin' })).text();
+      const doc = parseHtmlToDoc(html);
+      const items = [];
+      const seen = new Set();
+      doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
+        if (items.length >= 18) return;
+        const href = a.getAttribute('href') || '';
+        const title = (a.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!title || title.length < 2 || seen.has(href)) return;
+        seen.add(href);
+        const row = a.closest('.listdata, .line1, .line2, .modern-list-item, div, li') || a.parentElement;
+        const txt = (row?.textContent || '').replace(/\s+/g, ' ');
+        const repM = txt.match(/(\d+)\s*回/);
+        items.push({ title, href, meta: repM ? `${repM[1]}回` : '' });
+      });
+      return { total: '', items };
+    }
+    if (tabKey === 'log') {
+      const url = uid ? `/bbs/book_list_log.aspx?action=my&touserid=${encodeURIComponent(uid)}` : '/bbs/book_list_log.aspx?action=my';
+      const html = await (await fetch(url, { credentials: 'same-origin' })).text();
+      const doc = parseHtmlToDoc(html);
+      const totalM = (doc.body?.textContent || '').match(/共\s*(\d+)\s*条/);
+      const items = [];
+      const seen = new Set();
+      doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
+        if (items.length >= 18) return;
+        const href = a.getAttribute('href') || '';
+        const title = (a.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!title || seen.has(href)) return;
+        seen.add(href);
+        const row = a.closest('div, li, p') || a.parentElement;
+        const rowTxt = (row?.textContent || '').replace(/\s+/g, ' ');
+        const timeM = rowTxt.match(/(\d+\s*(?:秒|分钟|小时|天)前|刚刚|\d{2}-\d{2}\s+\d{2}:\d{2})/);
+        items.push({ title, href, meta: timeM ? timeM[1] : '' });
+      });
+      return { total: totalM ? totalM[1] : '', items };
+    }
+    const html = await (await fetch('/bbs/history.aspx', { credentials: 'same-origin' })).text();
+    const doc = parseHtmlToDoc(html);
+    const totalM = (doc.body?.textContent || '').match(/共\s*(\d+)\s*条/);
+    const items = [];
+    const seen = new Set();
+    doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
+      if (items.length >= 18) return;
+      const href = a.getAttribute('href') || '';
+      const title = (a.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!title || seen.has(href)) return;
+      seen.add(href);
+      const row = a.closest('div, li') || a.parentElement;
+      const rowTxt = (row?.textContent || '').replace(/\s+/g, ' ');
+      const timeM = rowTxt.match(/(\d+\s*(?:秒|分钟|小时|天)前|刚刚|\d{2}-\d{2}\s+\d{2}:\d{2})/);
+      items.push({ title, href, meta: timeM ? timeM[1] : '' });
+    });
+    return { total: totalM ? totalM[1] : '', items };
+  }
+
+  function renderHomeAssetBarEl(data) {
+    const box = document.getElementById('yhn-home-asset');
+    if (!box || !data) return;
+    box.innerHTML = `
+      <div class="yhn-hd-top">
+        <span class="yhn-hd-lv">${escHtml(data.levelText)}</span>
+        <span class="yhn-hd-exp">经验<b>${escHtml(data.expText)}</b></span>
+        <div class="yhn-hd-bar" title="当前等级进度 ${escHtml(data.expPct)}"><div class="yhn-hd-fill" style="width:${Number(data.expPctNum) || 0}%"></div></div>
+        <span class="yhn-hd-pct">${escHtml(data.expPct)}</span>
+        <button type="button" class="yhn-hd-ref" data-hd-refresh="1" title="实时刷新个人数据">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        </button>
+      </div>
+      <div class="yhn-hd-metrics">
+        <a class="yhn-hd-m is-accent" href="${escHtml(data.yaojingHref)}" title="查看妖晶明细"><span class="yhn-hd-k">妖晶</span><span class="yhn-hd-v">${escHtml(data.yaojing)}</span></a>
+        <a class="yhn-hd-m" href="${escHtml(data.rmbHref)}" title="我的RMB / 充值"><span class="yhn-hd-k">RMB</span><span class="yhn-hd-v">${escHtml(data.rmb)}</span></a>
+        <a class="yhn-hd-m" href="${escHtml(data.posts.href)}" title="我的发帖"><span class="yhn-hd-k">帖子</span><span class="yhn-hd-v">${escHtml(data.posts.val)}</span></a>
+        <a class="yhn-hd-m" href="${escHtml(data.replies.href)}" title="我的回帖"><span class="yhn-hd-k">回复</span><span class="yhn-hd-v">${escHtml(data.replies.val)}</span></a>
+        <a class="yhn-hd-m ${data.inboxUnread > 0 ? 'is-unread' : ''}" href="${escHtml(data.inbox.href)}" title="站内信箱"><span class="yhn-hd-k">信箱</span><span class="yhn-hd-v">${escHtml(data.inbox.val)}</span></a>
+      </div>
+    `;
+  }
+
+  function renderHomeWorkbenchList() {
+    const wb = document.getElementById('yhn-home-wb');
+    if (!wb) return;
+    const uid = state.user.uid || '';
+    const tab = homeDashState.curTab;
+    const moreUrls = {
+      hot: '/bbs/book_list.aspx?action=hot&classid=0&days=1',
+      log: uid ? `/bbs/book_list_log.aspx?action=my&touserid=${encodeURIComponent(uid)}` : '/bbs/book_list_log.aspx?action=my',
+      hist: '/bbs/history.aspx'
+    };
+    wb.querySelectorAll('.yhn-r1-tab[data-r1-t]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.r1T === tab);
+      const cntEl = b.querySelector('.yhn-r1-cnt');
+      const tData = homeDashState.tabs[b.dataset.r1T];
+      if (cntEl && tData && tData.total) cntEl.textContent = tData.total;
+    });
+    const moreA = wb.querySelector('.yhn-r1-more');
+    if (moreA) moreA.href = moreUrls[tab] || moreUrls.hot;
+
+    const listEl = wb.querySelector('.yhn-r1-list');
+    if (!listEl) return;
+    const curData = homeDashState.tabs[tab];
+    if (!curData) {
+      listEl.innerHTML = '<div class="yhn-r1-empty">加载中...</div>';
+      return;
+    }
+    const items = curData.items || [];
+    if (!items.length) {
+      listEl.innerHTML = '<div class="yhn-r1-empty">暂无记录</div>';
+      return;
+    }
+    listEl.innerHTML = items.map((it, idx) => {
+      const num = String(idx + 1).padStart(2, '0') + '.';
+      return `<a class="yhn-r1-row" href="${escHtml(it.href)}"><span class="yhn-r1-num ${tab === 'hot' && idx < 3 ? 'is-top' : ''}">${num}</span><span class="yhn-r1-t">${escHtml(it.title)}</span>${it.meta ? `<span class="yhn-r1-m">${escHtml(it.meta)}</span>` : ''}</a>`;
+    }).join('');
+  }
+
+  async function refreshHomeDashboard(forceTab = false, showSpin = false) {
+    if (state.pageInfo.pageType !== PageType.Home || !state.user.isLogin || state.config.enableHomeDashboard === false) return;
+    const now = Date.now();
+    if (showSpin && now - homeDashState.lastRefreshAt < 2500) return;
+    homeDashState.lastRefreshAt = now;
+    const refBtn = document.querySelector('#yhn-home-asset [data-hd-refresh]');
+    if (showSpin && refBtn) refBtn.classList.add('is-spin');
+    try {
+      const mf = await fetchHomeMyfileData();
+      homeDashState.myfile = mf;
+      renderHomeAssetBarEl(mf);
+      if (typeof updateDockInboxBadge === 'function') updateDockInboxBadge(mf.inboxUnread);
+      const tab = homeDashState.curTab;
+      if (forceTab || !homeDashState.tabs[tab] || (now - (homeDashState.tabTs[tab] || 0) > 60000)) {
+        const td = await fetchHomeTabData(tab);
+        homeDashState.tabs[tab] = td;
+        homeDashState.tabTs[tab] = Date.now();
+        renderHomeWorkbenchList();
+      }
+      saveHomeDashCache();
+    } catch (_) {
+    } finally {
+      const btn = document.querySelector('#yhn-home-asset [data-hd-refresh]');
+      if (btn) btn.classList.remove('is-spin');
+    }
+  }
+
+  let homeDashRefreshTimer = 0;
+  function scheduleHomeDashboardRefresh() {
+    if (state.pageInfo.pageType !== PageType.Home || state.config.enableHomeDashboard === false) return;
+    clearTimeout(homeDashRefreshTimer);
+    homeDashRefreshTimer = setTimeout(() => refreshHomeDashboard(homeDashState.curTab === 'log', false), 600);
+  }
+
+  function unmountHomeDashboard() {
+    document.body.classList.remove('yhn-has-home-dash');
+    document.getElementById('yhn-home-asset')?.remove();
+    const split = document.getElementById('yhn-home-split');
+    if (split) {
+      const left = split.querySelector('.yhn-hs-left');
+      if (left) {
+        left.querySelector('.yhn-hs-left-nav')?.remove();
+        while (left.firstChild) split.parentNode.insertBefore(left.firstChild, split);
+      }
+      split.remove();
+    }
+  }
+
+  function syncHomeDashboard() {
+    if (state.pageInfo.pageType !== PageType.Home || window.self !== window.top) return;
+    if (!state.user.isLogin || state.config.enableHomeDashboard === false) {
+      unmountHomeDashboard();
+      return;
+    }
+    const logoEl = document.querySelector('.logo');
+    if (!logoEl) return;
+    document.body.classList.add('yhn-has-home-dash');
+
+    // 先从本地缓存 0ms 瞬时渲染，彻底零闪烁
+    const cached = loadHomeDashCache();
+    if (cached && !homeDashState.myfile && cached.myfile) homeDashState.myfile = cached.myfile;
+    if (cached && cached.tabs) {
+      ['hot', 'log', 'hist'].forEach((k) => {
+        if (!homeDashState.tabs[k] && cached.tabs[k]) homeDashState.tabs[k] = cached.tabs[k];
+      });
+    }
+
+    // 1. 顶部 Logo 右侧个人资产条
+    let assetEl = document.getElementById('yhn-home-asset');
+    if (!assetEl) {
+      assetEl = document.createElement('div');
+      assetEl.id = 'yhn-home-asset';
+      assetEl.className = 'yhn-hd';
+      assetEl.addEventListener('click', (e) => {
+        if (e.target.closest('[data-hd-refresh]')) {
+          stopEvent(e);
+          refreshHomeDashboard(true, true);
+        }
+      });
+      logoEl.appendChild(assetEl);
+    }
+    if (homeDashState.myfile) {
+      renderHomeAssetBarEl(homeDashState.myfile);
+    } else {
+      assetEl.innerHTML = '<div class="yhn-hd-top"><span class="yhn-hd-exp">正在同步个人数据...</span></div>';
+    }
+
+    // 2. 帖子列表左右对齐双栏（左栏新增与右栏齐平的「最新回复」标头）
+    if (!document.getElementById('yhn-home-split')) {
+      const listEl = document.querySelector('body > .list');
+      if (listEl) {
+        const nextForm = listEl.nextElementSibling && listEl.nextElementSibling.tagName === 'FORM' ? listEl.nextElementSibling : null;
+        const split = document.createElement('div');
+        split.id = 'yhn-home-split';
+        split.className = 'yhn-hs-wrap';
+
+        const left = document.createElement('div');
+        left.className = 'yhn-hs-left';
+        const leftNav = document.createElement('div');
+        leftNav.className = 'yhn-hs-left-nav';
+        leftNav.innerHTML = `
+          <div class="yhn-r1-tabs"><span class="yhn-r1-tab is-active" style="cursor:default">最新回复</span></div>
+          <a class="yhn-r1-more" href="/bbs/book_list.aspx?gettotal=2026&action=new">新帖 ↗</a>
+        `;
+
+        listEl.parentNode.insertBefore(split, listEl);
+        left.appendChild(leftNav);
+        left.appendChild(listEl);
+        if (nextForm) left.appendChild(nextForm);
+        split.appendChild(left);
+
+        const wb = document.createElement('div');
+        wb.id = 'yhn-home-wb';
+        wb.className = 'yhn-wb';
+        wb.innerHTML = `
+          <div class="yhn-r1-nav">
+            <div class="yhn-r1-tabs">
+              <button type="button" class="yhn-r1-tab is-active" data-r1-t="hot">今日热门</button>
+              <button type="button" class="yhn-r1-tab" data-r1-t="log">我的回复<span class="yhn-r1-cnt"></span></button>
+              <button type="button" class="yhn-r1-tab" data-r1-t="hist">浏览足迹<span class="yhn-r1-cnt"></span></button>
+            </div>
+            <a class="yhn-r1-more" href="/bbs/book_list.aspx?action=hot&classid=0&days=1">全部 ↗</a>
+          </div>
+          <div class="yhn-r1-list"></div>
+        `;
+        wb.addEventListener('click', async (e) => {
+          const btn = e.target.closest('[data-r1-t]');
+          if (!btn) return;
+          stopEvent(e);
+          const nextTab = btn.dataset.r1T;
+          homeDashState.curTab = nextTab;
+          renderHomeWorkbenchList();
+          const now = Date.now();
+          if (!homeDashState.tabs[nextTab] || (now - (homeDashState.tabTs[nextTab] || 0) > 60000)) {
+            try {
+              const td = await fetchHomeTabData(nextTab);
+              homeDashState.tabs[nextTab] = td;
+              homeDashState.tabTs[nextTab] = Date.now();
+              renderHomeWorkbenchList();
+              saveHomeDashCache();
+            } catch (_) {}
+          }
+        });
+        split.appendChild(wb);
+      }
+    }
+
+    renderHomeWorkbenchList();
+    refreshHomeDashboard(false, false);
+
+    if (!homeDashState.visBound) {
+      homeDashState.visBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && Date.now() - homeDashState.lastRefreshAt > 60000) {
+          refreshHomeDashboard(false, false);
+        }
+      });
+    }
+  }
 
   // ==================== 底部悬浮胶囊快捷导航 ====================
   function closeAllDockMenus() {
@@ -19905,6 +20416,7 @@ ${endNoticeStyle}</style>
 
     applyThemeAndStyle();
     renderBottomNav();
+    syncHomeDashboard();
     positionFabGroup();
     window.addEventListener('resize', positionFabGroup);
     bindEvents();
