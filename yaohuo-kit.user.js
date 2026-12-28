@@ -4078,10 +4078,7 @@
   function renderKfcNoticeHtml(post) {
     const res = detectKfcCrazyThursday(post);
     if (!res) return '';
-    const hitChips = res.hits
-      .map((h) => `<button type="button" class="yhn-kfc-hit" data-scroll-kfc="1" title="点击定位原文命中处">${escHtml(h)}</button>`)
-      .join('');
-    return `<div class="yhn-end-notice is-kfc" role="status"><span class="yhn-end-badge">疯四预警</span><div class="yhn-kfc-text">疑似疯狂星期四段子，命中 ${hitChips}，谨慎投入真情实感</div><button type="button" class="yhn-kfc-close" data-dismiss-kfc="1" title="本次隐藏提醒">✕</button></div>`;
+    return `<div class="yhn-end-notice is-kfc" role="status"><span class="yhn-end-badge">疯四预警</span><div class="yhn-kfc-text" data-scroll-kfc="1" title="点击定位原文高亮处" style="cursor:pointer">检测到疑似疯狂星期四段子，谨慎投入真情实感</div><button type="button" class="yhn-kfc-close" data-dismiss-kfc="1" title="本次隐藏提醒">✕</button></div>`;
   }
 
   function clearKfcMarksInBody(root) {
