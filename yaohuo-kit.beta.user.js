@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.32
+// @version      1.11.16-beta.33
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.32';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.33';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -167,6 +167,7 @@
       autoRefreshReplies: true,
       openMode: 'modal', // modal | newTab | default
       commentDisplayType: CommentDisplayType.FloorInFloorNoCallUser,
+      commentSortDesc: false,
       newTabOpenActive: false,
       base64: true,
       postWidth: '',
@@ -188,6 +189,13 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         const merged = Object.assign(def, parsed);
+        // 迁移旧版互斥的「最新/只看楼主」枚举到正交配置
+        if (merged.commentDisplayType === CommentDisplayType.New) {
+          merged.commentDisplayType = CommentDisplayType.FloorInFloorNoCallUser;
+          if (parsed.commentSortDesc === undefined) merged.commentSortDesc = true;
+        } else if (merged.commentDisplayType === CommentDisplayType.OnlyOp) {
+          merged.commentDisplayType = CommentDisplayType.FloorInFloorNoCallUser;
+        }
         // 兼容旧版开关配置自动迁移为 openMode
         if (!parsed.openMode) {
           if (parsed.clickPostItemOpenDetail === false) {
@@ -1494,7 +1502,7 @@
     if (!state.config.collapseEatMeatReplies) return false;
     if (!state.post.paibiHtml) return false;
     const dt = state.config.commentDisplayType;
-    if (dt === CommentDisplayType.OnlyOp || dt === CommentDisplayType.Origin) return false;
+    if (state.commentFilter || dt === CommentDisplayType.Origin) return false;
     if (node.isOp) return false;
     if (visibleChildren(node).length > 0) return false;
     const rawHtml = String(node.hideCallUserReplyContent || node.reply_content || '');
@@ -1509,25 +1517,44 @@
 
   function getDisplayReplies() {
     const dt = state.config.commentDisplayType;
+    const sortDesc = !!state.config.commentSortDesc;
+    const filter = state.commentFilter || null;
     const { replyList, nestedReplies, byFloor, member } = state.post;
     state.eatMeatItems = [];
+
+    if (filter && filter.type === 'op') {
+      state.dupCollapsedCount = 0;
+      const list = replyList.filter((r) => visible(r) && (r.isOp || (member.username && r.username === member.username)));
+      return sortDesc ? list.slice().sort((a, b) => (b.floor || 0) - (a.floor || 0)) : list;
+    }
+    if (filter && filter.type === 'user') {
+      state.dupCollapsedCount = 0;
+      const targetUid = String(filter.uid || '');
+      const targetName = String(filter.username || '');
+      const list = replyList.filter((r) => visible(r) && (
+        (targetUid && String(r.uid || '') === targetUid) ||
+        (!targetUid && targetName && r.username === targetName)
+      ));
+      return sortDesc ? list.slice().sort((a, b) => (b.floor || 0) - (a.floor || 0)) : list;
+    }
+
     let out = replyList;
     if (dt === CommentDisplayType.FloorInFloorNoCallUser || dt === CommentDisplayType.FloorInFloor) {
-      out = nestedReplies;
+      out = sortDesc
+        ? nestedReplies.slice().sort((a, b) => ((b.latestFloor || b.floor) - (a.latestFloor || a.floor)) || (b.floor - a.floor))
+        : nestedReplies;
     } else if (dt === CommentDisplayType.FloorInFloorNested) {
       out = replyList.map((r) => {
         const node = byFloor.get(r.floor);
         return node.level ? { ...r, isDup: true } : node;
       });
-    } else if (dt === CommentDisplayType.New) {
-      // 最新视图兼容楼中楼：按整棵楼中楼树中最新活跃楼层倒序排列（最新独立回复或刚被追评的对话置顶）
-      out = nestedReplies.slice().sort((a, b) => ((b.latestFloor || b.floor) - (a.latestFloor || a.floor)) || (b.floor - a.floor));
-    } else if (dt === CommentDisplayType.OnlyOp) {
-      state.dupCollapsedCount = 0;
-      return replyList.filter((r) => visible(r) && (r.isOp || (member.username && r.username === member.username)));
+      if (sortDesc) out = out.slice().sort((a, b) => (b.floor || 0) - (a.floor || 0));
+    } else if (dt === CommentDisplayType.Origin) {
+      out = sortDesc ? replyList.slice().sort((a, b) => (b.floor || 0) - (a.floor || 0)) : replyList;
     }
+
     out = state.hiddenFloors.size ? out.filter(visible) : out;
-    if (dt !== CommentDisplayType.OnlyOp && dt !== CommentDisplayType.Origin &&
+    if (dt !== CommentDisplayType.Origin &&
       state.config.collapseEatMeatReplies && state.post.paibiHtml) {
       const eatMeatItems = [];
       const normalItems = [];
@@ -1714,8 +1741,7 @@
 
   function renderComment(c, view, colorMap) {
     const collapsed = state.collapsedFloors.has(c.floor);
-    const useClean = state.config.commentDisplayType === CommentDisplayType.FloorInFloorNoCallUser ||
-      state.config.commentDisplayType === CommentDisplayType.New;
+    const useClean = state.config.commentDisplayType === CommentDisplayType.FloorInFloorNoCallUser;
     const html = useClean ? c.hideCallUserReplyContent : c.reply_content;
     const tagKey = c.uid || c.username;
     const children = visibleChildren(c);
@@ -1816,6 +1842,7 @@
           </div>
           <div class="yhn-author-right">
             <div class="yhn-author-tools ${plus1Done ? 'keep-visible' : ''}">
+              ${c.uid ? `<span class="yhn-tool" data-filter-uid="${escHtml(c.uid)}" data-filter-name="${escHtml(c.username || '')}" title="只看此人在本帖的全部回复">只看TA</span>` : ''}
               ${stealBtnHtml}
               ${plus1BtnHtml}
               ${state.user.isLogin ? `<span class="yhn-tool" data-reply-floor="${c.floor}">回复</span>` : ''}
@@ -1831,6 +1858,7 @@
               <div class="yhn-mb-meta-bar">
                 ${renderReplyDateHtml(c.date, 'yhn-mb-date')}
                 <span class="yhn-mb-acts">
+                  ${c.uid ? `<span class="yhn-mb-act" data-filter-uid="${escHtml(c.uid)}" data-filter-name="${escHtml(c.username || '')}">只看TA</span>` : ''}
                   ${stealBtnHtml}
                   ${plus1BtnHtml}
                   ${state.user.isLogin ? `<span class="yhn-mb-act primary" data-reply-floor="${c.floor}">回复</span>` : ''}
@@ -1955,19 +1983,19 @@
     const p = state.post;
     flushPages(p);
     const dt = state.config.commentDisplayType;
+    const sortDesc = !!state.config.commentSortDesc;
+    const filter = state.commentFilter || null;
     const replies = getDisplayReplies();
     displayedRoots = replies;
-    const nestedActive = [
-      CommentDisplayType.FloorInFloorNoCallUser,
-      CommentDisplayType.FloorInFloor,
-      CommentDisplayType.FloorInFloorNested,
-      CommentDisplayType.Origin
-    ].includes(dt);
+    const filterChipHtml = filter && filter.type === 'user'
+      ? `<span class="yhn-filter-chip" data-clear-comment-filter="1" title="点击取消只看此人">仅看 ${escHtml(filter.username || ('ID:' + filter.uid))} (${replies.length}条) <b>×</b></span>`
+      : '';
 
     return `
       <div class="yhn-cell yhn-flex-between">
         <div class="yhn-reply-header-left">
           <b>${p.totalReplies || p.replyCount}</b> 条回复
+          ${filterChipHtml}
           ${state.bgFetchingPages
             ? `<span class="yhn-sub-hint">（正在后台补全其余楼层...）</span>`
             : (p.replyCount < p.totalReplies ? `<span class="yhn-sub-hint">（已加载 ${p.replyCount} 条，第 ${p.loadedPages}/${p.totalPages} 页）</span>` : '')}
@@ -1982,10 +2010,10 @@
         </div>
         ${state.config.showToolbar ? `
           <div class="yhn-display-type">
-            <div class="yhn-dt-btn ${dt === CommentDisplayType.New ? 'active' : ''}" data-set-dt="${CommentDisplayType.New}">最新</div>
-            <div class="yhn-dt-btn ${dt === CommentDisplayType.OnlyOp ? 'active' : ''}" data-set-dt="${CommentDisplayType.OnlyOp}">只看楼主</div>
+            <div class="yhn-dt-btn ${sortDesc ? 'active' : ''}" data-toggle-sort-desc="1" title="${sortDesc ? '当前：最新优先（点击切回正序）' : '当前：正序（点击切换最新优先）'}">最新</div>
+            <div class="yhn-dt-btn ${filter?.type === 'op' ? 'active' : ''}" data-toggle-only-op="1" title="可与「最新」叠加使用">只看楼主</div>
             <div class="yhn-dt-drop-wrap">
-              <div class="yhn-dt-btn ${nestedActive ? 'active' : ''}" data-toggle-dt-menu="1">${getDisplayModeLabel(dt)} ▾</div>
+              <div class="yhn-dt-btn ${!filter ? 'active' : ''}" data-toggle-dt-menu="1" title="切换回复排版结构（可与「最新」叠加）">${getDisplayModeLabel(dt)} ▾</div>
               <div class="yhn-dt-menu" style="display:none">
                 <div class="yhn-dt-item ${dt === CommentDisplayType.FloorInFloorNoCallUser ? 'active' : ''}" data-set-dt="${CommentDisplayType.FloorInFloorNoCallUser}">楼中楼</div>
                 <div class="yhn-dt-item ${dt === CommentDisplayType.FloorInFloor ? 'active' : ''}" data-set-dt="${CommentDisplayType.FloorInFloor}">楼中楼(含引用)</div>
@@ -5585,6 +5613,7 @@
     state.collapsedFloors.clear();
     state.hiddenFloors.clear();
     state.expandedDupGroups.clear();
+    state.commentFilter = null;
     if (!state.isStandalone && !navOpts.fromHistoryBack) {
       state.ignoreNextPopstate = false;
       clearTimeout(ignorePopstateTimer);
@@ -11528,7 +11557,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-scroll-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
+      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-sort-desc],[data-toggle-only-op],[data-filter-uid],[data-clear-comment-filter],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-scroll-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -11776,8 +11805,31 @@ ${endNoticeStyle}</style>
         if (menu) menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
         return;
       }
+      if (btn.dataset.toggleSortDesc) {
+        state.config.commentSortDesc = !state.config.commentSortDesc;
+        saveConfig(state.config);
+        return renderCommentsOnly();
+      }
+      if (btn.dataset.toggleOnlyOp) {
+        state.commentFilter = (state.commentFilter && state.commentFilter.type === 'op') ? null : { type: 'op' };
+        return renderCommentsOnly();
+      }
+      if (btn.dataset.filterUid) {
+        const uid = btn.dataset.filterUid;
+        const username = btn.dataset.filterName || '';
+        const same = state.commentFilter && state.commentFilter.type === 'user' && String(state.commentFilter.uid) === String(uid);
+        state.commentFilter = same ? null : { type: 'user', uid, username };
+        renderCommentsOnly();
+        if (!same) showToast(`已筛选：仅看 ${username || ('ID:' + uid)} 的回复`, 'info');
+        return;
+      }
+      if (btn.dataset.clearCommentFilter) {
+        state.commentFilter = null;
+        return renderCommentsOnly();
+      }
       if (btn.dataset.setDt !== undefined) {
         state.config.commentDisplayType = Number(btn.dataset.setDt);
+        if (state.commentFilter) state.commentFilter = null;
         saveConfig(state.config);
         return renderCommentsOnly();
       }
@@ -19914,6 +19966,37 @@ ${endNoticeStyle}</style>
       box-sizing: border-box;
     }
     .yhn-hd-top { display: flex; align-items: center; gap: 7px; }
+    .yhn-hd-exp-wrap {
+      flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px;
+      cursor: pointer; border-radius: 6px; padding: 2px 4px; margin: -2px -4px;
+      transition: background-color 0.14s;
+    }
+    .yhn-hd-exp-wrap:hover { background-color: rgba(13, 148, 136, 0.08); }
+    html.yh-theme-dark .yhn-hd-exp-wrap:hover { background-color: rgba(255, 255, 255, 0.07); }
+    .yhn-r1-days {
+      display: inline-flex; align-items: center; gap: 2px;
+      background: rgba(13, 148, 136, 0.08); border-radius: 6px; padding: 2px;
+      margin-left: auto; margin-right: 6px;
+    }
+    .yhn-r1-day {
+      border: none; background: transparent; padding: 2px 5px; border-radius: 4px;
+      font-size: 11px; font-weight: 500; color: #64748b; cursor: pointer; line-height: 1.2;
+      font-family: inherit; white-space: nowrap;
+    }
+    .yhn-r1-day:hover { color: #0f766e; }
+    .yhn-r1-day.is-active { background: #ffffff; color: #0f766e; font-weight: 700; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
+    html.yh-theme-dark .yhn-r1-days { background: rgba(255, 255, 255, 0.07); }
+    html.yh-theme-dark .yhn-r1-day { color: #a1a1aa; }
+    html.yh-theme-dark .yhn-r1-day.is-active { background: #27272a; color: #2dd4bf; }
+    .yhn-filter-chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+      background: rgba(13, 148, 136, 0.12); color: #0f766e; cursor: pointer; margin-left: 6px;
+      transition: background 0.14s;
+    }
+    .yhn-filter-chip:hover { background: rgba(13, 148, 136, 0.20); }
+    .yhn-filter-chip b { font-size: 13px; line-height: 1; opacity: 0.75; }
+    #yh-next-app.yhn-dark .yhn-filter-chip { background: rgba(45, 212, 191, 0.16); color: #2dd4bf; }
     .yhn-hd-lv {
       font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 5px;
       background: rgba(13, 148, 136, 0.13); color: #0f766e;
@@ -20225,6 +20308,8 @@ ${endNoticeStyle}</style>
       .yhn-r1-tabs { gap: 8px !important; }
       .yhn-r1-tab { font-size: 12.5px !important; }
       .yhn-r1-cnt { display: none !important; }
+      .yhn-r1-days { margin-right: 3px !important; padding: 1px !important; }
+      .yhn-r1-day { font-size: 10px !important; padding: 1px 4px !important; }
       .yhn-r1-more { font-size: 11px !important; }
       .yhn-r1-row {
         height: 30px !important; line-height: 30px !important;
@@ -20240,13 +20325,28 @@ ${endNoticeStyle}</style>
 
   // ==================== 首页融入式个人资产条 + 左右对齐双栏工作台 ====================
   const HOME_DASH_CACHE_KEY = STORAGE_PREFIX + 'home-dash-v1';
+  const YH_LEVEL_RULES = [
+    { lv: 1, title: '无名的过客', exp: 1 },
+    { lv: 2, title: '流浪的疾风', exp: 1001 },
+    { lv: 3, title: '路旁的落叶', exp: 2001 },
+    { lv: 4, title: '水面的小草', exp: 5001 },
+    { lv: 5, title: '呢喃的歌声', exp: 10001 },
+    { lv: 6, title: '地上的月影', exp: 50001 },
+    { lv: 7, title: '奔跑的春风', exp: 100001 },
+    { lv: 8, title: '深海的明珠', exp: 200001 },
+    { lv: 9, title: '苍瀚的风云', exp: 300001 },
+    { lv: 10, title: '摇曳的星辰', exp: 500001 },
+    { lv: 11, title: '无尽的雷鸣', exp: 800001 },
+    { lv: 12, title: '飞舞的流光', exp: 1000001 }
+  ];
   const homeDashState = {
     curTab: 'hot',
+    hotDays: 1,
     myfile: null,
     bank: null,
     bankTs: 0,
-    tabs: { hot: null, log: null, hist: null },
-    tabTs: { hot: 0, log: 0, hist: 0 },
+    tabs: { hot: null, hot_1: null, hot_3: null, hot_7: null, log: null, hist: null },
+    tabTs: { hot: 0, hot_1: 0, hot_3: 0, hot_7: 0, log: 0, hist: 0 },
     lastRefreshAt: 0,
     visBound: false
   };
@@ -20385,10 +20485,11 @@ ${endNoticeStyle}</style>
     return { inbox, inboxUnread, posts, replies, expText, levelText, expPct, expPctNum, yaojing, yaojingHref, rmb, rmbHref };
   }
 
-  async function fetchHomeTabData(tabKey) {
+  async function fetchHomeTabData(tabKey, days = 1) {
     const uid = state.user.uid || '';
     if (tabKey === 'hot') {
-      const html = await (await fetch('/bbs/book_list.aspx?action=hot&classid=0&days=1', { credentials: 'same-origin' })).text();
+      const d = [1, 3, 7].includes(Number(days)) ? Number(days) : 1;
+      const html = await (await fetch(`/bbs/book_list_hot.aspx?days=${d}`, { credentials: 'same-origin' })).text();
       const doc = parseHtmlToDoc(html);
       const items = [];
       const seen = new Set();
@@ -20550,6 +20651,91 @@ ${endNoticeStyle}</style>
     document.body.appendChild(mask);
   }
 
+  function buildHomeExpDetailHtml(mf, isSheet = false) {
+    const expNum = Number(String(mf?.expText || '0').replace(/[^\d]/g, '')) || 0;
+    let cur = YH_LEVEL_RULES[0];
+    let next = null;
+    for (let i = 0; i < YH_LEVEL_RULES.length; i++) {
+      if (expNum >= YH_LEVEL_RULES[i].exp) {
+        cur = YH_LEVEL_RULES[i];
+        next = YH_LEVEL_RULES[i + 1] || null;
+      }
+    }
+    const needExp = next ? Math.max(0, next.exp - expNum) : 0;
+    const needReplies = Math.ceil(needExp / 10);
+    const needPosts = Math.ceil(needExp / 50);
+    return `
+      <div class="yhn-hbp-hd">
+        <div class="yhn-hbp-title">升级进度估算 <span class="yhn-hbp-sub">${escHtml(cur.lv + '级 · ' + cur.title)}</span></div>
+        ${isSheet ? '' : `<a class="yhn-hbp-all" href="/bbs/tolvlinfo.aspx">等级规则 ↗</a>`}
+      </div>
+      ${next ? `
+        <div class="yhn-hbp-stats">
+          <div class="yhn-hbp-stat">
+            <div class="yhn-hbp-sl">距离 ${next.lv}级「${escHtml(next.title)}」</div>
+            <div class="yhn-hbp-sv">差 ${needExp.toLocaleString()}</div>
+            <div class="yhn-hbp-sn">当前 ${expNum.toLocaleString()} / ${next.exp.toLocaleString()}</div>
+          </div>
+          <div class="yhn-hbp-stat">
+            <div class="yhn-hbp-sl">按回帖 / 发帖折算</div>
+            <div class="yhn-hbp-sv">${needReplies.toLocaleString()} 回</div>
+            <div class="yhn-hbp-sn">或发 ${needPosts.toLocaleString()} 帖（+50/帖）</div>
+          </div>
+        </div>
+        <div class="yhn-hbp-list">
+          <div class="yhn-hbp-row"><div class="yhn-hbp-rl"><div class="yhn-hbp-act">回帖奖励</div></div><div class="yhn-hbp-amt is-in">+10 经验 / +30 妖晶</div></div>
+          <div class="yhn-hbp-row"><div class="yhn-hbp-rl"><div class="yhn-hbp-act">发帖奖励</div></div><div class="yhn-hbp-amt is-in">+50 经验 / +100 妖晶</div></div>
+          <div class="yhn-hbp-row"><div class="yhn-hbp-rl"><div class="yhn-hbp-act">加精奖励</div></div><div class="yhn-hbp-amt is-in">+100 经验 / +200 妖晶</div></div>
+        </div>
+      ` : `<div class="yhn-hbp-empty">已达满级 ${cur.lv}级「${escHtml(cur.title)}」🎉</div>`}
+    `;
+  }
+
+  function showHomeExpPopover(anchorEl) {
+    if (!anchorEl || !homeDashState.myfile || window.innerWidth <= 680) return;
+    clearTimeout(homeBankHideTimer);
+    let pop = document.getElementById('yhn-home-bank-pop');
+    if (!pop) {
+      pop = document.createElement('div');
+      pop.id = 'yhn-home-bank-pop';
+      pop.className = 'yhn-hbp';
+      pop.addEventListener('mouseenter', () => clearTimeout(homeBankHideTimer));
+      pop.addEventListener('mouseleave', () => hideHomeBankPopover(false));
+      document.body.appendChild(pop);
+    }
+    pop.innerHTML = buildHomeExpDetailHtml(homeDashState.myfile, false);
+    const rect = anchorEl.getBoundingClientRect();
+    const popW = 276;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(rect.bottom + 8)}px`;
+  }
+
+  function openHomeExpSheet() {
+    if (!homeDashState.myfile) return;
+    closeHomeBankSheet();
+    const mask = document.createElement('div');
+    mask.id = 'yhn-home-bank-mask';
+    mask.className = 'yhn-hbs-mask';
+    mask.innerHTML = `
+      <div class="yhn-hbs" id="yhn-home-bank-sheet">
+        <div class="yhn-hbs-bar"></div>
+        ${buildHomeExpDetailHtml(homeDashState.myfile, true)}
+        <div class="yhn-hbs-foot">
+          <button type="button" class="yhn-hbs-btn is-cancel" data-hbs-close="1">关闭</button>
+          <a class="yhn-hbs-btn is-primary" href="/bbs/tolvlinfo.aspx">查看等级规则 ↗</a>
+        </div>
+      </div>
+    `;
+    mask.addEventListener('click', (e) => {
+      if (e.target === mask || e.target.closest('[data-hbs-close]')) {
+        stopEvent(e);
+        closeHomeBankSheet();
+      }
+    });
+    document.body.appendChild(mask);
+  }
+
   function renderHomeAssetBarEl(data) {
     const box = document.getElementById('yhn-home-asset');
     if (!box || !data) return;
@@ -20570,10 +20756,12 @@ ${endNoticeStyle}</style>
     }
     box.innerHTML = `
       <div class="yhn-hd-top">
-        <span class="yhn-hd-lv">${escHtml(data.levelText)}</span>
-        <span class="yhn-hd-exp">经验<b>${escHtml(data.expText)}</b></span>
-        <div class="yhn-hd-bar" title="当前等级进度 ${escHtml(data.expPct)}"><div class="yhn-hd-fill" style="width:${Number(data.expPctNum) || 0}%"></div></div>
-        <span class="yhn-hd-pct">${escHtml(data.expPct)}</span>
+        <div class="yhn-hd-exp-wrap" data-hd-exp="1" title="悬停/点击查看升级倒计时估算">
+          <span class="yhn-hd-lv">${escHtml(data.levelText)}</span>
+          <span class="yhn-hd-exp">经验<b>${escHtml(data.expText)}</b></span>
+          <div class="yhn-hd-bar"><div class="yhn-hd-fill" style="width:${Number(data.expPctNum) || 0}%"></div></div>
+          <span class="yhn-hd-pct">${escHtml(data.expPct)}</span>
+        </div>
         <button type="button" class="yhn-hd-ref" data-hd-refresh="1" title="实时刷新个人数据">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
         </button>
@@ -20588,13 +20776,19 @@ ${endNoticeStyle}</style>
     `;
   }
 
+  function getHomeTabCacheKey(tab = homeDashState.curTab) {
+    return tab === 'hot' ? `hot_${homeDashState.hotDays || 1}` : tab;
+  }
+
   function renderHomeWorkbenchList() {
     const wb = document.getElementById('yhn-home-wb');
     if (!wb) return;
     const uid = state.user.uid || '';
     const tab = homeDashState.curTab;
+    const days = homeDashState.hotDays || 1;
+    const cacheKey = getHomeTabCacheKey(tab);
     const moreUrls = {
-      hot: '/bbs/book_list.aspx?action=hot&classid=0&days=1',
+      hot: `/bbs/book_list_hot.aspx?days=${days}`,
       log: uid ? `/bbs/book_list_log.aspx?action=my&touserid=${encodeURIComponent(uid)}` : '/bbs/book_list_log.aspx?action=my',
       hist: '/bbs/history.aspx'
     };
@@ -20604,12 +20798,19 @@ ${endNoticeStyle}</style>
       const tData = homeDashState.tabs[b.dataset.r1T];
       if (cntEl && tData && tData.total) cntEl.textContent = tData.total;
     });
+    const daysWrap = wb.querySelector('.yhn-r1-days');
+    if (daysWrap) {
+      daysWrap.style.display = tab === 'hot' ? '' : 'none';
+      daysWrap.querySelectorAll('[data-r1-days]').forEach((b) => {
+        b.classList.toggle('is-active', Number(b.dataset.r1Days) === days);
+      });
+    }
     const moreA = wb.querySelector('.yhn-r1-more');
     if (moreA) moreA.href = moreUrls[tab] || moreUrls.hot;
 
     const listEl = wb.querySelector('.yhn-r1-list');
     if (!listEl) return;
-    const curData = homeDashState.tabs[tab];
+    const curData = homeDashState.tabs[cacheKey] || (tab === 'hot' && days === 1 ? homeDashState.tabs.hot : null);
     if (!curData) {
       listEl.innerHTML = '<div class="yhn-r1-empty">加载中...</div>';
       return;
@@ -20656,10 +20857,12 @@ ${endNoticeStyle}</style>
       }
       if (showWb) {
         const tab = homeDashState.curTab;
-        if (forceTab || !homeDashState.tabs[tab] || (now - (homeDashState.tabTs[tab] || 0) > 60000)) {
-          const td = await fetchHomeTabData(tab);
-          homeDashState.tabs[tab] = td;
-          homeDashState.tabTs[tab] = Date.now();
+        const cKey = getHomeTabCacheKey(tab);
+        if (forceTab || !homeDashState.tabs[cKey] || (now - (homeDashState.tabTs[cKey] || 0) > 60000)) {
+          const td = await fetchHomeTabData(tab, homeDashState.hotDays);
+          homeDashState.tabs[cKey] = td;
+          homeDashState.tabTs[cKey] = Date.now();
+          if (tab === 'hot' && homeDashState.hotDays === 1) homeDashState.tabs.hot = td;
           renderHomeWorkbenchList();
         }
       }
@@ -20711,7 +20914,7 @@ ${endNoticeStyle}</style>
     if (cached && !homeDashState.myfile && cached.myfile) homeDashState.myfile = cached.myfile;
     if (cached && !homeDashState.bank && cached.bank) homeDashState.bank = cached.bank;
     if (cached && cached.tabs) {
-      ['hot', 'log', 'hist'].forEach((k) => {
+      ['hot', 'hot_1', 'hot_3', 'hot_7', 'log', 'hist'].forEach((k) => {
         if (!homeDashState.tabs[k] && cached.tabs[k]) homeDashState.tabs[k] = cached.tabs[k];
       });
     }
@@ -20738,6 +20941,12 @@ ${endNoticeStyle}</style>
               openInboxModal(inboxA.getAttribute('href') || '/bbs/messagelist.aspx');
               return;
             }
+            const expWrap = e.target.closest('[data-hd-exp]');
+            if (expWrap && window.innerWidth <= 680) {
+              stopEvent(e);
+              openHomeExpSheet();
+              return;
+            }
             const bankA = e.target.closest('[data-hd-bank]');
             if (bankA && window.innerWidth <= 680) {
               stopEvent(e);
@@ -20759,11 +20968,16 @@ ${endNoticeStyle}</style>
             const bankA = e.target.closest('[data-hd-bank]');
             if (bankA && window.innerWidth > 680) {
               showHomeBankPopover(bankA);
+              return;
+            }
+            const expWrap = e.target.closest('[data-hd-exp]');
+            if (expWrap && window.innerWidth > 680) {
+              showHomeExpPopover(expWrap);
             }
           });
           assetEl.addEventListener('mouseout', (e) => {
-            const bankA = e.target.closest('[data-hd-bank]');
-            if (bankA && (!e.relatedTarget || !bankA.contains(e.relatedTarget))) {
+            const trig = e.target.closest('[data-hd-bank], [data-hd-exp]');
+            if (trig && (!e.relatedTarget || !trig.contains(e.relatedTarget))) {
               hideHomeBankPopover(false);
             }
           });
@@ -20807,27 +21021,56 @@ ${endNoticeStyle}</style>
         wb.innerHTML = `
           <div class="yhn-r1-nav">
             <div class="yhn-r1-tabs">
-              <button type="button" class="yhn-r1-tab is-active" data-r1-t="hot"><span class="yhn-r1-t-pc">今日热门</span><span class="yhn-r1-t-mb">热门</span></button>
+              <button type="button" class="yhn-r1-tab is-active" data-r1-t="hot"><span class="yhn-r1-t-pc">热门榜单</span><span class="yhn-r1-t-mb">热门</span></button>
               <button type="button" class="yhn-r1-tab" data-r1-t="log"><span class="yhn-r1-t-pc">我的回复</span><span class="yhn-r1-t-mb">我回</span><span class="yhn-r1-cnt"></span></button>
               <button type="button" class="yhn-r1-tab" data-r1-t="hist"><span class="yhn-r1-t-pc">浏览足迹</span><span class="yhn-r1-t-mb">足迹</span><span class="yhn-r1-cnt"></span></button>
             </div>
-            <a class="yhn-r1-more" href="/bbs/book_list.aspx?action=hot&classid=0&days=1">全部 ↗</a>
+            <div class="yhn-r1-days" title="切换热门榜单时间范围">
+              <button type="button" class="yhn-r1-day is-active" data-r1-days="1">1天</button>
+              <button type="button" class="yhn-r1-day" data-r1-days="3">3天</button>
+              <button type="button" class="yhn-r1-day" data-r1-days="7">周</button>
+            </div>
+            <a class="yhn-r1-more" href="/bbs/book_list_hot.aspx?days=1">全部 ↗</a>
           </div>
           <div class="yhn-r1-list"></div>
         `;
         wb.addEventListener('click', async (e) => {
+          const dayBtn = e.target.closest('[data-r1-days]');
+          if (dayBtn) {
+            stopEvent(e);
+            const nextDays = Number(dayBtn.dataset.r1Days) || 1;
+            if (homeDashState.hotDays === nextDays && homeDashState.curTab === 'hot') return;
+            homeDashState.curTab = 'hot';
+            homeDashState.hotDays = nextDays;
+            renderHomeWorkbenchList();
+            const cKey = getHomeTabCacheKey('hot');
+            const now = Date.now();
+            if (!homeDashState.tabs[cKey] || (now - (homeDashState.tabTs[cKey] || 0) > 60000)) {
+              try {
+                const td = await fetchHomeTabData('hot', nextDays);
+                homeDashState.tabs[cKey] = td;
+                homeDashState.tabTs[cKey] = Date.now();
+                if (nextDays === 1) homeDashState.tabs.hot = td;
+                renderHomeWorkbenchList();
+                saveHomeDashCache();
+              } catch (_) {}
+            }
+            return;
+          }
           const btn = e.target.closest('[data-r1-t]');
           if (!btn) return;
           stopEvent(e);
           const nextTab = btn.dataset.r1T;
           homeDashState.curTab = nextTab;
           renderHomeWorkbenchList();
+          const cKey = getHomeTabCacheKey(nextTab);
           const now = Date.now();
-          if (!homeDashState.tabs[nextTab] || (now - (homeDashState.tabTs[nextTab] || 0) > 60000)) {
+          if (!homeDashState.tabs[cKey] || (now - (homeDashState.tabTs[cKey] || 0) > 60000)) {
             try {
-              const td = await fetchHomeTabData(nextTab);
-              homeDashState.tabs[nextTab] = td;
-              homeDashState.tabTs[nextTab] = Date.now();
+              const td = await fetchHomeTabData(nextTab, homeDashState.hotDays);
+              homeDashState.tabs[cKey] = td;
+              homeDashState.tabTs[cKey] = Date.now();
+              if (nextTab === 'hot' && homeDashState.hotDays === 1) homeDashState.tabs.hot = td;
               renderHomeWorkbenchList();
               saveHomeDashCache();
             } catch (_) {}
@@ -20937,6 +21180,7 @@ ${endNoticeStyle}</style>
           <a href="${escHtml(myRepliesUrl)}">我的回帖</a>
           <a href="${escHtml(mySpaceUrl)}">个人空间</a>
           <a href="/bbs/FriendList.aspx?friendtype=0">好友列表</a>
+          <a href="javascript:void(0)" data-open-fav-search="1">搜索收藏</a>
         </div>
       </span>
       <a class="yhn-dock-item yhn-dock-pc-only${isPost ? ' active' : ''}" href="/wapindex.aspx?classid=206">发帖</a>
@@ -20966,6 +21210,7 @@ ${endNoticeStyle}</style>
             <a href="${escHtml(myRepliesUrl)}">我的回帖</a>
             <a href="/bbs/messagelist.aspx?types=0" data-dock-inbox="1">站内信箱</a>
             <a href="${escHtml(mySpaceUrl)}">个人空间</a>
+            <a href="javascript:void(0)" data-open-fav-search="1">搜索收藏</a>
             <a href="/wapindex.aspx?classid=206">发表新帖</a>
             <a href="javascript:void(0)" data-dock-setting="1">⚙ 脚本设置</a>
           </div>
@@ -20981,6 +21226,618 @@ ${endNoticeStyle}</style>
     bottomNavBar.style.display = 'flex';
     document.body.classList.add('yhn-has-bottomnav');
     updateDockInboxBadge(detectPageInboxUnread());
+  }
+
+  // ==================== 妖友悬浮名片（PC 悬停 / 手机底部抽屉） & 收藏夹极速搜索 ====================
+  gmAddStyle(`
+    /* 妖友悬浮名片 */
+    .yhn-uc-pop {
+      position: fixed; z-index: 2147483010; width: 292px;
+      background: rgba(255, 255, 255, 0.98); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(15, 23, 42, 0.10); border-radius: 14px;
+      box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
+      padding: 13px; box-sizing: border-box; color: #1f2937;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+      animation: yhnHbpIn 0.14s ease-out;
+    }
+    .yhn-uc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .yhn-uc-ava {
+      width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      color: #fff; font-size: 16px; font-weight: 700;
+    }
+    .yhn-uc-idwrap { min-width: 0; flex: 1; }
+    .yhn-uc-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .yhn-uc-name { font-size: 14.5px; font-weight: 700; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .yhn-uc-uid { font-size: 11px; color: #64748b; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    .yhn-uc-sub { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 11px; color: #64748b; flex-wrap: wrap; }
+    .yhn-uc-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; background: #94a3b8; }
+    .yhn-uc-dot.is-on { background: #10b981; box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22); }
+    .yhn-uc-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+    .yhn-uc-cell { background: rgba(13, 148, 136, 0.06); border-radius: 8px; padding: 6px 4px; text-align: center; }
+    .yhn-uc-cv { font-size: 12.5px; font-weight: 700; color: #111827; font-variant-numeric: tabular-nums; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .yhn-uc-ck { font-size: 10px; color: #64748b; margin-top: 1px; }
+    .yhn-uc-logs { border-top: 1px solid rgba(15, 23, 42, 0.07); padding-top: 8px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 4px; }
+    .yhn-uc-log-hd { font-size: 10.5px; color: #94a3b8; font-weight: 600; margin-bottom: 1px; }
+    .yhn-uc-log-a {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      font-size: 12px; color: #334155 !important; text-decoration: none !important;
+      padding: 3px 5px; border-radius: 6px; transition: background 0.12s;
+    }
+    .yhn-uc-log-a:hover { background: rgba(13, 148, 136, 0.08); color: #0f766e !important; }
+    .yhn-uc-log-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .yhn-uc-log-m { font-size: 10.5px; color: #94a3b8; flex-shrink: 0; }
+    .yhn-uc-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+    .yhn-uc-btn {
+      flex: 1 1 auto; min-width: 60px; height: 29px; padding: 0 8px; border-radius: 8px;
+      border: 1px solid rgba(15, 23, 42, 0.10); background: #f8fafc; color: #334155 !important;
+      font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none !important;
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      font-family: inherit; transition: background 0.14s, border-color 0.14s;
+    }
+    .yhn-uc-btn:hover { background: rgba(13, 148, 136, 0.10); border-color: rgba(13, 148, 136, 0.25); color: #0f766e !important; }
+    .yhn-uc-btn.is-primary { background: #0d9488; border-color: #0d9488; color: #ffffff !important; }
+    .yhn-uc-btn.is-primary:hover { background: #0f766e; }
+
+    /* 收藏夹极速搜索弹窗 & 收藏页内嵌栏 */
+    .yhn-favs-inline {
+      display: flex; align-items: center; gap: 8px; margin: 10px 12px; padding: 8px 12px;
+      background: rgba(13, 148, 136, 0.07); border: 1px solid rgba(13, 148, 136, 0.18);
+      border-radius: 10px; cursor: pointer; color: #0f766e; font-size: 13px; font-weight: 600;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    .yhn-favs-inline:hover { background: rgba(13, 148, 136, 0.12); }
+    .yhn-favs-inline span { margin-left: auto; font-size: 11.5px; font-weight: 400; opacity: 0.8; }
+    .yhn-favs-mask {
+      position: fixed; inset: 0; z-index: 2147483020; background: rgba(15, 23, 42, 0.48);
+      display: flex; align-items: center; justify-content: center; padding: 14px; box-sizing: border-box;
+      animation: yhnHbsFade 0.15s ease-out;
+    }
+    .yhn-favs-box {
+      width: 100%; max-width: 560px; max-height: 82vh; background: #ffffff; color: #1f2937;
+      border-radius: 16px; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
+      display: flex; flex-direction: column; overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    .yhn-favs-hd { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid rgba(15, 23, 42, 0.08); }
+    .yhn-favs-input {
+      flex: 1; min-width: 0; height: 36px; border: 1px solid rgba(15, 23, 42, 0.12); border-radius: 10px;
+      padding: 0 12px; font-size: 14px; background: #f8fafc; color: #111827; outline: none; font-family: inherit;
+    }
+    .yhn-favs-input:focus { border-color: #0d9488; background: #ffffff; }
+    .yhn-favs-act {
+      height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(15, 23, 42, 0.10);
+      background: #f8fafc; color: #475569; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; font-family: inherit;
+    }
+    .yhn-favs-act:hover { background: rgba(13, 148, 136, 0.10); color: #0f766e; }
+    .yhn-favs-cats { display: flex; align-items: center; gap: 6px; padding: 8px 14px; overflow-x: auto; border-bottom: 1px solid rgba(15, 23, 42, 0.06); scrollbar-width: none; }
+    .yhn-favs-cats::-webkit-scrollbar { display: none; }
+    .yhn-favs-cat {
+      border: none; background: rgba(100, 116, 139, 0.10); color: #475569; font-size: 12px; font-weight: 500;
+      padding: 4px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; font-family: inherit;
+    }
+    .yhn-favs-cat.is-active { background: #0d9488; color: #ffffff; font-weight: 600; }
+    .yhn-favs-status { padding: 6px 14px; font-size: 11.5px; color: #64748b; background: rgba(15, 23, 42, 0.02); border-bottom: 1px solid rgba(15, 23, 42, 0.05); display: flex; justify-content: space-between; align-items: center; }
+    .yhn-favs-list { flex: 1; overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+    .yhn-favs-row {
+      display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 9px;
+      text-decoration: none !important; color: #1f2937 !important; transition: background 0.12s;
+    }
+    .yhn-favs-row:hover { background: rgba(13, 148, 136, 0.08); }
+    .yhn-favs-rt { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .yhn-favs-rt mark { background: rgba(250, 204, 21, 0.42); color: inherit; border-radius: 3px; padding: 0 2px; }
+    .yhn-favs-rc { font-size: 10.5px; padding: 1px 6px; border-radius: 4px; background: rgba(13, 148, 136, 0.10); color: #0f766e; flex-shrink: 0; }
+    .yhn-favs-rd { font-size: 11px; color: #94a3b8; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+    /* 暗色适配 */
+    html.yh-theme-dark .yhn-uc-pop, html.yh-theme-dark .yhn-favs-box { background: #18181b; border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7; }
+    html.yh-theme-dark .yhn-uc-name, html.yh-theme-dark .yhn-uc-cv { color: #f4f4f5; }
+    html.yh-theme-dark .yhn-uc-cell { background: rgba(255, 255, 255, 0.05); }
+    html.yh-theme-dark .yhn-uc-logs { border-top-color: rgba(255, 255, 255, 0.08); }
+    html.yh-theme-dark .yhn-uc-log-a { color: #d4d4d8 !important; }
+    html.yh-theme-dark .yhn-uc-log-a:hover { background: rgba(255, 255, 255, 0.07); color: #2dd4bf !important; }
+    html.yh-theme-dark .yhn-uc-btn, html.yh-theme-dark .yhn-favs-act { background: #27272a; border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7 !important; }
+    html.yh-theme-dark .yhn-uc-btn.is-primary { background: #0d9488; border-color: #0d9488; color: #ffffff !important; }
+    html.yh-theme-dark .yhn-favs-inline { background: rgba(45, 212, 191, 0.10); border-color: rgba(45, 212, 191, 0.24); color: #2dd4bf; }
+    html.yh-theme-dark .yhn-favs-hd, html.yh-theme-dark .yhn-favs-cats, html.yh-theme-dark .yhn-favs-status { border-color: rgba(255, 255, 255, 0.08); }
+    html.yh-theme-dark .yhn-favs-input { background: #27272a; border-color: rgba(255, 255, 255, 0.12); color: #f4f4f5; }
+    html.yh-theme-dark .yhn-favs-cat { background: rgba(255, 255, 255, 0.08); color: #a1a1aa; }
+    html.yh-theme-dark .yhn-favs-cat.is-active { background: #0d9488; color: #ffffff; }
+    html.yh-theme-dark .yhn-favs-row { color: #e4e4e7 !important; }
+    html.yh-theme-dark .yhn-favs-row:hover { background: rgba(255, 255, 255, 0.06); }
+    html.yh-theme-dark .yhn-favs-rc { background: rgba(45, 212, 191, 0.16); color: #2dd4bf; }
+    @media (max-width: 680px) {
+      .yhn-favs-mask { align-items: flex-end; padding: 0; }
+      .yhn-favs-box { max-width: none; max-height: 86vh; border-radius: 16px 16px 0 0; }
+    }
+  `);
+
+  // ---- 妖友悬浮名片实现 ----
+  const userCardCache = new Map();
+  let userCardShowTimer = 0;
+  let userCardHideTimer = 0;
+
+  async function fetchUserCardData(uid, fallbackName = '') {
+    const key = String(uid || '').trim();
+    if (!key) return null;
+    const hit = userCardCache.get(key);
+    if (hit && Date.now() - hit.ts < 600000) return hit.data;
+    const res = await fetch(`/bbs/userinfo.aspx?touserid=${encodeURIComponent(key)}`, { credentials: 'same-origin' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const html = await res.text();
+    const doc = parseHtmlToDoc(html);
+    const bodyTxt = (doc.body?.textContent || '').replace(/\s+/g, ' ').trim();
+    const nameEl = doc.querySelector('.space-name, .user-name, h1, h2');
+    let name = (nameEl?.textContent || '').replace(/ID\s*[:：]\s*\d+/i, '').trim();
+    if (!name || /的空间|我的空间/.test(name)) {
+      const tM = (doc.title || '').match(/^(.+?)的空间/);
+      name = (tM ? tM[1] : '') || fallbackName || `ID:${key}`;
+    }
+    const online = /\b在线\b|(?<![离不])在线/.test(bodyTxt.slice(0, 260));
+    const postsM = bodyTxt.match(/帖子\s*([\d,]+)/);
+    const repliesM = bodyTxt.match(/回复\s*([\d,]+)/);
+    const yjM = bodyTxt.match(/([\d.,]+万?)\s*妖晶/);
+    const lvM = bodyTxt.match(/(\d+级)\s*等级/);
+    const regM = bodyTxt.match(/([\d]+(?:年|个月|天))\s*注册时长/);
+    const recentLogs = [];
+    const seenHref = new Set();
+    doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
+      if (recentLogs.length >= 3) return;
+      const href = a.getAttribute('href') || '';
+      const title = (a.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!title || seenHref.has(href)) return;
+      seenHref.add(href);
+      const row = a.closest('li, div, p') || a.parentElement;
+      const rt = (row?.textContent || '').replace(/\s+/g, ' ');
+      const tm = rt.match(/(\d+\s*(?:秒|分钟|小时|天|个月|年)前|刚刚|\d{2}-\d{2})/);
+      recentLogs.push({ title, href, time: tm ? tm[1] : '' });
+    });
+    const data = {
+      uid: key,
+      name,
+      online,
+      posts: postsM ? postsM[1] : '-',
+      replies: repliesM ? repliesM[1] : '-',
+      yaojing: yjM ? yjM[1] : '-',
+      level: lvM ? lvM[1] : '-',
+      regYears: regM ? regM[1] : '',
+      recentLogs
+    };
+    userCardCache.set(key, { ts: Date.now(), data });
+    return data;
+  }
+
+  function buildUserCardInnerHtml(uid, name, data, isSheet = false) {
+    const d = data || { uid, name: name || `ID:${uid}`, online: false, posts: '…', replies: '…', yaojing: '…', level: '…', regYears: '', recentLogs: [] };
+    const dispName = d.name || name || `ID:${uid}`;
+    const avaBg = typeof getInboxAvatarColor === 'function' ? getInboxAvatarColor(dispName) : '#0d9488';
+    const logsHtml = d.recentLogs && d.recentLogs.length
+      ? `<div class="yhn-uc-logs">
+          <div class="yhn-uc-log-hd">最近动态</div>
+          ${d.recentLogs.map((l) => `<a class="yhn-uc-log-a" href="${escHtml(l.href)}" data-uc-topic="1" data-locate-uid="${escHtml(uid)}"><span class="yhn-uc-log-t">${escHtml(l.title)}</span>${l.time ? `<span class="yhn-uc-log-m">${escHtml(l.time)}</span>` : ''}</a>`).join('')}
+        </div>`
+      : '';
+    const canFilter = !!(state.showDetail && state.post && state.post.replyList && state.post.replyList.length);
+    return `
+      <div class="yhn-uc-head">
+        <span class="yhn-uc-ava" style="background:${avaBg}">${escHtml(dispName.slice(0, 1))}</span>
+        <div class="yhn-uc-idwrap">
+          <div class="yhn-uc-name-row">
+            <span class="yhn-uc-name">${escHtml(dispName)}</span>
+            <span class="yhn-uc-uid">ID:${escHtml(uid)}</span>
+          </div>
+          <div class="yhn-uc-sub">
+            <span><i class="yhn-uc-dot ${d.online ? 'is-on' : ''}"></i> ${d.online ? '在线' : '离线'}</span>
+            ${d.regYears ? `<span>· 注册 ${escHtml(d.regYears)}</span>` : ''}
+          </div>
+        </div>
+      </div>
+      <div class="yhn-uc-grid">
+        <div class="yhn-uc-cell"><div class="yhn-uc-cv">${escHtml(d.yaojing)}</div><div class="yhn-uc-ck">妖晶</div></div>
+        <div class="yhn-uc-cell"><div class="yhn-uc-cv">${escHtml(d.level)}</div><div class="yhn-uc-ck">等级</div></div>
+        <div class="yhn-uc-cell"><div class="yhn-uc-cv">${escHtml(d.posts)}</div><div class="yhn-uc-ck">帖子</div></div>
+        <div class="yhn-uc-cell"><div class="yhn-uc-cv">${escHtml(d.replies)}</div><div class="yhn-uc-ck">回复</div></div>
+      </div>
+      ${logsHtml}
+      <div class="yhn-uc-acts">
+        ${canFilter ? `<button type="button" class="yhn-uc-btn is-primary" data-uc-filter="${escHtml(uid)}" data-uc-name="${escHtml(dispName)}">只看TA</button>` : ''}
+        ${state.user.isLogin ? `<button type="button" class="yhn-uc-btn" data-uc-msg="${escHtml(uid)}">发私信</button>` : ''}
+        <a class="yhn-uc-btn" href="/bbs/book_re_my.aspx?action=class&touserid=${escHtml(uid)}" target="_blank">TA的回复</a>
+        ${state.config.openTag ? `<button type="button" class="yhn-uc-btn" data-uc-tag="${escHtml(uid)}" data-uc-name="${escHtml(dispName)}">+标签</button>` : ''}
+        <a class="yhn-uc-btn" href="/bbs/userinfo.aspx?touserid=${escHtml(uid)}" target="_blank">空间 ↗</a>
+        ${isSheet ? `<button type="button" class="yhn-uc-btn" data-uc-close="1">关闭</button>` : ''}
+      </div>
+    `;
+  }
+
+  function closeUserCard(immediate = false) {
+    clearTimeout(userCardShowTimer);
+    clearTimeout(userCardHideTimer);
+    if (immediate) {
+      document.getElementById('yhn-user-card-pop')?.remove();
+      document.getElementById('yhn-user-card-mask')?.remove();
+      return;
+    }
+    userCardHideTimer = setTimeout(() => {
+      document.getElementById('yhn-user-card-pop')?.remove();
+    }, 180);
+  }
+
+  function handleUserCardActionClick(e) {
+    const filterBtn = e.target.closest('[data-uc-filter]');
+    if (filterBtn) {
+      stopEvent(e);
+      const uid = filterBtn.dataset.ucFilter;
+      const name = filterBtn.dataset.ucName || '';
+      state.commentFilter = { type: 'user', uid, username: name };
+      renderCommentsOnly();
+      closeUserCard(true);
+      showToast(`已筛选：仅看 ${name || ('ID:' + uid)} 的回复`, 'info');
+      return;
+    }
+    const msgBtn = e.target.closest('[data-uc-msg]');
+    if (msgBtn) {
+      stopEvent(e);
+      const uid = msgBtn.dataset.ucMsg;
+      closeUserCard(true);
+      openInboxCompose(uid);
+      return;
+    }
+    const tagBtn = e.target.closest('[data-uc-tag]');
+    if (tagBtn) {
+      stopEvent(e);
+      const uid = tagBtn.dataset.ucTag;
+      const name = tagBtn.dataset.ucName || '';
+      closeUserCard(true);
+      openTagModal(uid, name);
+      return;
+    }
+    const topicA = e.target.closest('[data-uc-topic]');
+    if (topicA) {
+      const topic = parseTopicLink(topicA);
+      if (topic && state.config.openMode === 'modal') {
+        stopEvent(e);
+        const locateUid = topicA.dataset.locateUid || '';
+        closeUserCard(true);
+        openPostDetail(topic.id, topic.href, topic.title, false, false, { pushToStack: !!state.showDetail, locateUid });
+      }
+      return;
+    }
+    if (e.target.closest('[data-uc-close]')) {
+      stopEvent(e);
+      closeUserCard(true);
+    }
+  }
+
+  function showUserCardPopover(anchorEl, uid, name) {
+    clearTimeout(userCardHideTimer);
+    let pop = document.getElementById('yhn-user-card-pop');
+    if (!pop) {
+      pop = document.createElement('div');
+      pop.id = 'yhn-user-card-pop';
+      pop.className = 'yhn-uc-pop';
+      pop.addEventListener('mouseenter', () => clearTimeout(userCardHideTimer));
+      pop.addEventListener('mouseleave', () => closeUserCard(false));
+      pop.addEventListener('click', handleUserCardActionClick);
+      document.body.appendChild(pop);
+    }
+    pop.dataset.uid = uid;
+    const cached = userCardCache.get(String(uid));
+    pop.innerHTML = buildUserCardInnerHtml(uid, name, cached ? cached.data : null, false);
+    const rect = anchorEl.getBoundingClientRect();
+    const popW = 292;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top = spaceBelow >= 230 ? (rect.bottom + 8) : Math.max(8, rect.top - 220);
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+    if (!cached || Date.now() - cached.ts >= 600000) {
+      fetchUserCardData(uid, name).then((data) => {
+        const cur = document.getElementById('yhn-user-card-pop');
+        if (cur && cur.dataset.uid === String(uid) && data) {
+          cur.innerHTML = buildUserCardInnerHtml(uid, name, data, false);
+        }
+      }).catch(() => {});
+    }
+  }
+
+  function openUserCardSheet(uid, name) {
+    closeUserCard(true);
+    const mask = document.createElement('div');
+    mask.id = 'yhn-user-card-mask';
+    mask.className = 'yhn-hbs-mask';
+    mask.dataset.uid = String(uid);
+    const cached = userCardCache.get(String(uid));
+    mask.innerHTML = `<div class="yhn-hbs"><div class="yhn-hbs-bar"></div>${buildUserCardInnerHtml(uid, name, cached ? cached.data : null, true)}</div>`;
+    mask.addEventListener('click', (e) => {
+      if (e.target === mask) { stopEvent(e); closeUserCard(true); return; }
+      handleUserCardActionClick(e);
+    });
+    document.body.appendChild(mask);
+    if (!cached || Date.now() - cached.ts >= 600000) {
+      fetchUserCardData(uid, name).then((data) => {
+        const cur = document.getElementById('yhn-user-card-mask');
+        if (cur && cur.dataset.uid === String(uid) && data) {
+          const box = cur.querySelector('.yhn-hbs');
+          if (box) box.innerHTML = `<div class="yhn-hbs-bar"></div>${buildUserCardInnerHtml(uid, name, data, true)}`;
+        }
+      }).catch(() => {});
+    }
+  }
+
+  function initUserHoverCard() {
+    if (!modalOverlay) return;
+    modalOverlay.addEventListener('mouseover', (e) => {
+      if (window.innerWidth <= 680) return;
+      const a = e.target.closest('a.yhn-username[href*="touserid="]');
+      if (!a) return;
+      const m = (a.getAttribute('href') || '').match(/touserid=(\d+)/i);
+      if (!m) return;
+      const uid = m[1];
+      const name = (a.textContent || '').trim();
+      clearTimeout(userCardHideTimer);
+      clearTimeout(userCardShowTimer);
+      userCardShowTimer = setTimeout(() => showUserCardPopover(a, uid, name), 280);
+    });
+    modalOverlay.addEventListener('mouseout', (e) => {
+      const a = e.target.closest('a.yhn-username[href*="touserid="]');
+      if (!a) return;
+      if (e.relatedTarget && a.contains(e.relatedTarget)) return;
+      clearTimeout(userCardShowTimer);
+      closeUserCard(false);
+    });
+    modalOverlay.addEventListener('click', (e) => {
+      if (window.innerWidth > 680) return;
+      const a = e.target.closest('a.yhn-username[href*="touserid="]');
+      if (!a) return;
+      const m = (a.getAttribute('href') || '').match(/touserid=(\d+)/i);
+      if (!m) return;
+      stopEvent(e);
+      openUserCardSheet(m[1], (a.textContent || '').trim());
+    });
+  }
+
+  // ---- 收藏夹极速搜索实现 ----
+  const FAV_INDEX_CACHE_KEY = STORAGE_PREFIX + 'fav-index-v1';
+  const favSearchState = {
+    items: [],
+    cats: ['全部'],
+    syncedAt: 0,
+    syncing: false,
+    progressText: '',
+    query: '',
+    curCat: '全部'
+  };
+
+  function loadFavIndexCache() {
+    try {
+      const raw = localStorage.getItem(FAV_INDEX_CACHE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.items)) {
+        favSearchState.items = parsed.items;
+        favSearchState.cats = Array.isArray(parsed.cats) && parsed.cats.length ? parsed.cats : ['全部'];
+        favSearchState.syncedAt = Number(parsed.syncedAt) || 0;
+      }
+    } catch (_) {}
+  }
+
+  function saveFavIndexCache() {
+    try {
+      localStorage.setItem(FAV_INDEX_CACHE_KEY, JSON.stringify({
+        syncedAt: favSearchState.syncedAt,
+        cats: favSearchState.cats,
+        items: favSearchState.items
+      }));
+    } catch (_) {}
+  }
+
+  function parseFavPageDoc(doc) {
+    const items = [];
+    const seen = new Set();
+    const cats = [];
+    doc.querySelectorAll('a[href*="favlist.aspx?favtypeid="]').forEach((a) => {
+      const txt = (a.textContent || '').replace(/\d+\s*$/, '').trim();
+      if (txt && !cats.includes(txt)) cats.push(txt);
+    });
+    doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
+      const href = a.getAttribute('href') || '';
+      const title = (a.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!title || seen.has(href)) return;
+      seen.add(href);
+      const row = a.closest('li, .fav-item, .listdata, .line1, .line2, div') || a.parentElement;
+      const rowTxt = (row?.textContent || '').replace(/\s+/g, ' ').trim();
+      const dateM = rowTxt.match(/(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}|\d{2}-\d{2}\s+\d{2}:\d{2})/);
+      let cat = '';
+      if (row) {
+        const badge = row.querySelector('.fav-cat, .fav-tag, .badge, .tag');
+        if (badge) cat = (badge.textContent || '').trim();
+        else if (dateM) {
+          const afterDate = rowTxt.slice(rowTxt.indexOf(dateM[1]) + dateM[1].length).trim();
+          if (afterDate && afterDate.length <= 16) cat = afterDate;
+        }
+      }
+      items.push({ title, href, date: dateM ? dateM[1].slice(0, 10) : '', cat: cat || '未分类' });
+    });
+    const pageM = (doc.body?.textContent || '').match(/第\s*\d+\s*\/\s*(\d+)\s*页/);
+    const totalPages = pageM ? Math.max(1, Number(pageM[1]) || 1) : 1;
+    return { items, cats, totalPages };
+  }
+
+  function renderFavSearchModalBody() {
+    const box = document.getElementById('yhn-favs-box');
+    if (!box) return;
+    const catsEl = box.querySelector('.yhn-favs-cats');
+    if (catsEl) {
+      catsEl.innerHTML = favSearchState.cats.map((c) =>
+        `<button type="button" class="yhn-favs-cat ${favSearchState.curCat === c ? 'is-active' : ''}" data-favs-cat="${escHtml(c)}">${escHtml(c)}</button>`
+      ).join('');
+    }
+    const q = favSearchState.query.trim().toLowerCase();
+    const filtered = favSearchState.items.filter((it) => {
+      if (favSearchState.curCat !== '全部' && it.cat !== favSearchState.curCat) return false;
+      if (q && !it.title.toLowerCase().includes(q) && !it.cat.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const statusEl = box.querySelector('.yhn-favs-status');
+    if (statusEl) {
+      const left = favSearchState.syncing
+        ? favSearchState.progressText
+        : `共索引 ${favSearchState.items.length} 条，当前匹配 ${filtered.length} 条`;
+      statusEl.innerHTML = `<span>${escHtml(left)}</span>`;
+    }
+    const listEl = box.querySelector('.yhn-favs-list');
+    if (!listEl) return;
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="yhn-hbp-empty" style="padding:28px 0">${favSearchState.syncing ? '正在拉取收藏夹索引...' : '没有找到匹配的收藏'}</div>`;
+      return;
+    }
+    const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const hl = (txt) => {
+      if (!q) return escHtml(txt);
+      try {
+        return escHtml(txt).replace(new RegExp(`(${escRe(escHtml(q))})`, 'gi'), '<mark>$1</mark>');
+      } catch (_) { return escHtml(txt); }
+    };
+    listEl.innerHTML = filtered.slice(0, 120).map((it) => `
+      <a class="yhn-favs-row" href="${escHtml(it.href)}" data-favs-open="1">
+        <span class="yhn-favs-rt">${hl(it.title)}</span>
+        ${it.cat && it.cat !== '未分类' ? `<span class="yhn-favs-rc">${escHtml(it.cat)}</span>` : ''}
+        ${it.date ? `<span class="yhn-favs-rd">${escHtml(it.date)}</span>` : ''}
+      </a>
+    `).join('');
+  }
+
+  async function syncFavSearchIndex(force = false) {
+    if (favSearchState.syncing) return;
+    if (!force && favSearchState.items.length && (Date.now() - favSearchState.syncedAt < 43200000)) return;
+    favSearchState.syncing = true;
+    favSearchState.progressText = '正在读取第 1 页...';
+    renderFavSearchModalBody();
+    try {
+      const r1 = await fetch('/bbs/favlist.aspx?page=1', { credentials: 'same-origin' });
+      const d1 = parseHtmlToDoc(await r1.text());
+      const p1 = parseFavPageDoc(d1);
+      const map = new Map();
+      p1.items.forEach((it) => map.set(it.href, it));
+      const catSet = new Set(['全部', ...p1.cats, '未分类']);
+      favSearchState.items = Array.from(map.values());
+      favSearchState.cats = Array.from(catSet);
+      const total = Math.min(p1.totalPages, 50);
+      favSearchState.progressText = `正在索引收藏夹 1 / ${total} 页...`;
+      renderFavSearchModalBody();
+      for (let p = 2; p <= total; p += 3) {
+        const batch = [];
+        for (let k = p; k < p + 3 && k <= total; k++) batch.push(k);
+        const resList = await Promise.allSettled(
+          batch.map((n) => fetch(`/bbs/favlist.aspx?page=${n}`, { credentials: 'same-origin' }).then((r) => r.text()))
+        );
+        resList.forEach((r) => {
+          if (r.status === 'fulfilled') {
+            const parsed = parseFavPageDoc(parseHtmlToDoc(r.value));
+            parsed.items.forEach((it) => {
+              map.set(it.href, it);
+              if (it.cat) catSet.add(it.cat);
+            });
+          }
+        });
+        favSearchState.items = Array.from(map.values());
+        favSearchState.cats = Array.from(catSet);
+        favSearchState.progressText = `正在索引收藏夹 ${Math.min(p + 2, total)} / ${total} 页...`;
+        renderFavSearchModalBody();
+        if (p + 3 <= total) await sleep(160);
+      }
+      favSearchState.syncedAt = Date.now();
+      saveFavIndexCache();
+    } catch (_) {
+    } finally {
+      favSearchState.syncing = false;
+      favSearchState.progressText = '';
+      renderFavSearchModalBody();
+    }
+  }
+
+  function closeFavSearchModal() {
+    document.getElementById('yhn-fav-search-mask')?.remove();
+  }
+
+  function openFavSearchModal() {
+    closeAllDockMenus();
+    loadFavIndexCache();
+    closeFavSearchModal();
+    const mask = document.createElement('div');
+    mask.id = 'yhn-fav-search-mask';
+    mask.className = 'yhn-favs-mask';
+    mask.innerHTML = `
+      <div class="yhn-favs-box" id="yhn-favs-box">
+        <div class="yhn-favs-hd">
+          <input type="search" class="yhn-favs-input" placeholder="搜索全部收藏标题或分类..." value="${escHtml(favSearchState.query)}" autocomplete="off">
+          <button type="button" class="yhn-favs-act" data-favs-sync="1" title="重新同步全部收藏页">同步</button>
+          <button type="button" class="yhn-favs-act" data-favs-close="1">关闭</button>
+        </div>
+        <div class="yhn-favs-cats"></div>
+        <div class="yhn-favs-status"></div>
+        <div class="yhn-favs-list"></div>
+      </div>
+    `;
+    mask.addEventListener('click', (e) => {
+      if (e.target === mask || e.target.closest('[data-favs-close]')) {
+        stopEvent(e);
+        closeFavSearchModal();
+        return;
+      }
+      if (e.target.closest('[data-favs-sync]')) {
+        stopEvent(e);
+        syncFavSearchIndex(true);
+        return;
+      }
+      const catBtn = e.target.closest('[data-favs-cat]');
+      if (catBtn) {
+        stopEvent(e);
+        favSearchState.curCat = catBtn.dataset.favsCat || '全部';
+        renderFavSearchModalBody();
+        return;
+      }
+      const openA = e.target.closest('[data-favs-open]');
+      if (openA) {
+        const topic = parseTopicLink(openA);
+        if (topic && state.config.openMode === 'modal') {
+          stopEvent(e);
+          closeFavSearchModal();
+          openPostDetail(topic.id, topic.href, topic.title, false);
+        }
+      }
+    });
+    const inp = mask.querySelector('.yhn-favs-input');
+    if (inp) {
+      inp.addEventListener('input', () => {
+        favSearchState.query = inp.value || '';
+        renderFavSearchModalBody();
+      });
+      setTimeout(() => inp.focus(), 40);
+    }
+    document.body.appendChild(mask);
+    renderFavSearchModalBody();
+    syncFavSearchIndex(false);
+  }
+
+  function initFavSearch() {
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('[data-open-fav-search]')) {
+        stopEvent(e);
+        openFavSearchModal();
+      }
+    });
+    if (location.pathname.toLowerCase().includes('/bbs/favlist.aspx') && !document.getElementById('yhn-fav-search-inline')) {
+      const anchor = document.querySelector('.fav-page, .favlist-page, .welcome, .title, body > div');
+      const bar = document.createElement('div');
+      bar.id = 'yhn-fav-search-inline';
+      bar.className = 'yhn-favs-inline';
+      bar.innerHTML = '🔍 极速搜索全部收藏<span>支持跨页搜标题与分类</span>';
+      bar.addEventListener('click', openFavSearchModal);
+      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(bar, anchor.nextSibling);
+      else document.body.prepend(bar);
+    }
   }
 
   // ==================== 启动挂载 ====================
@@ -21055,6 +21912,8 @@ ${endNoticeStyle}</style>
     applyThemeAndStyle();
     renderBottomNav();
     syncHomeDashboard();
+    initUserHoverCard();
+    initFavSearch();
     positionFabGroup();
     window.addEventListener('resize', positionFabGroup);
     bindEvents();
