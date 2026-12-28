@@ -3072,7 +3072,7 @@
     }
   }
 
-  async function handlePlus1Click(key, floorNum) {
+  async function handlePlus1Click(key, floorNum, originBtn = null) {
     if (!key || state.plus1SentKeys.has(key)) return;
     const target = state.post && state.post.byFloor ? state.post.byFloor.get(floorNum) : null;
     if (!target) return;
@@ -3094,7 +3094,7 @@
       replyTarget: null,
       label: `已 +1 复读${payload.text ? `「${payload.text.slice(0, 14)}」` : '表情包'}`,
       jumpToNewFloor: true,
-      originEl: btn
+      originEl: originBtn || allBtns[0] || null
     });
 
     if (res.ok) {
@@ -11428,7 +11428,7 @@ ${endNoticeStyle}</style>
       }
       if (btn.dataset.plus1Key) {
         stopEvent(e);
-        handlePlus1Click(btn.dataset.plus1Key, Number(btn.dataset.plus1Floor));
+        handlePlus1Click(btn.dataset.plus1Key, Number(btn.dataset.plus1Floor), btn);
         return;
       }
       if (btn.dataset.stealFloor) {
