@@ -2030,11 +2030,25 @@
       const matches = (post.replyList || []).filter((r) => String(r.uid || r.member?.uid || '') === pendingUid);
       if (matches.length) {
         let best = matches[0];
-        for (const r of matches) {
-          if ((Number(r.floor) || 0) > (Number(best.floor) || 0)) best = r;
+        const targetTime = String(post._pendingScrollTime || '').trim();
+        const timeMatched = targetTime
+          ? matches.find((r) => {
+              const rt = String(r.time || r.createDate || '').trim();
+              if (!rt) return false;
+              const shortT = targetTime.replace(/^\d{4}-/, '');
+              return rt.includes(targetTime) || rt.includes(shortT) || targetTime.includes(rt);
+            })
+          : null;
+        if (timeMatched) {
+          best = timeMatched;
+        } else {
+          for (const r of matches) {
+            if ((Number(r.floor) || 0) > (Number(best.floor) || 0)) best = r;
+          }
         }
         const targetFloor = Number(best.floor) || 0;
         post._pendingScrollUid = '';
+        post._pendingScrollTime = '';
         post._pendingScrollFloor = targetFloor;
         post._pendingScrollTs = Date.now();
         if (targetFloor) {
@@ -2048,6 +2062,7 @@
       }
       if (isFinal) {
         post._pendingScrollUid = '';
+        post._pendingScrollTime = '';
         showToast('未在已加载回复中找到该用户的回复', 'warning');
       }
       return false;
@@ -5552,9 +5567,11 @@
     const uidHashM = rawLocateStr.match(/#yhn-uid=(\d+)/i);
     const floorParamM = rawLocateStr.match(/(?:[?&]tofloor=|#floor-)(\d+)/i);
     const initLocateUid = String(navOpts.locateUid || (uidHashM ? uidHashM[1] : '') || '').trim();
+    const initLocateTime = String(navOpts.locateTime || '').trim();
     const initLocateFloor = Number(navOpts.locateFloor || (floorParamM ? floorParamM[1] : 0)) || 0;
     if (initLocateUid) {
       post._pendingScrollUid = initLocateUid;
+      post._pendingScrollTime = initLocateTime;
       post._pendingScrollTs = Date.now();
       post._userScrolled = true;
     } else if (initLocateFloor) {
@@ -13080,6 +13097,7 @@ ${endNoticeStyle}</style>
       const topic = parseTopicLink(a);
       if (topic && state.pageInfo.pageType !== PageType.Post) {
         let locateUid = a.dataset.locateUid || '';
+        let locateTime = '';
         if (!locateUid && /\/bbs\/book_list_log\.aspx/i.test(location.pathname)) {
           const row = a.closest('.booklog-item, li, div, p');
           const isReplyLog = !!(row && (row.querySelector('.booklog-kind--reply') || /回复了帖子/.test(row.textContent || '')));
@@ -13087,10 +13105,16 @@ ${endNoticeStyle}</style>
             const pageParams = new URLSearchParams(location.search || '');
             locateUid = pageParams.get('touserid') || state.user.uid || '';
           }
+        } else if (!locateUid && /\/bbs\/book_re_my\.aspx/i.test(location.pathname)) {
+          const pageParams = new URLSearchParams(location.search || '');
+          locateUid = pageParams.get('touserid') || pageParams.get('key') || state.user.uid || '';
+          const metaEl = a.closest('.reply-meta, li, div, p');
+          const tm = (metaEl?.textContent || '').match(/(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}|\d{2}-\d{2}\s+\d{2}:\d{2})/);
+          if (tm) locateTime = tm[1];
         }
         if (state.config.openMode === 'modal') {
           stopEvent(e);
-          openPostDetail(topic.id, topic.href, topic.title, false, false, locateUid ? { locateUid } : {});
+          openPostDetail(topic.id, topic.href, topic.title, false, false, locateUid ? { locateUid, locateTime } : {});
           return;
         }
         if (state.config.openMode === 'newTab') {
