@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.35
+// @version      1.11.16-beta.36
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.35';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.36';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -1786,9 +1786,10 @@
     const repeatCheck = extractRepeatablePayload(c);
     const plus1Key = dupGroupKey || `floor-${c.floor}`;
     const plus1Done = state.plus1SentKeys.has(plus1Key);
-    const stealBtnHtml = repeatCheck.ok
-      ? `<button type="button" class="yhn-steal-btn" data-steal-floor="${c.floor}" title="收到我的快捷回复">收</button>`
-      : '';
+    // 「收」按钮暂时隐藏，保留底层逻辑以便后续需要时恢复
+    const stealBtnHtml = '';
+    const copyFloorBtnHtml = `<span class="yhn-tool yhn-copy-floor-btn" data-copy-floor="${c.floor}" title="复制该楼纯文本">复制</span>`;
+    const mbCopyFloorBtnHtml = `<span class="yhn-mb-act yhn-copy-floor-btn" data-copy-floor="${c.floor}">复制</span>`;
     const plus1BtnHtml = repeatCheck.ok
       ? `<button type="button" class="yhn-plus1-btn ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '直接发送同样回复'}">${plus1Done ? `${QR_ICON_CHECK}<span>已+1</span>` : '+1'}</button>`
       : '';
@@ -1843,6 +1844,7 @@
           <div class="yhn-author-right">
             <div class="yhn-author-tools ${plus1Done ? 'keep-visible' : ''}">
               ${c.uid ? `<span class="yhn-tool" data-filter-uid="${escHtml(c.uid)}" data-filter-name="${escHtml(c.username || '')}" title="只看此人在本帖的全部回复">只看TA</span>` : ''}
+              ${copyFloorBtnHtml}
               ${stealBtnHtml}
               ${plus1BtnHtml}
               ${state.user.isLogin ? `<span class="yhn-tool" data-reply-floor="${c.floor}">回复</span>` : ''}
@@ -1859,6 +1861,7 @@
                 ${renderReplyDateHtml(c.date, 'yhn-mb-date')}
                 <span class="yhn-mb-acts">
                   ${c.uid ? `<span class="yhn-mb-act" data-filter-uid="${escHtml(c.uid)}" data-filter-name="${escHtml(c.username || '')}">只看TA</span>` : ''}
+                  ${mbCopyFloorBtnHtml}
                   ${stealBtnHtml}
                   ${plus1BtnHtml}
                   ${state.user.isLogin ? `<span class="yhn-mb-act primary" data-reply-floor="${c.floor}">回复</span>` : ''}
@@ -11561,7 +11564,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-sort-desc],[data-toggle-only-op],[data-filter-uid],[data-clear-comment-filter],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-scroll-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
+      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-copy-floor],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-sort-desc],[data-toggle-only-op],[data-filter-uid],[data-clear-comment-filter],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-scroll-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -11861,6 +11864,28 @@ ${endNoticeStyle}</style>
         }
       };
 
+      if (btn.dataset.copyFloor) {
+        const floorNum = Number(btn.dataset.copyFloor) || 0;
+        const item = state.post && state.post.byFloor ? state.post.byFloor.get(floorNum) : null;
+        const commentEl = btn.closest('.yhn-comment');
+        let txt = '';
+        if (commentEl) {
+          const bodyEl = commentEl.querySelector('.yhn-comment-main > .yhn-html-wrap .yhn-html-body');
+          if (bodyEl) {
+            const clone = bodyEl.cloneNode(true);
+            clone.querySelectorAll('.yhn-code-copy, .reply-quote, blockquote, .yhn-img-badge').forEach((n) => n.remove());
+            txt = (clone.innerText || clone.textContent || '').replace(/\u200B/g, '').trim();
+          }
+        }
+        if (!txt && item) {
+          const tmp = document.createElement('div');
+          tmp.innerHTML = item.hideCallUserReplyContent || item.reply_content || '';
+          txt = (tmp.innerText || tmp.textContent || '').replace(/\u200B/g, '').trim();
+        }
+        if (!txt) return showToast('该楼层暂无可复制文字', 'warning');
+        copyTextSafe(txt).then(() => showToast(`已复制 #${floorNum} 楼内容`, 'success'));
+        return;
+      }
       if (btn.dataset.toggleSortDesc) {
         state.config.commentSortDesc = !state.config.commentSortDesc;
         saveConfig(state.config);
@@ -21356,6 +21381,47 @@ ${endNoticeStyle}</style>
     html.yh-theme-dark .yhn-uc-btn { background: #27272a; border-color: rgba(255, 255, 255, 0.10); color: #e4e4e7 !important; }
     html.yh-theme-dark .yhn-uc-btn.is-ghost { background: transparent; border-color: rgba(255, 255, 255, 0.09); color: #a1a1aa !important; }
     html.yh-theme-dark .yhn-uc-btn.is-primary { background: #0d9488; border-color: #0d9488; color: #ffffff !important; }
+
+    /* 长按/划词精准复制隔离：避免选区误带入用户名、楼层号、按钮等干扰元素 */
+    .yhn-post-title,
+    .yhn-html-body,
+    .yhn-post-content-body {
+      user-select: text !important;
+      -webkit-user-select: text !important;
+      -webkit-touch-callout: default !important;
+    }
+    .yhn-author,
+    .yhn-mb-meta-bar,
+    .yhn-post-meta,
+    .yhn-breadcrumb,
+    .yhn-toolbar,
+    .yhn-dup-bar,
+    .yhn-expand-line,
+    .yhn-reply-to-tag,
+    .yhn-floor,
+    .yhn-badge {
+      user-select: none !important;
+      -webkit-user-select: none !important;
+    }
+    .yhn-copy-floor-btn { opacity: 0.72; }
+    .yhn-copy-floor-btn:hover { opacity: 1; }
+    .yhn-sel-bar {
+      position: fixed; z-index: 2147483015;
+      display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+      background: #18181b; color: #f4f4f5; border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+      line-height: 1 !important; letter-spacing: 0 !important;
+      animation: yhnHbpIn 0.12s ease-out;
+    }
+    .yhn-sel-btn {
+      border: none; background: transparent; color: #f4f4f5; font-size: 12px; font-weight: 500;
+      padding: 5px 9px; border-radius: 6px; cursor: pointer; white-space: nowrap; font-family: inherit;
+      line-height: 1 !important; transition: background 0.12s;
+    }
+    .yhn-sel-btn:hover { background: rgba(255, 255, 255, 0.14); }
+    .yhn-sel-sep { width: 1px; height: 12px; background: rgba(255, 255, 255, 0.16); }
   `);
 
   // ---- 妖友悬浮名片实现 ----
@@ -21624,6 +21690,55 @@ ${endNoticeStyle}</style>
       state._ucOriginFloor = cEl ? (Number((cEl.className.match(/yhn-floor-(\d+)/) || [])[1]) || 0) : 0;
       stopEvent(e);
       openUserCardSheet(m[1], (a.textContent || '').trim());
+    });
+
+    // PC 端划词快捷复制气泡（移动端保留系统原生选区菜单，不遮挡操作）
+    let selBarTimer = 0;
+    const hideSelBar = () => {
+      clearTimeout(selBarTimer);
+      document.getElementById('yhn-sel-copy-bar')?.remove();
+    };
+    document.addEventListener('selectionchange', () => {
+      if (window.innerWidth <= 680 || !state.showDetail) { hideSelBar(); return; }
+      clearTimeout(selBarTimer);
+      selBarTimer = setTimeout(() => {
+        if (b64Box && b64Box.style.display !== 'none') { hideSelBar(); return; }
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed || !sel.rangeCount) { hideSelBar(); return; }
+        const txt = (sel.toString() || '').replace(/\u200B/g, '').trim();
+        if (!txt) { hideSelBar(); return; }
+        const node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+        if (!node || !node.closest || !node.closest('.yhn-html-body, .yhn-post-title')) { hideSelBar(); return; }
+        const rect = sel.getRangeAt(0).getBoundingClientRect();
+        if (!rect || (!rect.width && !rect.height)) { hideSelBar(); return; }
+        let bar = document.getElementById('yhn-sel-copy-bar');
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.id = 'yhn-sel-copy-bar';
+          bar.className = 'yhn-sel-bar';
+          bar.addEventListener('mousedown', (ev) => ev.preventDefault());
+          bar.addEventListener('click', (ev) => {
+            const cBtn = ev.target.closest('[data-sel-act]');
+            if (!cBtn) return;
+            stopEvent(ev);
+            const curSel = (window.getSelection()?.toString() || '').replace(/\u200B/g, '').trim();
+            if (!curSel) { hideSelBar(); return; }
+            if (cBtn.dataset.selAct === 'copy') {
+              copyTextSafe(curSel).then(() => showToast('已复制选中内容', 'success'));
+            }
+            hideSelBar();
+          });
+          document.body.appendChild(bar);
+        }
+        bar.innerHTML = `<button type="button" class="yhn-sel-btn" data-sel-act="copy">复制选中</button>`;
+        const left = Math.max(8, Math.min(rect.left + rect.width / 2 - 42, window.innerWidth - 96));
+        const top = Math.max(8, rect.top - 38);
+        bar.style.left = `${Math.round(left)}px`;
+        bar.style.top = `${Math.round(top)}px`;
+      }, 180);
+    });
+    document.addEventListener('mousedown', (e) => {
+      if (!e.target.closest || !e.target.closest('#yhn-sel-copy-bar')) hideSelBar();
     });
   }
 
