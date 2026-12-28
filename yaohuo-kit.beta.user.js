@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.49
+// @version      1.11.16-beta.50
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.49';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.50';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -5872,6 +5872,8 @@
     state.deckSheetOpen = false;
     state.showDetail = false;
     resetDetailJobs();
+    if (typeof closeUserCard === 'function') closeUserCard(true);
+    document.getElementById('yhn-sel-copy-bar')?.remove();
     if (modalOverlay) modalOverlay.scrollTop = 0;
     renderPostDetail();
     if (!fromHistory && stepsBack > 0 && window.history.state?.yhnModal) {
@@ -13397,6 +13399,19 @@ ${endNoticeStyle}</style>
         if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeImagePreview(); return; }
       }
       if (e.key === 'Escape') {
+        if (document.getElementById('yhn-user-card-pop') || document.getElementById('yhn-user-card-mask')) {
+          if (typeof closeUserCard === 'function') closeUserCard(true);
+          return;
+        }
+        if (document.getElementById('yhn-home-bank-pop') || document.getElementById('yhn-home-bank-mask')) {
+          if (typeof hideHomeBankPopover === 'function') hideHomeBankPopover(true);
+          if (typeof closeHomeBankSheet === 'function') closeHomeBankSheet();
+          return;
+        }
+        if (document.getElementById('yhn-sel-copy-bar')) {
+          document.getElementById('yhn-sel-copy-bar').remove();
+          return;
+        }
         if (emojiStudioCtx) { closeEmojiStudio(true); return; }
         if (favPickerOverlay && favPickerOverlay.style.display !== 'none') { closeFavPicker(); return; }
         if (closeJumpPopover()) return;
@@ -20559,11 +20574,11 @@ ${endNoticeStyle}</style>
       }
       .yhn-r1-nav { height: 30px !important; gap: 4px !important; overflow-x: auto !important; scrollbar-width: none !important; }
       .yhn-r1-nav::-webkit-scrollbar { display: none !important; }
-      .yhn-r1-tabs { gap: 6px !important; }
+      .yhn-r1-tabs { gap: 10px !important; width: 100% !important; justify-content: space-between !important; }
       .yhn-r1-tab { font-size: 12px !important; }
       .yhn-r1-cnt { display: none !important; }
       .yhn-r1-days { display: none !important; }
-      .yhn-r1-more { font-size: 11px !important; margin-left: auto !important; }
+      .yhn-r1-more { display: none !important; }
       .yhn-r1-row {
         height: 30px !important; line-height: 30px !important;
         font-size: 14px !important; letter-spacing: 0 !important;
@@ -21422,6 +21437,20 @@ ${endNoticeStyle}</style>
                 saveHomeDashCache();
               } catch (_) {}
             }
+            return;
+          }
+          // 再次点击已选中的「未读」标签，立即刷新拉取最新未读帖（剔除刚看过的）
+          if (nextTab === 'unread' && homeDashState.curTab === 'unread') {
+            homeDashState.tabs.unread = null;
+            homeDashState.tabTs.unread = 0;
+            renderHomeWorkbenchList();
+            try {
+              const td = await fetchHomeTabData('unread');
+              homeDashState.tabs.unread = td;
+              homeDashState.tabTs.unread = Date.now();
+              renderHomeWorkbenchList();
+              showToast('已刷新未读列表', 'info');
+            } catch (_) {}
             return;
           }
           homeDashState.curTab = nextTab;
@@ -22380,6 +22409,12 @@ ${endNoticeStyle}</style>
     document.body.appendChild(appRoot);
 
     applyThemeAndStyle();
+    if (window.matchMedia) {
+      const darkMq = window.matchMedia('(prefers-color-scheme: dark)');
+      const onThemeChange = () => { if (state.config.themeMode === 'auto') applyThemeAndStyle(); };
+      if (darkMq.addEventListener) darkMq.addEventListener('change', onThemeChange);
+      else if (darkMq.addListener) darkMq.addListener(onThemeChange);
+    }
     renderBottomNav();
     syncHomeDashboard();
     initUserHoverCard();
