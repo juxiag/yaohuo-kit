@@ -147,7 +147,8 @@
       showTopNav: true,
       enableHomeAssetBar: true,
       enableHomeWorkbench: true,
-      enableReadMarks: false,
+      enableReadMarks: true,
+      enableReadFloorProgress: false,
       unreadListSource: 'all', // all | hot
       autoOpenDetail: true,
       openTag: true,
@@ -1832,7 +1833,7 @@
       `;
     }
 
-    const isNewUnreadFloor = !!(state.config.enableReadMarks && state.post && state.post._prevSeenFloor > 0 && (Number(c.floor) || 0) > state.post._prevSeenFloor);
+    const isNewUnreadFloor = !!(state.config.enableReadFloorProgress && state.post && state.post._prevSeenFloor > 0 && (Number(c.floor) || 0) > state.post._prevSeenFloor);
     const classes = `yhn-comment yhn-floor-${c.floor} ${c.level === 0 ? 'yhn-level-0' : 'yhn-level-sub'} ${c.isOp ? 'is-op-comment' : ''} ${isNewUnreadFloor ? 'is-new-unread' : ''} ${hasChildren ? 'has-children' : 'no-children'} ${collapsed ? 'is-collapsed' : ''} ${level >= 3 ? 'yhn-cap-mb' : ''} ${level >= 4 ? 'yhn-deep-mb' : ''} ${level >= 5 ? 'yhn-cap-pc' : ''} ${level >= 6 ? 'yhn-deep-pc' : ''}`;
     const replyParent = (level >= 4 || state.commentFilter?.type === 'unread') && c.replyFloor > 0 ? state.post.byFloor.get(c.replyFloor) : null;
     const replyToTagHtml = replyParent
@@ -2039,7 +2040,7 @@
         ` : ''}
       </div>
 
-      ${(state.config.enableReadMarks && p._newRepliesDelta > 0 && p._prevSeenFloor > 0) ? (() => {
+      ${(state.config.enableReadFloorProgress && p._newRepliesDelta > 0 && p._prevSeenFloor > 0) ? (() => {
         const unreadList = (p.replyList || []).filter((r) => (Number(r.floor) || 0) > p._prevSeenFloor);
         const unreadCnt = unreadList.length || p._newRepliesDelta;
         const isOnlyUnread = filter && filter.type === 'unread';
@@ -8735,12 +8736,12 @@ ${parts.scriptsHtml || ''}
         </div>
         <div class="yhn-row">
           <div>
-            <div>云端已读标记与新回复 +N 提示 <span class="yhn-beta-tag">Beta</span></div>
-            <div class="yhn-row-desc">实验性功能（默认关闭）：同步足迹标已读、未读榜与本机 +N 新回复直达（楼层进度仅存本机，双端暂不同步）</div>
+            <div>云端已读标记与未读榜</div>
+            <div class="yhn-row-desc">同步云端浏览足迹，双端准确标记已读帖并在首页展示「未读榜」</div>
           </div>
-          ${sw('enableReadMarks', !!c.enableReadMarks)}
+          ${sw('enableReadMarks', c.enableReadMarks !== false)}
         </div>
-        ${c.enableReadMarks ? `
+        ${c.enableReadMarks !== false ? `
           <div class="yhn-row">
             <div>
               <div>首页「未读榜」内容来源</div>
@@ -8752,6 +8753,13 @@ ${parts.scriptsHtml || ''}
             </div>
           </div>
         ` : ''}
+        <div class="yhn-row">
+          <div>
+            <div>楼层阅读进度与 +N 新回复直达 <span class="yhn-beta-tag">Beta</span></div>
+            <div class="yhn-row-desc">默认关闭：本机记录上次看到的楼层，显示 +N 新回复、楼层「新」标与直达新楼（手机与电脑端暂不同步进度）</div>
+          </div>
+          ${sw('enableReadFloorProgress', !!c.enableReadFloorProgress)}
+        </div>
       `;
     } else if (t === 1) {
       const styleDescMap = {
@@ -12340,11 +12348,12 @@ ${endNoticeStyle}</style>
         applyThemeAndStyle();
         if (k === 'showTopNav') renderBottomNav();
         if (k === 'enableHomeAssetBar' || k === 'enableHomeWorkbench') syncHomeDashboard();
-        if (k === 'enableReadMarks') {
-          if (!state.config.enableReadMarks && homeDashState.curTab === 'unread') homeDashState.curTab = 'hot';
-          if (state.config.enableReadMarks && typeof syncCloudReadHistory === 'function') syncCloudReadHistory(false);
+        if (k === 'enableReadMarks' || k === 'enableReadFloorProgress') {
+          if (state.config.enableReadMarks === false && homeDashState.curTab === 'unread') homeDashState.curTab = 'hot';
+          if (state.config.enableReadMarks !== false && typeof syncCloudReadHistory === 'function') syncCloudReadHistory(false);
           if (typeof applyReadMarksToPage === 'function') applyReadMarksToPage();
           if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
+          if (state.showDetail) renderCommentsOnly();
         }
         updateDetailOptions(k);
         return renderSettingModal(true);
@@ -12361,7 +12370,7 @@ ${endNoticeStyle}</style>
         if (k === 'unreadListSource') {
           homeDashState.tabs.unread = null;
           homeDashState.tabTs.unread = 0;
-          if (homeDashState.curTab === 'unread' && state.config.enableReadMarks) {
+          if (homeDashState.curTab === 'unread' && state.config.enableReadMarks !== false) {
             renderHomeWorkbenchList();
             fetchHomeTabData('unread').then((td) => {
               homeDashState.tabs.unread = td;
@@ -21125,7 +21134,8 @@ ${endNoticeStyle}</style>
       listEl.innerHTML = `<div class="yhn-r1-empty">${tab === 'unread' ? '近期热门都已看完啦 🎉' : '暂无记录'}</div>`;
       return;
     }
-    const enableMarks = !!state.config.enableReadMarks;
+    const enableMarks = state.config.enableReadMarks !== false;
+    const enableProgress = !!state.config.enableReadFloorProgress;
     const unreadTabBtn = wb.querySelector('.yhn-r1-tab[data-r1-t="unread"]');
     if (unreadTabBtn) unreadTabBtn.style.display = enableMarks ? '' : 'none';
     if (!enableMarks && homeDashState.curTab === 'unread') {
@@ -21148,7 +21158,7 @@ ${endNoticeStyle}</style>
           const repM = (it.meta || '').match(/(\d+)\s*回/);
           const curRep = repM ? Number(repM[1]) : 0;
           const seenRep = Number(rec.r) || 0;
-          if (curRep > seenRep && seenRep > 0) {
+          if (enableProgress && curRep > seenRep && seenRep > 0) {
             const delta = curRep - seenRep;
             readBadgeHtml = `<span class="yhn-new-rep-badge" title="上次浏览后新增 ${delta} 条回复">+${delta}</span>`;
           } else {
@@ -22141,7 +22151,7 @@ ${endNoticeStyle}</style>
   }
 
   function recordPostRead(postId, totalReplies = 0, maxFloor = 0) {
-    if (!state.config.enableReadMarks) return null;
+    if (state.config.enableReadMarks === false && !state.config.enableReadFloorProgress) return null;
     const id = String(postId || '').trim();
     if (!id) return null;
     const st = loadReadState();
@@ -22168,7 +22178,7 @@ ${endNoticeStyle}</style>
       el.classList.remove('yhn-is-read');
       el.removeAttribute('data-yhn-rm-host');
     });
-    if (!state.config.enableReadMarks) return;
+    if (state.config.enableReadMarks === false) return;
     const readMap = getReadStateMap();
     const pathname = (location.pathname || '').toLowerCase();
 
@@ -22206,7 +22216,7 @@ ${endNoticeStyle}</style>
         const curRep = repM ? Number(repM[1]) : 0;
         const seenRep = Number(rec.r) || 0;
         const metaSlot = row ? (row.querySelector('.post-meta, .post-stat, .list-meta') || a) : a;
-        if (curRep > seenRep && seenRep > 0) {
+        if (state.config.enableReadFloorProgress && curRep > seenRep && seenRep > 0) {
           const delta = curRep - seenRep;
           const badge = document.createElement('span');
           badge.className = 'yhn-new-rep-badge';
@@ -22229,7 +22239,7 @@ ${endNoticeStyle}</style>
 
   let cloudReadSyncing = false;
   async function syncCloudReadHistory(force = false) {
-    if (!state.user.isLogin || cloudReadSyncing || !state.config.enableReadMarks) return;
+    if (!state.user.isLogin || cloudReadSyncing || state.config.enableReadMarks === false) return;
     const st = loadReadState();
     const now = Date.now();
     if (!force && st.fullHistorySynced && (now - (st.syncedAt || 0) < 300000)) return;
@@ -22292,7 +22302,7 @@ ${endNoticeStyle}</style>
   }
 
   function initReadMarks() {
-    if (window.self !== window.top || !state.config.enableReadMarks) return;
+    if (window.self !== window.top || state.config.enableReadMarks === false) return;
     loadReadState();
     applyReadMarksToPage();
     if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
