@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.43
+// @version      1.11.16-beta.44
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.43';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.44';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -20680,7 +20680,8 @@ ${endNoticeStyle}</style>
         '/bbs/book_list_hot.aspx?days=3',
         '/bbs/book_list_hot.aspx?days=7',
         '/bbs/book_list.aspx?gettotal=2026&action=new&page=1',
-        '/bbs/book_list.aspx?gettotal=2026&action=new&page=2'
+        '/bbs/book_list.aspx?gettotal=2026&action=new&page=2',
+        '/bbs/book_list.aspx?gettotal=2026&action=new&page=3'
       ];
       for (const u of urls) {
         if (items.length >= 18) break;
@@ -22034,9 +22035,9 @@ ${endNoticeStyle}</style>
   function saveReadState() {
     const st = loadReadState();
     const entries = Object.entries(st.map);
-    if (entries.length > 1500) {
+    if (entries.length > 3000) {
       entries.sort((a, b) => (b[1]?.t || 0) - (a[1]?.t || 0));
-      st.map = Object.fromEntries(entries.slice(0, 1500));
+      st.map = Object.fromEntries(entries.slice(0, 3000));
     }
     try { localStorage.setItem(READ_STATE_KEY, JSON.stringify(st)); } catch (_) {}
   }
@@ -22134,37 +22135,58 @@ ${endNoticeStyle}</style>
     if (!state.user.isLogin || cloudReadSyncing || state.config.enableReadMarks === false) return;
     const st = loadReadState();
     const now = Date.now();
-    if (!force && st.deepSynced && (now - (st.syncedAt || 0) < 300000)) return;
+    if (!force && st.fullHistorySynced && (now - (st.syncedAt || 0) < 300000)) return;
     cloudReadSyncing = true;
     try {
-      const maxPages = st.deepSynced ? 2 : 15;
+      const r1 = await fetch('/bbs/history.aspx?page=1', { credentials: 'same-origin' });
+      const d1 = parseHtmlToDoc(await r1.text());
+      const pageM = (d1.body?.textContent || '').match(/第\s*\d+\s*\/\s*(\d+)\s*页/);
+      const totalPages = pageM ? Math.min(70, Math.max(1, Number(pageM[1]) || 1)) : 15;
+      const needFull = force || !st.fullHistorySynced;
+      const maxPages = needFull ? totalPages : Math.min(3, totalPages);
       let changed = false;
-      for (let start = 1; start <= maxPages; start += 5) {
+      const collectDoc = (doc) => {
+        doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
+          const id = extractTopicIdFromHref(a.getAttribute('href'));
+          if (id && !st.map[id]) {
+            st.map[id] = { r: 0, t: now };
+            changed = true;
+          }
+        });
+      };
+      collectDoc(d1);
+      for (let start = 2; start <= maxPages; start += 4) {
         const batch = [];
-        for (let p = start; p < start + 5 && p <= maxPages; p++) batch.push(p);
+        for (let p = start; p < start + 4 && p <= maxPages; p++) batch.push(p);
         const resList = await Promise.allSettled(
           batch.map((p) => fetch(`/bbs/history.aspx?page=${p}`, { credentials: 'same-origin' }).then((r) => r.text()))
         );
         resList.forEach((res) => {
-          if (res.status !== 'fulfilled') return;
-          const doc = parseHtmlToDoc(res.value);
-          doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
-            const id = extractTopicIdFromHref(a.getAttribute('href'));
-            if (id && !st.map[id]) {
-              st.map[id] = { r: 0, t: now };
-              changed = true;
-            }
-          });
+          if (res.status === 'fulfilled') collectDoc(parseHtmlToDoc(res.value));
         });
-        if (start + 5 <= maxPages) await sleep(120);
+        // 全量首次同步途中每 12 页渐进刷新一次列表，边同步边生效
+        if (needFull && changed && ((start - 2) % 12 === 0)) {
+          saveReadState();
+          applyReadMarksToPage();
+          if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
+        }
+        if (start + 4 <= maxPages) await sleep(140);
       }
       st.deepSynced = true;
+      st.fullHistorySynced = true;
       st.syncedAt = Date.now();
       saveReadState();
       if (changed) {
         homeDashState.tabTs.unread = 0;
         applyReadMarksToPage();
         if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
+        if (homeDashState.curTab === 'unread') {
+          fetchHomeTabData('unread').then((td) => {
+            homeDashState.tabs.unread = td;
+            homeDashState.tabTs.unread = Date.now();
+            renderHomeWorkbenchList();
+          }).catch(() => {});
+        }
       }
     } catch (_) {
     } finally {
