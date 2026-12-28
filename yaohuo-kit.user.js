@@ -21158,7 +21158,23 @@ ${endNoticeStyle}</style>
       homeDashState.curTab = 'hot';
     }
     const readMap = (enableMarks && typeof getReadStateMap === 'function') ? getReadStateMap() : null;
-    listEl.innerHTML = items.map((it, idx) => {
+    // 在「未读」标签下实时剔除云端已同步到的已读帖（仅保留本页刚点开过的，避免列表在眼皮底下乱跳）
+    const displayItems = (tab === 'unread' && readMap)
+      ? items.filter((it) => {
+          const tid = it.id || extractTopicIdFromHref(it.href);
+          if (!tid || !readMap[tid]) return true;
+          return !!(typeof sessionReadTopicIds !== 'undefined' && sessionReadTopicIds.has(tid));
+        })
+      : items;
+    if (tab === 'unread' && unreadTabBtn) {
+      const cntEl = unreadTabBtn.querySelector('.yhn-r1-cnt');
+      if (cntEl) cntEl.textContent = displayItems.length ? String(displayItems.length) : '';
+    }
+    if (!displayItems.length) {
+      listEl.innerHTML = `<div class="yhn-r1-empty">${tab === 'unread' ? '近期帖子都已看完啦 🎉' : '暂无记录'}</div>`;
+      return;
+    }
+    listEl.innerHTML = displayItems.map((it, idx) => {
       const num = String(idx + 1).padStart(2, '0') + '.';
       const flagsHtml = (it.flags && it.flags.length)
         ? it.flags.map((f) => `<span class="yhn-r1-flag ${escHtml(f.cls)}">${escHtml(f.text)}</span>`).join('')
@@ -22137,6 +22153,7 @@ ${endNoticeStyle}</style>
   // ==================== 云端足迹 + 本地已读库与新回复 +N 引擎 ====================
   const READ_STATE_KEY = STORAGE_PREFIX + 'read-state-v1';
   let readStateMem = null;
+  const sessionReadTopicIds = new Set();
 
   function extractTopicIdFromHref(href) {
     const m = String(href || '').match(/bbs-(\d+)\.html|[?&]id=(\d+)/i);
@@ -22184,6 +22201,7 @@ ${endNoticeStyle}</style>
     if (state.config.enableReadMarks === false && !state.config.enableReadFloorProgress) return null;
     const id = String(postId || '').trim();
     if (!id) return null;
+    sessionReadTopicIds.add(id);
     const st = loadReadState();
     const prev = st.map[id];
     const prevReplies = prev ? (Number(prev.r) || 0) : 0;
