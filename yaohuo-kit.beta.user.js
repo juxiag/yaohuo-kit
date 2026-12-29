@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.53
+// @version      1.11.16-beta.54
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.53';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.54';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -530,9 +530,10 @@
       const hiddenCount = Math.max(0, total - MAX_VISIBLE);
       const visibleCount = Math.min(total, MAX_VISIBLE);
       const gridClass = (total === 2 || total === 4) ? 'cols-2' : 'cols-3';
+      const isSmallSet = allowPortraitAuto && total <= 3;
 
       const album = document.createElement('div');
-      album.className = `yhn-tg-album ${hiddenCount > 0 || forceFoldBar ? 'is-collapsed' : ''} ${total >= 2 ? 'is-swipeable' : ''}`;
+      album.className = `yhn-tg-album ${hiddenCount > 0 || forceFoldBar ? 'is-collapsed has-footer' : ''} ${total >= 2 ? 'is-swipeable' : ''} ${isSmallSet ? 'is-natural' : ''}`;
       album.dataset.total = String(total);
       album.dataset.albumId = `alb_${Math.random().toString(36).slice(2, 9)}`;
 
@@ -540,21 +541,32 @@
       grid.className = `yhn-tg-grid ${gridClass}`;
 
       const ratios = new Array(total).fill(null);
+      const dims = new Array(total).fill(null);
       const tiles = [];
-      // 仅当所有可见图都是比例相近的普通竖图时才进入全高并排模式，避免同宽不同高出现大片留白
+      // 智能适配多图展示：
+      // 1) 2~3张图默认进入自然比例模式（is-natural），保留完整画面不强裁（二维码/手机截图/小图均不截半），仅对超长拼接长图（高宽比>=2.8）单张封顶并标「长图」
+      // 2) 4张及以上多图若全部为竖图（高宽比>=1.15且<=3.5），也进入自然竖图模式，否则保持紧凑宫格
+      // 3) 若自然模式中包含表情/小图标（<=120x120），自动切换紧凑流式排列避免强行拉大
       const syncAlbumPortraitMode = () => {
         const visibleRatios = ratios.slice(0, visibleCount);
         const allLoaded = visibleCount > 0 && visibleRatios.every((r) => typeof r === 'number');
         let portrait = false;
+        let natural = isSmallSet;
         if (allowPortraitAuto && allLoaded) {
           const minR = Math.min(...visibleRatios);
           const maxR = Math.max(...visibleRatios);
-          portrait = minR > 1.35 && maxR <= 3.2 && (maxR / minR) <= 1.55;
+          portrait = minR >= 1.15 && maxR <= 3.5;
+          if (portrait) natural = true;
         }
+        const hasSmallImg = natural && dims.slice(0, visibleCount).some((d) => d && d.w <= 120 && d.h <= 120);
         album.classList.toggle('is-portrait', portrait);
+        album.classList.toggle('is-natural', natural);
+        album.classList.toggle('has-small-img', hasSmallImg);
         tiles.forEach((tile, idx) => {
           const ratio = ratios[idx];
-          const wantBadge = !portrait && typeof ratio === 'number' && ratio >= 2.2;
+          const isUltraLong = natural && typeof ratio === 'number' && ratio >= 2.8;
+          tile.classList.toggle('is-long-tile', isUltraLong);
+          const wantBadge = (isUltraLong) || (!natural && typeof ratio === 'number' && ratio >= 2.2);
           const existing = tile.querySelector('.yhn-tg-long-badge');
           if (wantBadge && !existing) {
             const badge = document.createElement('span');
@@ -582,6 +594,8 @@
         tiles[idx] = tile;
         if (allowPortraitAuto) {
           const onLoad = () => {
+            if (!cleanImg.naturalWidth || !cleanImg.naturalHeight) return;
+            dims[idx] = { w: cleanImg.naturalWidth, h: cleanImg.naturalHeight };
             ratios[idx] = cleanImg.naturalHeight / Math.max(1, cleanImg.naturalWidth);
             syncAlbumPortraitMode();
           };
@@ -15622,16 +15636,23 @@ ${endNoticeStyle}</style>
       -webkit-overflow-scrolling: touch;
       overscroll-behavior-x: contain;
     }
-    .yhn-tg-album.is-portrait {
-      max-width: 100%;
+    .yhn-tg-album.is-portrait,
+    .yhn-tg-album.is-natural {
+      max-width: 680px;
+    }
+    .yhn-tg-album.is-natural:not(.has-footer) {
+      border: none;
+      background: transparent;
+      border-radius: 0;
+      overflow: visible;
     }
     .yhn-tg-grid {
       display: grid;
       gap: 4px;
       background: var(--yhn-border);
     }
-    .yhn-tg-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
-    .yhn-tg-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+    .yhn-tg-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .yhn-tg-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .yhn-tg-tile {
       position: relative;
       aspect-ratio: 1 / 1;
@@ -15639,24 +15660,77 @@ ${endNoticeStyle}</style>
       background: var(--yhn-card-alt);
     }
     .yhn-tg-grid.cols-2 .yhn-tg-tile { aspect-ratio: 4 / 3; }
-    /* 竖长截图（如手机长图）在宽度足够时自动一行并排且完整显示全图，无需点击展开 */
-    .yhn-tg-album.is-portrait .yhn-tg-grid {
+    /* 2~3张图及竖屏截图自然比例展示：不强裁、不拉伸小图，完整显示二维码与手机截图 */
+    .yhn-tg-album.is-portrait .yhn-tg-grid,
+    .yhn-tg-album.is-natural .yhn-tg-grid {
       align-items: start;
       background: transparent;
-      gap: 8px;
+      gap: 10px;
       padding: 6px;
     }
-    .yhn-tg-album.is-portrait .yhn-tg-tile {
+    .yhn-tg-album.is-natural:not(.has-footer) .yhn-tg-grid {
+      padding: 0;
+    }
+    .yhn-tg-album.is-natural.has-small-img .yhn-tg-grid {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 10px;
+    }
+    .yhn-tg-album.is-natural.has-small-img .yhn-tg-tile {
+      flex: 0 1 auto;
+      max-width: 100%;
+    }
+    .yhn-tg-album.is-portrait .yhn-tg-tile,
+    .yhn-tg-album.is-natural .yhn-tg-tile {
       aspect-ratio: auto !important;
       max-height: none !important;
       height: auto !important;
-      border-radius: 6px;
+      border-radius: 8px;
       overflow: hidden;
+      background: transparent;
+      display: flex;
+      align-items: flex-start;
+      justify-content: flex-start;
     }
-    .yhn-tg-album.is-portrait .yhn-tg-tile img.yhn-tg-img {
-      width: 100% !important;
+    .yhn-tg-album.is-portrait .yhn-tg-tile img.yhn-tg-img,
+    .yhn-tg-album.is-natural .yhn-tg-tile img.yhn-tg-img {
+      width: auto !important;
+      max-width: 100% !important;
       height: auto !important;
+      max-height: none !important;
       object-fit: contain !important;
+      border-radius: 8px !important;
+      border: 1px solid var(--yhn-border) !important;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06) !important;
+    }
+    .yhn-tg-album.is-natural .yhn-tg-tile:hover img.yhn-tg-img {
+      transform: none;
+    }
+    /* 仅对超长拼接长图（高宽比>=2.8）单张封顶，避免拉垮整页同时保留点击看全图 */
+    .yhn-tg-album.is-natural .yhn-tg-tile.is-long-tile {
+      max-height: 480px !important;
+      border-radius: 8px;
+      border: 1px solid var(--yhn-border);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+    }
+    .yhn-tg-album.is-natural .yhn-tg-tile.is-long-tile::after {
+      content: '';
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      height: 44px;
+      background: linear-gradient(transparent, rgba(15, 23, 42, 0.28));
+      pointer-events: none;
+    }
+    .yhn-tg-album.is-natural .yhn-tg-tile.is-long-tile img.yhn-tg-img {
+      width: 100% !important;
+      height: 100% !important;
+      max-height: 480px !important;
+      object-fit: cover !important;
+      object-position: top center !important;
+      border: none !important;
+      box-shadow: none !important;
+      border-radius: 0 !important;
     }
     .yhn-tg-tile img.yhn-tg-img {
       display: block !important;
@@ -20043,7 +20117,14 @@ ${endNoticeStyle}</style>
         margin: 6px 0 0 0 !important;
         padding: 7px 0 0 0 !important;
       }
-      .yhn-tg-album { max-width: 100%; }
+      .yhn-tg-album,
+      .yhn-tg-album.is-portrait,
+      .yhn-tg-album.is-natural { max-width: 100%; }
+      .yhn-tg-album.is-natural .yhn-tg-grid { gap: 8px; }
+      .yhn-tg-album.is-natural .yhn-tg-tile.is-long-tile,
+      .yhn-tg-album.is-natural .yhn-tg-tile.is-long-tile img.yhn-tg-img {
+        max-height: 360px !important;
+      }
       .yhn-attach-group { border-radius: 13px; }
       .yhn-attach-group-head { padding: 8px 13px; }
       #yh-next-app .yhn-html-body .attachmentinfo.yhn-attach-card {
