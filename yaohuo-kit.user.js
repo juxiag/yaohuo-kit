@@ -81,7 +81,17 @@
     { text: '我有一个朋友' },
     { text: '+30' },
     { text: '谢谢分享' },
-    { text: '射射谢了' }
+    { text: '射射谢了' },
+    { text: '恭喜🎉' },
+    { text: '平安顺利🎉' },
+    { text: '接着奏乐', ubb: '[img]https://pic2.ziyuan.wang/user/v2jun/2024/12/webwxgetmsgimg_91e15b0079ada.gif[/img]', thumb: 'https://pic2.ziyuan.wang/user/v2jun/2024/12/webwxgetmsgimg_91e15b0079ada.gif' },
+    { text: '你不是我们兄弟', ubb: '[img]https://img.meituan.net/content/b71a68f16777c3f0e14ba318b04a87aa517765.png[/img]', thumb: 'https://img.meituan.net/content/b71a68f16777c3f0e14ba318b04a87aa517765.png' },
+    { text: '功德', ubb: '[img]https://i.loi.li/j/0/2026/10/6acc93bb3896d.gif[/img]', thumb: 'https://i.loi.li/j/0/2026/10/6acc93bb3896d.gif' },
+    { text: '男同', ubb: '[img]https://i.loi.li/j/0/2026/10/6acc937a73d79.gif[/img]', thumb: 'https://i.loi.li/j/0/2026/10/6acc937a73d79.gif' },
+    { text: '搅屎棍', ubb: '[img]https://static2.51gonggui.com/FiBZZ6mBTB5R5bu5lGkybboOwLwm#.gif[/img]搅屎棍', thumb: 'https://static2.51gonggui.com/FiBZZ6mBTB5R5bu5lGkybboOwLwm#.gif' },
+    { text: '吃我一拳', ubb: '[img]https://pic2.ziyuan.wang/user/v2jun/2025/04/webwxgetmsgimg_bfa59025dd9bb.jpg[/img]', thumb: 'https://pic2.ziyuan.wang/user/v2jun/2025/04/webwxgetmsgimg_bfa59025dd9bb.jpg' },
+    { text: '这项目我投了', ubb: '[img]https://pic2.ziyuan.wang/user/v2jun/2025/01/webwxgetmsgimg_0b17ce20017e5.gif[/img]', thumb: 'https://pic2.ziyuan.wang/user/v2jun/2025/01/webwxgetmsgimg_0b17ce20017e5.gif' },
+    { text: '喜欢就买', ubb: '[img]https://img.meituan.net/content/111c4ffc5b28d0d3335712d2545a651f35632.jpg[/img]', thumb: 'https://img.meituan.net/content/111c4ffc5b28d0d3335712d2545a651f35632.jpg' }
   ];
   const FAV_STORAGE_KEY = STORAGE_PREFIX + 'favs-v1';
 
@@ -170,8 +180,8 @@
       enableBlessingFx: true,
       enablePlus1: true,
       enableQuickReply: true,
-      quickReplyPosition: 'replyBox', // replyBox | postBottom | both
-      quickReplyInstantSend: false,
+      quickReplyPosition: 'both', // replyBox | postBottom | both
+      quickReplyInstantSend: true,
       quickReplyRandomEmoji: true,
       quickReplyAutoSort: true,
       voteAutoPreview: false,
@@ -179,17 +189,17 @@
       autoRefreshReplies: true,
       openMode: 'modal', // modal | newTab | default
       commentDisplayType: CommentDisplayType.FloorInFloorNoCallUser,
-      commentSortDesc: false,
+      commentSortDesc: true,
       newTabOpenActive: false,
       base64: true,
       postWidth: '',
       customBgColor: '',
-      maxAutoFetchPages: 4,
+      maxAutoFetchPages: 8,
       takeOverInbox: true,
-      uiStyle: 'default', // default | reddit | card | minimal
+      uiStyle: 'reddit', // default | reddit | card | minimal
       redditLineMode: 'pair', // default | pair
-      themeMode: 'auto', // auto | light | dark
-      fontSize: 'normal', // compact | normal | comfort | large
+      themeMode: 'light', // auto | light | dark
+      fontSize: 'comfort', // compact | normal | comfort | large
       replyTimeFormat: 'relative' // exact | relative
     };
   }
@@ -3747,7 +3757,7 @@
         saveQuickReplies(state.quickReplies);
         updateQuickReplySlot();
         renderCommentsOnly();
-        showToast('已恢复默认 8 条快捷回复', 'success');
+        showToast(`已恢复默认 ${DEFAULT_QUICK_REPLIES.length} 条快捷回复`, 'success');
         return;
       }
       if (btn.dataset.qrToggleCfg) {
@@ -11917,7 +11927,7 @@ ${endNoticeStyle}</style>
         saveQuickReplies(state.quickReplies);
         updateQuickReplySlot();
         renderCommentsOnly();
-        showToast('已恢复默认 8 条快捷回复', 'success');
+        showToast(`已恢复默认 ${DEFAULT_QUICK_REPLIES.length} 条快捷回复`, 'success');
         return;
       }
       if (btn.dataset.qrOpenEmoji) {
