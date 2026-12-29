@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.61
+// @version      1.11.16-beta.62
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.61';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.62';
   const IS_UNREAD_LIST_PAGE = (() => {
     try {
       return location.pathname.toLowerCase().includes('/bbs/book_list.aspx') &&
@@ -21755,6 +21755,7 @@ ${endNoticeStyle}</style>
       <a href="/bbs/book_list.aspx?action=new&classid=213">悬赏问答</a>
       <a href="/bbs/book_list.aspx?action=new&classid=204">活动线报</a>
       <a href="/bbs/list.aspx?classid=203">免流专区</a>
+      <a href="/bbs/book_list_hot.aspx?days=7">热门周榜</a>
       <a href="/bbs/book_list_rank.aspx">风云榜</a>
     `;
     const searchFormHtml = (extraClass = '') => `
@@ -21814,6 +21815,8 @@ ${endNoticeStyle}</style>
             <a href="/myfile.aspx">我的地盘</a>
             <a href="${escHtml(myPostsUrl)}">我的发帖</a>
             <a href="${escHtml(myRepliesUrl)}">我的回帖</a>
+            <a href="/bbs/history.aspx">浏览足迹</a>
+            <a href="/bbs/FriendList.aspx?friendtype=0">好友列表</a>
             <a href="/bbs/messagelist.aspx?types=0" data-dock-inbox="1">站内信箱</a>
             <a href="${escHtml(mySpaceUrl)}">个人空间</a>
             <a href="/wapindex.aspx?classid=206">发表新帖</a>
@@ -22072,6 +22075,9 @@ ${endNoticeStyle}</style>
     .yhn-up-more-btn:disabled { opacity: 0.55; cursor: default; }
     .yhn-up-hint { font-size: 12px; color: #64748b; }
     .yhn-up-empty { padding: 36px 16px; text-align: center; color: #64748b; font-size: 14px; }
+    .yhn-up-rep { color: #0066cc; }
+    html.yh-theme-dark .yhn-up-rep { color: #60a5fa; }
+    @media (prefers-color-scheme: dark) { html.yh-theme-system .yhn-up-rep { color: #60a5fa; } }
     html.yh-theme-dark .yhn-up-bar { background: rgba(255, 255, 255, 0.03); border-bottom-color: rgba(255, 255, 255, 0.08); }
     html.yh-theme-dark .yhn-up-seg { background: rgba(255, 255, 255, 0.07); }
     html.yh-theme-dark .yhn-up-seg-btn { color: #a1a1aa; }
@@ -22789,7 +22795,7 @@ ${endNoticeStyle}</style>
             const readTag = isRead ? `<span class="yhn-read-tag" data-yhn-rm="1">已读</span>` : '';
             const metaLeft = [
               it.author ? `<span class="louzhunicheng">${escHtml(it.author)}</span>` : '',
-              `${escHtml(it.replies)}回`,
+              `<span class="yhn-up-rep">${escHtml(it.replies)}</span>回`,
               it.views ? `${escHtml(it.views)}阅` : ''
             ].filter(Boolean).join('/');
             return `<div class="listdata ${lineCls} yhn-up-row">${idx + 1}.${flagsHtml}<a class="topic-link${isRead ? ' yhn-is-read' : ''}" href="${escHtml(it.href)}"${isRead ? ' data-yhn-rm-host="1"' : ''}>${escHtml(it.title)}</a>${readTag}<br>${metaLeft}${it.time ? ` <span class="right">${escHtml(it.time)}</span>` : ''}</div>`;
@@ -22799,10 +22805,10 @@ ${endNoticeStyle}</style>
             : `<div class="yhn-up-empty">太棒了，近期帖子都已全部看完 🎉</div>`);
 
       const statText = upState.loading && !upState.items.length
-        ? '同步中...'
+        ? '筛选中...'
         : (upState.source === 'hot'
-            ? `已筛出 ${upState.items.length} 篇热门未读`
-            : `已扫描最新 ${upState.scannedPages} 页 · 共 ${upState.items.length} 篇未读`);
+            ? `热门未读 ${upState.items.length} 篇`
+            : `已扫 ${upState.scannedPages} 页 · ${upState.items.length} 篇未读`);
 
       mount.innerHTML = `
         <div class="yhn-up-bar">
@@ -22818,10 +22824,12 @@ ${endNoticeStyle}</style>
           </div>
         </div>
         <div class="yhn-up-list">${rowsHtml}</div>
-        <div class="yhn-up-foot">
-          ${!upState.done ? `<button type="button" class="yhn-up-more-btn" data-up-more="1" ${upState.loading ? 'disabled' : ''}>${upState.loading ? '正在加载更多未读...' : '加载更多未读'}</button>` : ''}
-          <div class="yhn-up-hint">${upState.done ? '已展示当前范围全部未读帖子' : '已自动过滤云端浏览足迹与本机已读记录'}</div>
-        </div>
+        ${upState.items.length ? `
+          <div class="yhn-up-foot">
+            ${!upState.done ? `<button type="button" class="yhn-up-more-btn" data-up-more="1" ${upState.loading ? 'disabled' : ''}>${upState.loading ? '正在加载更多未读...' : '加载更多未读'}</button>` : ''}
+            <div class="yhn-up-hint">${upState.done ? '已展示当前范围全部未读帖子' : '已自动过滤云端浏览足迹与本机已读记录'}</div>
+          </div>
+        ` : ''}
       `;
     };
 
