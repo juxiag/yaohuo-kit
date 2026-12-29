@@ -21383,7 +21383,7 @@ ${endNoticeStyle}</style>
           }
         }
       }
-      return `<a class="yhn-r1-row${readCls}" href="${escHtml(it.href)}"${locateAttr}><span class="yhn-r1-num ${(tab === 'hot' || tab === 'unread') && idx < 3 ? 'is-top' : ''}">${num}</span>${flagsHtml}<span class="yhn-r1-t">${escHtml(it.title)}</span>${readBadgeHtml}${it.meta ? `<span class="yhn-r1-m">${escHtml(it.meta)}</span>` : ''}</a>`;
+      return `<a class="yhn-r1-row${readCls}" href="${escHtml(it.href)}"${locateAttr}><span class="yhn-r1-num ${tab === 'hot' && idx < 3 ? 'is-top' : ''}">${num}</span>${flagsHtml}<span class="yhn-r1-t">${escHtml(it.title)}</span>${readBadgeHtml}${it.meta ? `<span class="yhn-r1-m">${escHtml(it.meta)}</span>` : ''}</a>`;
     }).join('');
   }
 
