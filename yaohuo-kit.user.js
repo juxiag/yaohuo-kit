@@ -20576,6 +20576,17 @@ ${endNoticeStyle}</style>
     }
     .yhn-r1-row:visited { color: #8e8e93 !important; }
     .yhn-r1-row:hover { background: rgba(13, 148, 136, 0.06); text-decoration: underline !important; }
+    .yhn-r1-dismiss {
+      display: none; align-items: center; justify-content: center; flex-shrink: 0;
+      width: 18px; height: 18px; margin-left: 4px; padding: 0; border-radius: 50%;
+      border: 1px solid rgba(15, 23, 42, 0.14); background: #fff; color: #64748b;
+      font-size: 11px; line-height: 1; cursor: pointer; transition: all 0.14s;
+    }
+    .yhn-r1-row:hover .yhn-r1-dismiss { display: inline-flex; }
+    .yhn-r1-dismiss:hover { border-color: #0d9488; background: #0d9488; color: #fff; }
+    html.yh-theme-dark .yhn-r1-dismiss { background: #27272a; border-color: rgba(255,255,255,0.16); color: #a1a1aa; }
+    html.yh-theme-dark .yhn-r1-dismiss:hover { border-color: #2dd4bf; background: #0d9488; color: #fff; }
+    @media (max-width: 680px) { .yhn-r1-dismiss { display: none !important; } }
     .yhn-r1-num { font-size: 16px; color: #3d3d3d; font-variant-numeric: tabular-nums; flex-shrink: 0; }
     .yhn-r1-num.is-top { color: #d97706; font-weight: 600; }
     .yhn-r1-flag {
@@ -21386,7 +21397,11 @@ ${endNoticeStyle}</style>
           }
         }
       }
-      return `<a class="yhn-r1-row${readCls}" href="${escHtml(it.href)}"${locateAttr}><span class="yhn-r1-num ${tab === 'hot' && idx < 3 ? 'is-top' : ''}">${num}</span>${flagsHtml}<span class="yhn-r1-t">${escHtml(it.title)}</span>${readBadgeHtml}${it.meta ? `<span class="yhn-r1-m">${escHtml(it.meta)}</span>` : ''}</a>`;
+      const itemTid = it.id || extractTopicIdFromHref(it.href);
+      const dismissBtn = (tab === 'unread' && !readCls && itemTid)
+        ? `<button type="button" class="yhn-r1-dismiss" data-r1-mark-read="${escHtml(itemTid)}" title="取消未读（标为已读）" aria-label="标为已读">✓</button>`
+        : '';
+      return `<a class="yhn-r1-row${readCls}" href="${escHtml(it.href)}"${locateAttr}><span class="yhn-r1-num ${tab === 'hot' && idx < 3 ? 'is-top' : ''}">${num}</span>${flagsHtml}<span class="yhn-r1-t">${escHtml(it.title)}</span>${readBadgeHtml}${it.meta ? `<span class="yhn-r1-m">${escHtml(it.meta)}</span>` : ''}${dismissBtn}</a>`;
     }).join('');
   }
 
@@ -21600,6 +21615,16 @@ ${endNoticeStyle}</style>
           <div class="yhn-r1-list"></div>
         `;
         wb.addEventListener('click', async (e) => {
+          const markBtn = e.target.closest('[data-r1-mark-read]');
+          if (markBtn) {
+            stopEvent(e);
+            const tid = markBtn.dataset.r1MarkRead;
+            if (tid && typeof markTopicsReadBatch === 'function') {
+              markTopicsReadBatch([tid], true);
+              showToast('已标为已读', 'info');
+            }
+            return;
+          }
           const dayBtn = e.target.closest('[data-r1-days]');
           if (dayBtn) {
             stopEvent(e);
@@ -22056,10 +22081,55 @@ ${endNoticeStyle}</style>
     .yhn-up-ref-btn {
       border: 1px solid rgba(13, 148, 136, 0.25); background: rgba(13, 148, 136, 0.08); color: #0f766e;
       font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 7px; cursor: pointer;
-      font-family: inherit; line-height: 1.3; transition: background 0.14s;
+      font-family: inherit; line-height: 1.3; transition: background 0.14s, color 0.14s, border-color 0.14s; white-space: nowrap;
     }
-    .yhn-up-ref-btn:hover { background: rgba(13, 148, 136, 0.15); }
+    .yhn-up-ref-btn:hover:not(:disabled) { background: rgba(13, 148, 136, 0.15); }
     .yhn-up-ref-btn:disabled { opacity: 0.55; cursor: default; }
+    .yhn-up-clear-btn {
+      border: 1px solid rgba(15, 23, 42, 0.14); background: transparent; color: #64748b;
+      font-size: 12px; font-weight: 500; padding: 4px 10px; border-radius: 7px; cursor: pointer;
+      font-family: inherit; line-height: 1.3; transition: all 0.14s; white-space: nowrap;
+    }
+    .yhn-up-clear-btn:hover:not(:disabled) { border-color: rgba(239, 68, 68, 0.35); color: #dc2626; background: rgba(239, 68, 68, 0.06); }
+    .yhn-up-clear-btn.is-confirm {
+      border-color: #ef4444; background: #ef4444; color: #ffffff !important; font-weight: 600;
+    }
+    .yhn-up-clear-btn:disabled { opacity: 0.45; cursor: default; }
+    .yhn-up-undo-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 12px; background: rgba(13, 148, 136, 0.09); border-bottom: 1px solid rgba(13, 148, 136, 0.18);
+      font-size: 12.5px; color: #0f766e;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    .yhn-up-undo-btn {
+      border: 1px solid #0d9488; background: #0d9488; color: #fff; font-size: 12px; font-weight: 600;
+      padding: 3px 10px; border-radius: 6px; cursor: pointer; font-family: inherit; white-space: nowrap;
+    }
+    .yhn-up-undo-btn:hover { background: #0f766e; }
+    .yhn-up-row-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .yhn-up-row-main { flex: 1; min-width: 0; }
+    .yhn-up-row-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+    .yhn-up-row-meta .right { float: none !important; margin-left: auto; flex-shrink: 0; }
+    .yhn-up-ignore-btn {
+      flex-shrink: 0; margin-top: 1px; padding: 2px 7px; border-radius: 6px;
+      border: 1px solid rgba(15, 23, 42, 0.12); background: transparent; color: #64748b;
+      font-size: 11px; font-weight: 500; line-height: 1.4; cursor: pointer; white-space: nowrap;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+      transition: all 0.14s;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .yhn-up-ignore-btn { opacity: 0.55; }
+      .yhn-up-row:hover .yhn-up-ignore-btn,
+      .yhn-up-ignore-btn.is-undo { opacity: 1; }
+    }
+    .yhn-up-ignore-btn:hover { border-color: #0d9488; color: #0f766e; background: rgba(13, 148, 136, 0.08); }
+    .yhn-up-ignore-btn.is-undo { border-color: rgba(13, 148, 136, 0.30); color: #0f766e; background: rgba(13, 148, 136, 0.07); }
+    @media (max-width: 560px) {
+      .yhn-up-bar { padding: 8px 10px; gap: 6px 8px; }
+      .yhn-up-acts { width: 100%; justify-content: space-between; margin-left: 0; }
+      .yhn-up-acts-r { display: inline-flex; align-items: center; gap: 6px; }
+    }
+    .yhn-up-acts-r { display: inline-flex; align-items: center; gap: 6px; }
     .yhn-up-foot {
       display: flex; flex-direction: column; align-items: center; gap: 8px;
       padding: 18px 12px 26px; text-align: center;
@@ -22084,6 +22154,12 @@ ${endNoticeStyle}</style>
     html.yh-theme-dark .yhn-up-seg-btn.is-active { background: #27272a; color: #2dd4bf; }
     html.yh-theme-dark .yhn-up-ref-btn,
     html.yh-theme-dark .yhn-up-more-btn { background: rgba(45, 212, 191, 0.12); border-color: rgba(45, 212, 191, 0.28); color: #2dd4bf; }
+    html.yh-theme-dark .yhn-up-clear-btn,
+    html.yh-theme-dark .yhn-up-ignore-btn { border-color: rgba(255, 255, 255, 0.14); color: #a1a1aa; }
+    html.yh-theme-dark .yhn-up-clear-btn:hover:not(:disabled) { border-color: rgba(248, 113, 113, 0.45); color: #f87171; background: rgba(239, 68, 68, 0.12); }
+    html.yh-theme-dark .yhn-up-ignore-btn:hover,
+    html.yh-theme-dark .yhn-up-ignore-btn.is-undo { border-color: rgba(45, 212, 191, 0.35); color: #2dd4bf; background: rgba(45, 212, 191, 0.10); }
+    html.yh-theme-dark .yhn-up-undo-bar { background: rgba(45, 212, 191, 0.10); border-bottom-color: rgba(45, 212, 191, 0.22); color: #2dd4bf; }
     html.yh-theme-dark .yhn-up-stat,
     html.yh-theme-dark .yhn-up-hint,
     html.yh-theme-dark .yhn-up-empty { color: #a1a1aa; }
@@ -22471,6 +22547,47 @@ ${endNoticeStyle}</style>
     try { localStorage.setItem(READ_STATE_KEY, JSON.stringify(st)); } catch (_) {}
   }
 
+  function markTopicsReadBatch(ids, keepInSession = false) {
+    const list = Array.isArray(ids) ? ids.map((x) => String(x || '').trim()).filter(Boolean) : [];
+    if (!list.length) return [];
+    const st = loadReadState();
+    const now = Date.now();
+    const newlyMarked = [];
+    for (const id of list) {
+      if (keepInSession) sessionReadTopicIds.add(id);
+      if (!st.map[id]) {
+        st.map[id] = { r: 0, f: 0, t: now, manual: 1 };
+        newlyMarked.push(id);
+      }
+    }
+    if (newlyMarked.length) {
+      saveReadState();
+      applyReadMarksToPage();
+      if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
+    }
+    return newlyMarked;
+  }
+
+  function unmarkTopicsReadBatch(ids) {
+    const list = Array.isArray(ids) ? ids.map((x) => String(x || '').trim()).filter(Boolean) : [];
+    if (!list.length) return [];
+    const st = loadReadState();
+    const restored = [];
+    for (const id of list) {
+      sessionReadTopicIds.delete(id);
+      if (st.map[id]) {
+        delete st.map[id];
+        restored.push(id);
+      }
+    }
+    if (restored.length) {
+      saveReadState();
+      applyReadMarksToPage();
+      if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
+    }
+    return restored;
+  }
+
   function recordPostRead(postId, totalReplies = 0, maxFloor = 0) {
     if (state.config.enableReadMarks === false && !state.config.enableReadFloorProgress) return null;
     const id = String(postId || '').trim();
@@ -22774,7 +22891,10 @@ ${endNoticeStyle}</style>
       nextPage: 1,
       scannedPages: 0,
       done: false,
-      loading: false
+      loading: false,
+      clearConfirm: false,
+      clearConfirmTimer: 0,
+      lastClearedIds: []
     };
 
     const parseListRows = (doc, readMap) => {
@@ -22816,6 +22936,7 @@ ${endNoticeStyle}</style>
 
     const renderUnreadPage = () => {
       const readMap = getReadStateMap();
+      const remainingCount = upState.items.filter((it) => !readMap[it.id]).length;
       const rowsHtml = upState.items.length
         ? upState.items.map((it, idx) => {
             const lineCls = idx % 2 === 0 ? 'line1' : 'line2';
@@ -22827,7 +22948,10 @@ ${endNoticeStyle}</style>
               `<span class="yhn-up-rep">${escHtml(it.replies)}</span>回`,
               it.views ? `${escHtml(it.views)}阅` : ''
             ].filter(Boolean).join('/');
-            return `<div class="listdata ${lineCls} yhn-up-row">${idx + 1}.${flagsHtml}<a class="topic-link${isRead ? ' yhn-is-read' : ''}" href="${escHtml(it.href)}"${isRead ? ' data-yhn-rm-host="1"' : ''}>${escHtml(it.title)}</a>${readTag}<br>${metaLeft}${it.time ? ` <span class="right">${escHtml(it.time)}</span>` : ''}</div>`;
+            const toggleBtn = isRead
+              ? `<button type="button" class="yhn-up-ignore-btn is-undo" data-up-toggle-read="${escHtml(it.id)}" title="恢复为未读">恢复未读</button>`
+              : `<button type="button" class="yhn-up-ignore-btn" data-up-toggle-read="${escHtml(it.id)}" title="取消未读（标为已读）">标已读</button>`;
+            return `<div class="listdata ${lineCls} yhn-up-row"><div class="yhn-up-row-top"><div class="yhn-up-row-main">${idx + 1}.${flagsHtml}<a class="topic-link${isRead ? ' yhn-is-read' : ''}" href="${escHtml(it.href)}"${isRead ? ' data-yhn-rm-host="1"' : ''}>${escHtml(it.title)}</a>${readTag}</div>${toggleBtn}</div><div class="yhn-up-row-meta"><span>${metaLeft}</span>${it.time ? `<span class="right">${escHtml(it.time)}</span>` : ''}</div></div>`;
           }).join('')
         : (upState.loading
             ? `<div class="yhn-up-empty">正在同步云端足迹并筛选未读帖子...</div>`
@@ -22836,8 +22960,13 @@ ${endNoticeStyle}</style>
       const statText = upState.loading && !upState.items.length
         ? '筛选中...'
         : (upState.source === 'hot'
-            ? `热门未读 ${upState.items.length} 篇`
-            : `已扫 ${upState.scannedPages} 页 · ${upState.items.length} 篇未读`);
+            ? `热门未读 ${remainingCount} 篇`
+            : `已扫 ${upState.scannedPages} 页 · ${remainingCount} 篇未读`);
+
+      const clearBtnText = upState.clearConfirm ? `确认清空 (${remainingCount})?` : '清空未读';
+      const undoBarHtml = upState.lastClearedIds.length
+        ? `<div class="yhn-up-undo-bar"><span>已将 ${upState.lastClearedIds.length} 篇未读全部标为已读</span><button type="button" class="yhn-up-undo-btn" data-up-undo-clear="1">撤销清空</button></div>`
+        : '';
 
       mount.innerHTML = `
         <div class="yhn-up-bar">
@@ -22849,9 +22978,13 @@ ${endNoticeStyle}</style>
               <button type="button" class="yhn-up-seg-btn ${upState.source === 'all' ? 'is-active' : ''}" data-up-src="all">全部未读</button>
               <button type="button" class="yhn-up-seg-btn ${upState.source === 'hot' ? 'is-active' : ''}" data-up-src="hot">热门未读</button>
             </div>
-            <button type="button" class="yhn-up-ref-btn" data-up-refresh="1" ${upState.loading ? 'disabled' : ''}>${upState.loading ? '同步中...' : '刷新同步'}</button>
+            <div class="yhn-up-acts-r">
+              <button type="button" class="yhn-up-clear-btn ${upState.clearConfirm ? 'is-confirm' : ''}" data-up-clear-all="1" ${upState.loading || remainingCount === 0 ? 'disabled' : ''}>${escHtml(clearBtnText)}</button>
+              <button type="button" class="yhn-up-ref-btn" data-up-refresh="1" ${upState.loading ? 'disabled' : ''}>${upState.loading ? '同步中...' : '刷新同步'}</button>
+            </div>
           </div>
         </div>
+        ${undoBarHtml}
         <div class="yhn-up-list">${rowsHtml}</div>
         ${upState.items.length ? `
           <div class="yhn-up-foot">
@@ -22925,12 +23058,62 @@ ${endNoticeStyle}</style>
     };
 
     mount.addEventListener('click', (e) => {
+      const toggleReadBtn = e.target.closest('[data-up-toggle-read]');
+      if (toggleReadBtn) {
+        stopEvent(e);
+        const tid = toggleReadBtn.dataset.upToggleRead;
+        if (!tid) return;
+        const readMap = getReadStateMap();
+        if (readMap[tid]) {
+          unmarkTopicsReadBatch([tid]);
+          showToast('已恢复为未读', 'info');
+        } else {
+          markTopicsReadBatch([tid], false);
+          showToast('已取消未读（标为已读）', 'info');
+        }
+        renderUnreadPage();
+        return;
+      }
+      const clearBtn = e.target.closest('[data-up-clear-all]');
+      if (clearBtn) {
+        stopEvent(e);
+        const readMap = getReadStateMap();
+        const unreadIds = upState.items.map((it) => it.id).filter((id) => !readMap[id]);
+        if (!unreadIds.length) return;
+        if (!upState.clearConfirm) {
+          upState.clearConfirm = true;
+          clearTimeout(upState.clearConfirmTimer);
+          upState.clearConfirmTimer = setTimeout(() => {
+            upState.clearConfirm = false;
+            renderUnreadPage();
+          }, 3500);
+          renderUnreadPage();
+          return;
+        }
+        clearTimeout(upState.clearConfirmTimer);
+        upState.clearConfirm = false;
+        const marked = markTopicsReadBatch(unreadIds, false);
+        upState.lastClearedIds = marked;
+        renderUnreadPage();
+        showToast(`已清空 ${marked.length} 篇未读`, 'success');
+        return;
+      }
+      if (e.target.closest('[data-up-undo-clear]')) {
+        stopEvent(e);
+        const restored = unmarkTopicsReadBatch(upState.lastClearedIds);
+        upState.lastClearedIds = [];
+        renderUnreadPage();
+        showToast(`已撤销，恢复 ${restored.length} 篇未读`, 'info');
+        return;
+      }
       const srcBtn = e.target.closest('[data-up-src]');
       if (srcBtn) {
         stopEvent(e);
         const nextSrc = srcBtn.dataset.upSrc;
         if (nextSrc && nextSrc !== upState.source) {
           upState.source = nextSrc;
+          upState.clearConfirm = false;
+          upState.lastClearedIds = [];
           loadBatch(true, false);
         }
         return;
@@ -22938,6 +23121,8 @@ ${endNoticeStyle}</style>
       if (e.target.closest('[data-up-refresh]')) {
         stopEvent(e);
         sessionReadTopicIds.clear();
+        upState.clearConfirm = false;
+        upState.lastClearedIds = [];
         loadBatch(true, true);
         return;
       }
