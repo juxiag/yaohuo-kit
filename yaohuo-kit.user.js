@@ -22563,9 +22563,10 @@ ${endNoticeStyle}</style>
   let cloudQuickSyncPromise = null;
   let cloudQuickSyncedAt = 0;
 
-  // 自适应云端足迹增量同步（禁用 HTTP 缓存）：
-  // 按时间倒序逐页扫描 /bbs/history.aspx，只要当前页发现未入库的新足迹就自动继续往后翻页（最多 15 页 = 225 条），
-  // 直到连续遇到全已知页才停止，彻底解决在另一端连刷 45+ 帖后跨页漏同步的问题。
+  // 锚点水位线云端足迹同步（记住上次同步时第 1 页顶部 5 条足迹 ID 作为水位线 st.headIds）：
+  // 每次仅从第 1 页起查，一旦命中上次的水位线（>=2 条锚点 ID 重合）立即停止：
+  // - 另一端没看新帖或只看了 1~14 帖 -> 仅需请求 1 页！
+  // - 另一端连刷了几十帖 -> 自动追到上次水位线所在页即停，绝不漏帖也不多查一页。
   async function syncCloudReadHistoryQuick(force = false) {
     if (!state.user.isLogin || state.config.enableReadMarks === false) return false;
     const now = Date.now();
@@ -22576,11 +22577,15 @@ ${endNoticeStyle}</style>
         const st = loadReadState();
         const ts = Date.now();
         const needHeal = st.syncRev !== 2;
-        const minPages = needHeal ? 10 : (force ? 5 : 2);
+        const prevHeads = Array.isArray(st.headIds) ? st.headIds : [];
+        const prevHeadSet = new Set(prevHeads);
+        const needAnchorHits = prevHeads.length >= 2 ? 2 : (prevHeads.length === 1 ? 1 : 0);
         const maxPages = 15;
         let changed = false;
         let totalPages = maxPages;
         let emptyStreak = 0;
+        let anchorHits = 0;
+        let newHeadIds = null;
         const markTs = Date.now();
 
         for (let p = 1; p <= Math.min(maxPages, totalPages); p++) {
@@ -22590,23 +22595,43 @@ ${endNoticeStyle}</style>
             const pageM = (doc.body?.textContent || '').match(/第\s*\d+\s*\/\s*(\d+)\s*页/);
             if (pageM) totalPages = Math.max(1, Number(pageM[1]) || 1);
           }
+          const pageIds = [];
           let pageNew = 0;
           doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
             const id = extractTopicIdFromHref(a.getAttribute('href'));
-            if (id && !st.map[id]) {
+            if (!id) return;
+            pageIds.push(id);
+            if (!st.map[id]) {
               st.map[id] = { r: 0, t: markTs };
               pageNew++;
               changed = true;
             }
           });
+          if (p === 1 && pageIds.length) {
+            newHeadIds = pageIds.slice(0, 5);
+          }
+          if (needAnchorHits > 0) {
+            for (const id of pageIds) {
+              if (prevHeadSet.has(id)) anchorHits++;
+            }
+          }
           if (pageNew === 0) emptyStreak++;
           else emptyStreak = 0;
-          if (p >= minPages && emptyStreak >= (force ? 2 : 1)) break;
+
+          if (needHeal) {
+            if (p >= 10 && emptyStreak >= 1) break;
+          } else if (needAnchorHits > 0 && anchorHits >= needAnchorHits) {
+            // 已追到上次同步的水位线位置，后面的页此前已全部入库，直接停！
+            break;
+          } else if (needAnchorHits === 0 && p >= 2 && emptyStreak >= 1) {
+            break;
+          }
         }
 
         cloudQuickSyncedAt = Date.now();
+        if (newHeadIds && newHeadIds.length) st.headIds = newHeadIds;
         if (needHeal) st.syncRev = 2;
-        if (changed || needHeal) {
+        if (changed || needHeal || newHeadIds) {
           st.syncedAt = cloudQuickSyncedAt;
           saveReadState();
           if (changed) {
@@ -22645,16 +22670,20 @@ ${endNoticeStyle}</style>
       const needFull = force || !st.fullHistorySynced;
       const maxPages = needFull ? totalPages : Math.min(10, totalPages);
       let changed = false;
-      const collectDoc = (doc) => {
+      const collectDoc = (doc, isFirst = false) => {
+        const ids = [];
         doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
           const id = extractTopicIdFromHref(a.getAttribute('href'));
-          if (id && !st.map[id]) {
+          if (!id) return;
+          if (isFirst) ids.push(id);
+          if (!st.map[id]) {
             st.map[id] = { r: 0, t: now };
             changed = true;
           }
         });
+        if (isFirst && ids.length) st.headIds = ids.slice(0, 5);
       };
-      collectDoc(d1);
+      collectDoc(d1, true);
       for (let start = 2; start <= maxPages; start += 4) {
         const batch = [];
         for (let p = start; p < start + 4 && p <= maxPages; p++) batch.push(p);
