@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.59
+// @version      1.11.16-beta.60
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,16 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.59';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.60';
+  const IS_UNREAD_LIST_PAGE = (() => {
+    try {
+      return location.pathname.toLowerCase().includes('/bbs/book_list.aspx') &&
+        new URLSearchParams(location.search).get('yhn_unread') === '1';
+    } catch (_) { return false; }
+  })();
+  if (IS_UNREAD_LIST_PAGE && document.documentElement) {
+    document.documentElement.classList.add('yhn-unread-page-mode');
+  }
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -12453,6 +12462,7 @@ ${endNoticeStyle}</style>
         if (k === 'enableReadMarks' || k === 'enableReadFloorProgress') {
           if (state.config.enableReadMarks === false && homeDashState.curTab === 'unread') homeDashState.curTab = 'hot';
           if (state.config.enableReadMarks !== false && typeof syncCloudReadHistory === 'function') syncCloudReadHistory(false);
+          renderBottomNav();
           if (typeof applyReadMarksToPage === 'function') applyReadMarksToPage();
           if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
           if (state.showDetail) renderCommentsOnly();
@@ -13726,9 +13736,9 @@ ${endNoticeStyle}</style>
     }
     #yh-next-app.yhn-dark .yhn-dock,
     #yh-next-app.yhn-dark .yhn-dock-pop {
-      background: rgba(22, 22, 24, 0.92);
-      border-color: rgba(255, 255, 255, 0.085);
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      background: rgba(24, 24, 27, 0.92);
+      border-color: rgba(255, 255, 255, 0.09);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     }
     body.yhn-hide-origin-post {
       max-width: none !important;
@@ -13767,11 +13777,6 @@ ${endNoticeStyle}</style>
       border: 1px solid rgba(15, 23, 42, 0.09);
       box-shadow: 0 8px 28px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
     }
-    #yh-next-app.yhn-dark .yhn-dock {
-      background: rgba(24, 32, 42, 0.90);
-      border-color: rgba(255, 255, 255, 0.10);
-      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.48);
-    }
     #yh-next-app .yhn-dock .yhn-dock-item {
       display: inline-flex !important;
       align-items: center !important;
@@ -13798,31 +13803,37 @@ ${endNoticeStyle}</style>
       cursor: pointer;
       white-space: nowrap;
       user-select: none;
-      transition: background 0.14s, color 0.14s, transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1);
+      transition: background 0.15s ease, color 0.15s ease, transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1);
     }
-    .yhn-dock-item:focus-visible {
-      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.28);
+    #yh-next-app .yhn-dock .yhn-dock-item:focus-visible {
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.30);
     }
-    .yhn-dock-item:active {
-      transform: scale(0.92);
+    #yh-next-app .yhn-dock .yhn-dock-item:hover {
+      background: rgba(15, 23, 42, 0.055);
+      color: var(--yhn-primary);
+    }
+    #yh-next-app.yhn-dark .yhn-dock .yhn-dock-item:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--yhn-nick);
+    }
+    #yh-next-app .yhn-dock .yhn-dock-item:active {
+      transform: scale(0.93);
       background: rgba(37, 99, 235, 0.14);
       color: var(--yhn-primary);
     }
-    .yhn-dock-item:hover {
-      background: var(--yhn-card-alt);
-      color: var(--yhn-primary);
-    }
-    .yhn-dock-item.active {
+    #yh-next-app .yhn-dock .yhn-dock-item.active,
+    #yh-next-app .yhn-dock .yhn-dock-item[aria-expanded="true"] {
       background: rgba(37, 99, 235, 0.11);
       color: var(--yhn-primary);
       font-weight: 600;
     }
-    #yh-next-app.yhn-dark .yhn-dock-item.active {
+    #yh-next-app.yhn-dark .yhn-dock .yhn-dock-item.active,
+    #yh-next-app.yhn-dark .yhn-dock .yhn-dock-item[aria-expanded="true"] {
       background: rgba(88, 166, 255, 0.16);
       color: var(--yhn-nick);
     }
-    .yhn-dock-item.has-update { position: relative; color: var(--yhn-primary); }
-    .yhn-dock-item.has-update::after {
+    #yh-next-app .yhn-dock .yhn-dock-item.has-update { position: relative; color: var(--yhn-primary); }
+    #yh-next-app .yhn-dock .yhn-dock-item.has-update::after {
       content: '';
       position: absolute;
       top: 5px;
@@ -13868,7 +13879,14 @@ ${endNoticeStyle}</style>
       flex-direction: column;
       gap: 2px;
     }
-    .yhn-dock-pop.is-open { display: flex; }
+    @keyframes yhnDockPopIn {
+      from { opacity: 0; transform: translateY(6px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .yhn-dock-pop.is-open {
+      display: flex;
+      animation: yhnDockPopIn 0.15s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
     .yhn-dock-pop a {
       display: flex;
       align-items: center;
@@ -13988,29 +14006,17 @@ ${endNoticeStyle}</style>
       color: var(--yhn-primary);
     }
     @media (min-width: 769px) {
-      .yhn-dock-search-pop {
-      position: fixed;
-      left: 0;
-      right: 0;
-      margin: 0 auto;
-      bottom: calc(62px + env(safe-area-inset-bottom, 0px));
-      width: min(360px, calc(100vw - 24px));
-      padding: 10px;
-      z-index: 99995;
-    }
-    .yhn-dock-search-pop .yhn-dock-search { width: 100%; }
-    .yhn-dock-search-pop input[type="search"] { width: auto; flex: 1; min-width: 0; }
-    .yhn-dock-more-pop { display: none !important; }
+      .yhn-dock-more-pop { display: none !important; }
     }
     @media (max-width: 768px) {
       #yh-next-app .yhn-dock .yhn-dock-pc-only { display: none !important; }
       #yh-next-app .yhn-dock .yhn-dock-mb-only { display: inline-flex !important; }
-      .yhn-dock { gap: 1px; padding: 5px 6px; }
+      .yhn-dock { gap: 1px; padding: 4px 5px; max-width: calc(100vw - 12px); }
       #yh-next-app .yhn-dock .yhn-dock-item {
         height: 30px !important;
         min-height: 30px !important;
-        padding: 0 8px !important;
-        font-size: 13px !important;
+        padding: 0 7px !important;
+        font-size: 12.5px !important;
       }
       .yhn-dock-drop { height: 30px; }
       /* 手机端搜索框浮在屏幕顶部居中，彻底避开软键盘与左右边缘裁切 */
@@ -19472,7 +19478,6 @@ ${endNoticeStyle}</style>
         flex-shrink: 0;
       }
       .yhn-inbox-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
-      #yh-next-app .yhn-dock .yhn-dock-item { padding: 0 7px; font-size: 13px; }
     }
 
     .yhn-b64-tip {
@@ -21294,9 +21299,7 @@ ${endNoticeStyle}</style>
     const cacheKey = getHomeTabCacheKey(tab);
     const moreUrls = {
       hot: `/bbs/book_list_hot.aspx?days=${days}`,
-      unread: (state.config.unreadListSource || 'all') === 'hot'
-        ? '/bbs/book_list_hot.aspx?days=3'
-        : '/bbs/book_list.aspx?gettotal=2026&action=new',
+      unread: '/bbs/book_list.aspx?gettotal=2026&action=new&yhn_unread=1',
       log: uid ? `/bbs/book_list_log.aspx?action=my&touserid=${encodeURIComponent(uid)}` : '/bbs/book_list_log.aspx?action=my',
       hist: '/bbs/history.aspx'
     };
@@ -21726,8 +21729,9 @@ ${endNoticeStyle}</style>
     const uid = state.user.uid || '';
 
     const isHome = pathname === '/' || pathname === '/default.aspx';
-    const isNew = pathname.includes('/bbs/book_list.aspx') && action === 'new' && (!classid || classid === '0');
-    const isHot = pathname.includes('/bbs/book_list.aspx') && action === 'hot';
+    const isUnreadPage = pathname.includes('/bbs/book_list.aspx') && params.get('yhn_unread') === '1';
+    const isNew = pathname.includes('/bbs/book_list.aspx') && action === 'new' && (!classid || classid === '0') && !isUnreadPage;
+    const isHot = (pathname.includes('/bbs/book_list.aspx') && action === 'hot') || pathname.includes('/bbs/book_list_hot.aspx');
     const isBoards = pathname === '/bbs/' || pathname === '/bbs/default.aspx' ||
       pathname.includes('/bbs/list.aspx') || pathname.includes('/bbs/book_list_rank.aspx') ||
       (pathname.includes('/bbs/book_list.aspx') && action === 'new' && !!classid && classid !== '0');
@@ -21767,6 +21771,7 @@ ${endNoticeStyle}</style>
       <a class="yhn-dock-item${isHome ? ' active' : ''}" href="/">首页</a>
       <a class="yhn-dock-item${isNew ? ' active' : ''}" href="/bbs/book_list.aspx?gettotal=2026&action=new">新帖</a>
       <a class="yhn-dock-item${isHot ? ' active' : ''}" href="/bbs/book_list.aspx?action=hot&classid=0&days=1">热门</a>
+      ${state.config.enableReadMarks !== false ? `<a class="yhn-dock-item${isUnreadPage ? ' active' : ''}" href="/bbs/book_list.aspx?gettotal=2026&action=new&yhn_unread=1">未读</a>` : ''}
       <span class="yhn-dock-drop yhn-dock-pc-only">
         <button type="button" class="yhn-dock-item${isBoards ? ' active' : ''}" data-dock-toggle="boards" aria-expanded="false">板块 ▴</button>
         <div class="yhn-dock-pop" data-dock-menu="boards">${boardsHtml}</div>
@@ -22017,6 +22022,75 @@ ${endNoticeStyle}</style>
       .yhn-new-rep-badge { font-size: 9.5px !important; padding: 1px 4px !important; margin-left: 3px !important; }
       .yhn-r1-tabs { gap: 6px !important; }
       .yhn-r1-tab { font-size: 12px !important; }
+    }
+
+    /* 独立「未读」列表页（复用原版新帖/热门列表视觉体系，0 闪烁接管） */
+    html.yhn-unread-page-mode .listdata:not(.yhn-up-row),
+    html.yhn-unread-page-mode .bt2,
+    html.yhn-unread-page-mode .showpage,
+    html.yhn-unread-page-mode .modern-pagination,
+    html.yhn-unread-page-mode .pagination,
+    html.yhn-unread-page-mode .btBox { display: none !important; }
+    .yhn-up-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 8px 12px; border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+      background: rgba(15, 23, 42, 0.02); font-size: 13px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    .yhn-up-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+    .yhn-up-stat { font-size: 12px; color: #64748b; font-variant-numeric: tabular-nums; }
+    .yhn-up-acts { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+    .yhn-up-seg {
+      display: inline-flex; align-items: center; padding: 2px; border-radius: 8px;
+      background: rgba(15, 23, 42, 0.06); gap: 2px;
+    }
+    .yhn-up-seg-btn {
+      border: none; background: transparent; color: #475569; font-size: 12px; font-weight: 500;
+      padding: 3px 9px; border-radius: 6px; cursor: pointer; font-family: inherit; line-height: 1.3;
+      transition: background 0.14s, color 0.14s;
+    }
+    .yhn-up-seg-btn.is-active { background: #ffffff; color: #0f766e; font-weight: 600; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
+    .yhn-up-ref-btn {
+      border: 1px solid rgba(13, 148, 136, 0.25); background: rgba(13, 148, 136, 0.08); color: #0f766e;
+      font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 7px; cursor: pointer;
+      font-family: inherit; line-height: 1.3; transition: background 0.14s;
+    }
+    .yhn-up-ref-btn:hover { background: rgba(13, 148, 136, 0.15); }
+    .yhn-up-ref-btn:disabled { opacity: 0.55; cursor: default; }
+    .yhn-up-foot {
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+      padding: 18px 12px 26px; text-align: center;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    .yhn-up-more-btn {
+      border: 1px solid rgba(13, 148, 136, 0.30); background: rgba(13, 148, 136, 0.08); color: #0f766e;
+      font-size: 13px; font-weight: 600; padding: 7px 22px; border-radius: 999px; cursor: pointer;
+      font-family: inherit; transition: background 0.14s, transform 0.12s;
+    }
+    .yhn-up-more-btn:hover:not(:disabled) { background: rgba(13, 148, 136, 0.16); }
+    .yhn-up-more-btn:active:not(:disabled) { transform: scale(0.97); }
+    .yhn-up-more-btn:disabled { opacity: 0.55; cursor: default; }
+    .yhn-up-hint { font-size: 12px; color: #64748b; }
+    .yhn-up-empty { padding: 36px 16px; text-align: center; color: #64748b; font-size: 14px; }
+    html.yh-theme-dark .yhn-up-bar { background: rgba(255, 255, 255, 0.03); border-bottom-color: rgba(255, 255, 255, 0.08); }
+    html.yh-theme-dark .yhn-up-seg { background: rgba(255, 255, 255, 0.07); }
+    html.yh-theme-dark .yhn-up-seg-btn { color: #a1a1aa; }
+    html.yh-theme-dark .yhn-up-seg-btn.is-active { background: #27272a; color: #2dd4bf; }
+    html.yh-theme-dark .yhn-up-ref-btn,
+    html.yh-theme-dark .yhn-up-more-btn { background: rgba(45, 212, 191, 0.12); border-color: rgba(45, 212, 191, 0.28); color: #2dd4bf; }
+    html.yh-theme-dark .yhn-up-stat,
+    html.yh-theme-dark .yhn-up-hint,
+    html.yh-theme-dark .yhn-up-empty { color: #a1a1aa; }
+    @media (prefers-color-scheme: dark) {
+      html.yh-theme-system .yhn-up-bar { background: rgba(255, 255, 255, 0.03); border-bottom-color: rgba(255, 255, 255, 0.08); }
+      html.yh-theme-system .yhn-up-seg { background: rgba(255, 255, 255, 0.07); }
+      html.yh-theme-system .yhn-up-seg-btn { color: #a1a1aa; }
+      html.yh-theme-system .yhn-up-seg-btn.is-active { background: #27272a; color: #2dd4bf; }
+      html.yh-theme-system .yhn-up-ref-btn,
+      html.yh-theme-system .yhn-up-more-btn { background: rgba(45, 212, 191, 0.12); border-color: rgba(45, 212, 191, 0.28); color: #2dd4bf; }
+      html.yh-theme-system .yhn-up-stat,
+      html.yh-theme-system .yhn-up-hint,
+      html.yh-theme-system .yhn-up-empty { color: #a1a1aa; }
     }
   `);
 
@@ -22641,6 +22715,204 @@ ${endNoticeStyle}</style>
     }
   }
 
+  // ==================== 独立「未读」帖子列表页（与新帖/热门同风格） ====================
+  function initUnreadListPage() {
+    if (!IS_UNREAD_LIST_PAGE || window.self !== window.top) return;
+    document.title = '未读帖子 - 妖火网';
+    const titleBar = document.querySelector('div.title');
+    if (titleBar) {
+      titleBar.innerHTML = `<a href="/">首页</a>&gt;<a href="/bbs/">论坛</a>&gt;未读帖子<a href="/bbs/book_list.aspx?gettotal=2026&amp;action=new" style="float:right;font-size:13px;text-decoration:none;">[查看全部新帖]</a>`;
+    }
+
+    const mount = document.createElement('div');
+    mount.id = 'yhn-unread-page';
+    if (titleBar && titleBar.parentNode) {
+      titleBar.parentNode.insertBefore(mount, titleBar.nextSibling);
+    } else {
+      document.body.insertBefore(mount, document.body.firstChild);
+    }
+
+    const upState = {
+      source: state.config.unreadListSource || 'all', // all | hot
+      items: [],
+      seenIds: new Set(),
+      nextPage: 1,
+      scannedPages: 0,
+      done: false,
+      loading: false
+    };
+
+    const parseListRows = (doc, readMap) => {
+      const added = [];
+      const rows = Array.from(doc.querySelectorAll('.listdata, .line1, .line2, .modern-list-item'));
+      rows.forEach((row) => {
+        const a = row.querySelector('a.topic-link[href*="bbs-"], a[href*="bbs-"], a[href*="book_view"]');
+        if (!a) return;
+        const href = a.getAttribute('href') || '';
+        const id = extractTopicIdFromHref(href);
+        if (!id || upState.seenIds.has(id) || readMap[id]) return;
+        const { title, flags } = extractHomeItemTitleAndFlags(a, row);
+        if (!title || title.length < 2) return;
+        upState.seenIds.add(id);
+        const author = (row.querySelector('.louzhunicheng')?.textContent || '').trim();
+        const rightTime = (row.querySelector('.right')?.textContent || '').trim();
+        const rawTxt = (row.textContent || '').replace(/\s+/g, ' ');
+        const repM = rawTxt.match(/(\d+)\s*回/);
+        const viewM = rawTxt.match(/(\d+)\s*阅/);
+        const imgsHtml = Array.from(row.querySelectorAll('img')).map((im) => {
+          const src = im.getAttribute('src') || '';
+          const alt = im.getAttribute('alt') || '';
+          return src ? `<img src="${escHtml(src)}" alt="${escHtml(alt)}">` : '';
+        }).join('');
+        added.push({
+          id,
+          href,
+          title,
+          flags,
+          imgsHtml,
+          author,
+          replies: repM ? repM[1] : '0',
+          views: viewM ? viewM[1] : '',
+          time: rightTime
+        });
+      });
+      return added;
+    };
+
+    const renderUnreadPage = () => {
+      const readMap = getReadStateMap();
+      const rowsHtml = upState.items.length
+        ? upState.items.map((it, idx) => {
+            const lineCls = idx % 2 === 0 ? 'line1' : 'line2';
+            const isRead = !!readMap[it.id];
+            const flagsHtml = it.imgsHtml || (it.flags || []).map((f) => `<span class="yhn-r1-flag ${escHtml(f.cls)}" style="margin-right:3px">${escHtml(f.text)}</span>`).join('');
+            const readTag = isRead ? `<span class="yhn-read-tag" data-yhn-rm="1">已读</span>` : '';
+            const metaLeft = [
+              it.author ? `<span class="louzhunicheng">${escHtml(it.author)}</span>` : '',
+              `${escHtml(it.replies)}回`,
+              it.views ? `${escHtml(it.views)}阅` : ''
+            ].filter(Boolean).join('/');
+            return `<div class="listdata ${lineCls} yhn-up-row">${idx + 1}.${flagsHtml}<a class="topic-link${isRead ? ' yhn-is-read' : ''}" href="${escHtml(it.href)}"${isRead ? ' data-yhn-rm-host="1"' : ''}>${escHtml(it.title)}</a>${readTag}<br>${metaLeft}${it.time ? ` <span class="right">${escHtml(it.time)}</span>` : ''}</div>`;
+          }).join('')
+        : (upState.loading
+            ? `<div class="yhn-up-empty">正在同步云端足迹并筛选未读帖子...</div>`
+            : `<div class="yhn-up-empty">太棒了，近期帖子都已全部看完 🎉</div>`);
+
+      const statText = upState.loading && !upState.items.length
+        ? '同步中...'
+        : (upState.source === 'hot'
+            ? `已筛出 ${upState.items.length} 篇热门未读`
+            : `已扫描最新 ${upState.scannedPages} 页 · 共 ${upState.items.length} 篇未读`);
+
+      mount.innerHTML = `
+        <div class="yhn-up-bar">
+          <div class="yhn-up-left">
+            <span class="yhn-up-stat">${escHtml(statText)}</span>
+          </div>
+          <div class="yhn-up-acts">
+            <div class="yhn-up-seg" role="tablist">
+              <button type="button" class="yhn-up-seg-btn ${upState.source === 'all' ? 'is-active' : ''}" data-up-src="all">全部未读</button>
+              <button type="button" class="yhn-up-seg-btn ${upState.source === 'hot' ? 'is-active' : ''}" data-up-src="hot">热门未读</button>
+            </div>
+            <button type="button" class="yhn-up-ref-btn" data-up-refresh="1" ${upState.loading ? 'disabled' : ''}>${upState.loading ? '同步中...' : '刷新同步'}</button>
+          </div>
+        </div>
+        <div class="yhn-up-list">${rowsHtml}</div>
+        <div class="yhn-up-foot">
+          ${!upState.done ? `<button type="button" class="yhn-up-more-btn" data-up-more="1" ${upState.loading ? 'disabled' : ''}>${upState.loading ? '正在加载更多未读...' : '加载更多未读'}</button>` : ''}
+          <div class="yhn-up-hint">${upState.done ? '已展示当前范围全部未读帖子' : '已自动过滤云端浏览足迹与本机已读记录'}</div>
+        </div>
+      `;
+    };
+
+    const loadBatch = async (reset = false, forceSync = false) => {
+      if (upState.loading) return;
+      upState.loading = true;
+      if (reset) {
+        upState.items = [];
+        upState.seenIds.clear();
+        upState.nextPage = 1;
+        upState.scannedPages = 0;
+        upState.done = false;
+      }
+      renderUnreadPage();
+      try {
+        if (reset) {
+          await syncCloudReadHistoryQuick(forceSync);
+        }
+        const readMap = getReadStateMap();
+        if (upState.source === 'hot') {
+          const urls = [
+            '/bbs/book_list_hot.aspx?days=1',
+            '/bbs/book_list_hot.aspx?days=3',
+            '/bbs/book_list_hot.aspx?days=7'
+          ];
+          for (const u of urls) {
+            try {
+              const html = await (await fetch(u, { credentials: 'same-origin', cache: 'no-store' })).text();
+              upState.items.push(...parseListRows(parseHtmlToDoc(html), readMap));
+            } catch (_) {}
+          }
+          upState.scannedPages = 3;
+          upState.done = true;
+        } else {
+          const targetAdd = 30;
+          const maxScanThisBatch = 8;
+          const maxTotalPages = 40;
+          let addedCount = 0;
+          let scannedThisBatch = 0;
+          while (addedCount < targetAdd && scannedThisBatch < maxScanThisBatch && upState.nextPage <= maxTotalPages) {
+            const p = upState.nextPage++;
+            scannedThisBatch++;
+            upState.scannedPages = p;
+            try {
+              const html = await (await fetch(`/bbs/book_list.aspx?gettotal=2026&action=new&page=${p}&_=${Date.now()}`, { credentials: 'same-origin', cache: 'no-store' })).text();
+              const doc = parseHtmlToDoc(html);
+              const batchItems = parseListRows(doc, readMap);
+              upState.items.push(...batchItems);
+              addedCount += batchItems.length;
+              if (!doc.querySelector('.listdata, .line1, .line2, .modern-list-item')) {
+                upState.done = true;
+                break;
+              }
+            } catch (_) {
+              break;
+            }
+          }
+          if (upState.nextPage > maxTotalPages) upState.done = true;
+        }
+      } finally {
+        upState.loading = false;
+        renderUnreadPage();
+      }
+    };
+
+    mount.addEventListener('click', (e) => {
+      const srcBtn = e.target.closest('[data-up-src]');
+      if (srcBtn) {
+        stopEvent(e);
+        const nextSrc = srcBtn.dataset.upSrc;
+        if (nextSrc && nextSrc !== upState.source) {
+          upState.source = nextSrc;
+          loadBatch(true, false);
+        }
+        return;
+      }
+      if (e.target.closest('[data-up-refresh]')) {
+        stopEvent(e);
+        sessionReadTopicIds.clear();
+        loadBatch(true, true);
+        return;
+      }
+      if (e.target.closest('[data-up-more]')) {
+        stopEvent(e);
+        loadBatch(false, false);
+      }
+    });
+
+    loadBatch(true, false);
+  }
+
   // ==================== 启动挂载 ====================
   function bootstrap() {
     if (document.getElementById('yh-next-app')) return;
@@ -22721,6 +22993,7 @@ ${endNoticeStyle}</style>
     syncHomeDashboard();
     initUserHoverCard();
     initReadMarks();
+    initUnreadListPage();
     positionFabGroup();
     window.addEventListener('resize', positionFabGroup);
     bindEvents();
