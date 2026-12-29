@@ -20927,9 +20927,12 @@ ${endNoticeStyle}</style>
     return { inbox, inboxUnread, posts, replies, expText, levelText, expPct, expPctNum, yaojing, yaojingHref, rmb, rmbHref };
   }
 
-  async function fetchHomeTabData(tabKey, days = 1) {
+  async function fetchHomeTabData(tabKey, days = 1, forceSync = false) {
     const uid = state.user.uid || '';
     if (tabKey === 'unread') {
+      if (typeof syncCloudReadHistoryQuick === 'function') {
+        await syncCloudReadHistoryQuick(!!forceSync);
+      }
       const readMap = (typeof getReadStateMap === 'function') ? getReadStateMap() : {};
       const items = [];
       const seen = new Set();
@@ -20950,7 +20953,7 @@ ${endNoticeStyle}</style>
       for (const u of urls) {
         if (items.length >= 18) break;
         try {
-          const html = await (await fetch(u, { credentials: 'same-origin' })).text();
+          const html = await (await fetch(u, { credentials: 'same-origin', cache: 'no-store' })).text();
           const doc = parseHtmlToDoc(html);
           doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
             if (items.length >= 18) return;
@@ -20971,7 +20974,7 @@ ${endNoticeStyle}</style>
     }
     if (tabKey === 'hot') {
       const d = [1, 3, 7].includes(Number(days)) ? Number(days) : 1;
-      const html = await (await fetch(`/bbs/book_list_hot.aspx?days=${d}`, { credentials: 'same-origin' })).text();
+      const html = await (await fetch(`/bbs/book_list_hot.aspx?days=${d}`, { credentials: 'same-origin', cache: 'no-store' })).text();
       const doc = parseHtmlToDoc(html);
       const items = [];
       const seen = new Set();
@@ -21017,7 +21020,7 @@ ${endNoticeStyle}</style>
       }
       return { total, items };
     }
-    const html = await (await fetch('/bbs/history.aspx', { credentials: 'same-origin' })).text();
+    const html = await (await fetch('/bbs/history.aspx', { credentials: 'same-origin', cache: 'no-store' })).text();
     const doc = parseHtmlToDoc(html);
     const totalM = (doc.body?.textContent || '').match(/共\s*(\d+)\s*条/);
     const items = [];
@@ -21410,10 +21413,14 @@ ${endNoticeStyle}</style>
         if (typeof updateDockInboxBadge === 'function') updateDockInboxBadge(mf.inboxUnread);
       }
       if (showWb) {
+        if (typeof syncCloudReadHistoryQuick === 'function') {
+          await syncCloudReadHistoryQuick(!!forceTab);
+        }
         const tab = homeDashState.curTab;
         const cKey = getHomeTabCacheKey(tab);
         if (forceTab || !homeDashState.tabs[cKey] || (now - (homeDashState.tabTs[cKey] || 0) > 60000)) {
-          const td = await fetchHomeTabData(tab, homeDashState.hotDays);
+          if (forceTab && tab === 'unread' && typeof sessionReadTopicIds !== 'undefined') sessionReadTopicIds.clear();
+          const td = await fetchHomeTabData(tab, homeDashState.hotDays, !!forceTab);
           homeDashState.tabs[cKey] = td;
           homeDashState.tabTs[cKey] = Date.now();
           if (tab === 'hot' && homeDashState.hotDays === 1) homeDashState.tabs.hot = td;
@@ -21637,17 +21644,18 @@ ${endNoticeStyle}</style>
             }
             return;
           }
-          // 再次点击已选中的「未读」标签，立即刷新拉取最新未读帖（剔除刚看过的）
+          // 再次点击已选中的「未读」标签，立即强制同步云端足迹并拉取最新未读帖（剔除本端/另一端刚看过的）
           if (nextTab === 'unread' && homeDashState.curTab === 'unread') {
+            if (typeof sessionReadTopicIds !== 'undefined') sessionReadTopicIds.clear();
             homeDashState.tabs.unread = null;
             homeDashState.tabTs.unread = 0;
             renderHomeWorkbenchList();
             try {
-              const td = await fetchHomeTabData('unread');
+              const td = await fetchHomeTabData('unread', homeDashState.hotDays, true);
               homeDashState.tabs.unread = td;
               homeDashState.tabTs.unread = Date.now();
               renderHomeWorkbenchList();
-              showToast('已刷新未读列表', 'info');
+              showToast('已同步云端足迹并刷新未读', 'info');
             } catch (_) {}
             return;
           }
@@ -21655,9 +21663,10 @@ ${endNoticeStyle}</style>
           renderHomeWorkbenchList();
           const cKey = getHomeTabCacheKey(nextTab);
           const now = Date.now();
-          if (!homeDashState.tabs[cKey] || (now - (homeDashState.tabTs[cKey] || 0) > 60000)) {
+          const staleMs = nextTab === 'unread' ? 20000 : 60000;
+          if (!homeDashState.tabs[cKey] || (now - (homeDashState.tabTs[cKey] || 0) > staleMs)) {
             try {
-              const td = await fetchHomeTabData(nextTab, homeDashState.hotDays);
+              const td = await fetchHomeTabData(nextTab, homeDashState.hotDays, false);
               homeDashState.tabs[cKey] = td;
               homeDashState.tabTs[cKey] = Date.now();
               if (nextTab === 'hot' && homeDashState.hotDays === 1) homeDashState.tabs.hot = td;
@@ -21676,8 +21685,11 @@ ${endNoticeStyle}</style>
     if (!homeDashState.visBound) {
       homeDashState.visBound = true;
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && Date.now() - homeDashState.lastRefreshAt > 60000) {
-          refreshHomeDashboard(false, false);
+        if (document.visibilityState === 'visible') {
+          if (typeof syncCloudReadHistoryQuick === 'function') syncCloudReadHistoryQuick(false);
+          if (Date.now() - homeDashState.lastRefreshAt > 45000) {
+            refreshHomeDashboard(false, false);
+          }
         }
       });
     }
@@ -22468,14 +22480,62 @@ ${endNoticeStyle}</style>
   }
 
   let cloudReadSyncing = false;
+  let cloudQuickSyncPromise = null;
+  let cloudQuickSyncedAt = 0;
+
+  // 轻量云端足迹增量同步（拉取最新 2 页 history.aspx，禁用 HTTP 缓存，保障 PC 与手机端「未读」实时对齐）
+  async function syncCloudReadHistoryQuick(force = false) {
+    if (!state.user.isLogin || state.config.enableReadMarks === false) return false;
+    const now = Date.now();
+    if (!force && (now - cloudQuickSyncedAt < 15000)) return false;
+    if (cloudQuickSyncPromise) return cloudQuickSyncPromise;
+    cloudQuickSyncPromise = (async () => {
+      try {
+        const st = loadReadState();
+        const ts = Date.now();
+        const resList = await Promise.allSettled([
+          fetch(`/bbs/history.aspx?page=1&_=${ts}`, { credentials: 'same-origin', cache: 'no-store' }).then((r) => r.text()),
+          fetch(`/bbs/history.aspx?page=2&_=${ts}`, { credentials: 'same-origin', cache: 'no-store' }).then((r) => r.text())
+        ]);
+        let changed = false;
+        const markTs = Date.now();
+        resList.forEach((res) => {
+          if (res.status !== 'fulfilled') return;
+          const doc = parseHtmlToDoc(res.value);
+          doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
+            const id = extractTopicIdFromHref(a.getAttribute('href'));
+            if (id && !st.map[id]) {
+              st.map[id] = { r: 0, t: markTs };
+              changed = true;
+            }
+          });
+        });
+        cloudQuickSyncedAt = Date.now();
+        if (changed) {
+          st.syncedAt = cloudQuickSyncedAt;
+          saveReadState();
+          applyReadMarksToPage();
+          if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
+        }
+        return changed;
+      } catch (_) {
+        return false;
+      } finally {
+        cloudQuickSyncPromise = null;
+      }
+    })();
+    return cloudQuickSyncPromise;
+  }
+
   async function syncCloudReadHistory(force = false) {
     if (!state.user.isLogin || cloudReadSyncing || state.config.enableReadMarks === false) return;
     const st = loadReadState();
     const now = Date.now();
-    if (!force && st.fullHistorySynced && (now - (st.syncedAt || 0) < 300000)) return;
+    if (!force && st.fullHistorySynced && (now - (st.syncedAt || 0) < 45000)) return;
     cloudReadSyncing = true;
     try {
-      const r1 = await fetch('/bbs/history.aspx?page=1', { credentials: 'same-origin' });
+      const ts = Date.now();
+      const r1 = await fetch(`/bbs/history.aspx?page=1&_=${ts}`, { credentials: 'same-origin', cache: 'no-store' });
       const d1 = parseHtmlToDoc(await r1.text());
       const pageM = (d1.body?.textContent || '').match(/第\s*\d+\s*\/\s*(\d+)\s*页/);
       const totalPages = pageM ? Math.min(70, Math.max(1, Number(pageM[1]) || 1)) : 15;
@@ -22496,7 +22556,7 @@ ${endNoticeStyle}</style>
         const batch = [];
         for (let p = start; p < start + 4 && p <= maxPages; p++) batch.push(p);
         const resList = await Promise.allSettled(
-          batch.map((p) => fetch(`/bbs/history.aspx?page=${p}`, { credentials: 'same-origin' }).then((r) => r.text()))
+          batch.map((p) => fetch(`/bbs/history.aspx?page=${p}&_=${ts}`, { credentials: 'same-origin', cache: 'no-store' }).then((r) => r.text()))
         );
         resList.forEach((res) => {
           if (res.status === 'fulfilled') collectDoc(parseHtmlToDoc(res.value));
