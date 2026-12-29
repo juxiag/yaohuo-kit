@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.60
+// @version      1.11.16-beta.61
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.60';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.61';
   const IS_UNREAD_LIST_PAGE = (() => {
     try {
       return location.pathname.toLowerCase().includes('/bbs/book_list.aspx') &&
@@ -22744,7 +22744,7 @@ ${endNoticeStyle}</style>
 
     const parseListRows = (doc, readMap) => {
       const added = [];
-      const rows = Array.from(doc.querySelectorAll('.listdata, .line1, .line2, .modern-list-item'));
+      const rows = Array.from(doc.querySelectorAll('.listdata, .line1, .line2, .modern-list-item, li.post-item'));
       rows.forEach((row) => {
         const a = row.querySelector('a.topic-link[href*="bbs-"], a[href*="bbs-"], a[href*="book_view"]');
         if (!a) return;
@@ -22754,8 +22754,8 @@ ${endNoticeStyle}</style>
         const { title, flags } = extractHomeItemTitleAndFlags(a, row);
         if (!title || title.length < 2) return;
         upState.seenIds.add(id);
-        const author = (row.querySelector('.louzhunicheng')?.textContent || '').trim();
-        const rightTime = (row.querySelector('.right')?.textContent || '').trim();
+        const author = (row.querySelector('.louzhunicheng, .post-author')?.textContent || '').trim();
+        const rightTime = (row.querySelector('.right, .post-time')?.textContent || '').trim();
         const rawTxt = (row.textContent || '').replace(/\s+/g, ' ');
         const repM = rawTxt.match(/(\d+)\s*回/);
         const viewM = rawTxt.match(/(\d+)\s*阅/);

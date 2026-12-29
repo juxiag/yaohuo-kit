@@ -22744,7 +22744,7 @@ ${endNoticeStyle}</style>
 
     const parseListRows = (doc, readMap) => {
       const added = [];
-      const rows = Array.from(doc.querySelectorAll('.listdata, .line1, .line2, .modern-list-item'));
+      const rows = Array.from(doc.querySelectorAll('.listdata, .line1, .line2, .modern-list-item, li.post-item'));
       rows.forEach((row) => {
         const a = row.querySelector('a.topic-link[href*="bbs-"], a[href*="bbs-"], a[href*="book_view"]');
         if (!a) return;
@@ -22754,8 +22754,8 @@ ${endNoticeStyle}</style>
         const { title, flags } = extractHomeItemTitleAndFlags(a, row);
         if (!title || title.length < 2) return;
         upState.seenIds.add(id);
-        const author = (row.querySelector('.louzhunicheng')?.textContent || '').trim();
-        const rightTime = (row.querySelector('.right')?.textContent || '').trim();
+        const author = (row.querySelector('.louzhunicheng, .post-author')?.textContent || '').trim();
+        const rightTime = (row.querySelector('.right, .post-time')?.textContent || '').trim();
         const rawTxt = (row.textContent || '').replace(/\s+/g, ' ');
         const repM = rawTxt.match(/(\d+)\s*回/);
         const viewM = rawTxt.match(/(\d+)\s*阅/);
