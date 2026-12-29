@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.55
+// @version      1.11.16-beta.56
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.55';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.56';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -11415,9 +11415,8 @@ ${endNoticeStyle}</style>
       previewState.naturalWidth = img.naturalWidth || 0;
       previewState.naturalHeight = img.naturalHeight || 0;
       const ratio = previewState.naturalHeight / Math.max(1, previewState.naturalWidth);
-      const isLong = previewState.naturalWidth > 0 && ratio >= 2.2;
-      previewState.isLong = isLong;
-      if (isLong) previewState.mode = 'width';
+      previewState.isLong = previewState.naturalWidth > 0 && ratio >= 2.8;
+      // 默认始终「完整一屏显示（fit）」，不再把手机 20:9 截图自动拉成 760px 宽的适宽大图；看不清可自行滚轮/双指/点击「＋」或切「适宽」放大
       applyPreviewImageLayout(true);
     };
     img.addEventListener('load', onLoad);

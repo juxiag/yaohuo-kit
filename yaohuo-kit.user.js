@@ -11415,9 +11415,8 @@ ${endNoticeStyle}</style>
       previewState.naturalWidth = img.naturalWidth || 0;
       previewState.naturalHeight = img.naturalHeight || 0;
       const ratio = previewState.naturalHeight / Math.max(1, previewState.naturalWidth);
-      const isLong = previewState.naturalWidth > 0 && ratio >= 2.2;
-      previewState.isLong = isLong;
-      if (isLong) previewState.mode = 'width';
+      previewState.isLong = previewState.naturalWidth > 0 && ratio >= 2.8;
+      // 默认始终「完整一屏显示（fit）」，不再把手机 20:9 截图自动拉成 760px 宽的适宽大图；看不清可自行滚轮/双指/点击「＋」或切「适宽」放大
       applyPreviewImageLayout(true);
     };
     img.addEventListener('load', onLoad);
