@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.54
+// @version      1.11.16-beta.55
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.54';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.55';
   const RAW_SCRIPT_URL = 'https://raw.githubusercontent.com/juxiag/yaohuo-kit/beta/yaohuo-kit.beta.user.js';
   const FAB_LABEL = '⚙ Yaohuo Kit Beta';
   const STORAGE_PREFIX = 'yaohuo-beta-';
@@ -5330,6 +5330,92 @@
     });
   }
 
+  // 拓展纯文本域名/链接自动识别（支持 .ai/.shop/.cc/.xyz 等新顶级域名及 赔钱.com 等中文域名）
+  const YHN_AUTO_LINK_RE = (() => {
+    const asciiTlds = [
+      'com\\.cn', 'net\\.cn', 'org\\.cn', 'gov\\.cn', 'edu\\.cn', 'co\\.uk', 'com\\.hk', 'com\\.tw', 'co\\.jp',
+      'com', 'net', 'org', 'edu', 'gov', 'info', 'biz', 'name', 'pro', 'mobi', 'asia', 'me', 'co', 'io', 'ai', 'app', 'dev',
+      'shop', 'store', 'vip', 'top', 'xyz', 'site', 'online', 'club', 'fun', 'icu', 'live', 'life', 'work', 'world', 'space',
+      'link', 'click', 'page', 'blog', 'news', 'media', 'studio', 'design', 'art', 'game', 'games', 'chat', 'social', 'wiki',
+      'one', 'plus', 'best', 'cool', 'love', 'lol', 'wtf', 'moe', 'win', 'bid', 'red', 'kim', 'pub', 'ink', 'ltd', 'inc', 'group',
+      'team', 'zone', 'today', 'center', 'company', 'agency', 'email', 'host', 'press', 'website', 'download', 'stream', 'video',
+      'music', 'pics', 'show', 'watch', 'play', 'bet', 'cash', 'money', 'pay', 'trade', 'market', 'sale', 'deals', 'free', 'gift',
+      'gold', 'box', 'diy', 'fit', 'bio', 'eco', 'cat', 'dog', 'pet', 'cafe', 'bar', 'fan', 'fans', 'ren', 'wang', 'xin',
+      'tech', 'cloud', 'code', 'codes', 'software', 'systems', 'network', 'digital', 'tools', 'bot', 'api', 'run', 'gg', 'tv', 'cc',
+      'im', 'fm', 'am', 'ly', 'gl', 'ws', 'bz', 'la', 'pw', 'cx', 'gs', 'vc', 'ac', 'li', 'ms', 'su', 'nu', 'st', 'sx', 'tc', 'vg', 'gd',
+      'cn', 'hk', 'tw', 'jp', 'kr', 'sg', 'my', 'th', 'vn', 'id', 'ph', 'in', 'au', 'nz', 'uk', 'de', 'fr', 'es', 'pt', 'nl', 'be', 'ch',
+      'at', 'se', 'no', 'dk', 'fi', 'cz', 'ru', 'ua', 'tr', 'br', 'mx', 'ar', 'cl', 'ca', 'us', 'eu', 'za', 'il', 'ae', 'sa', 'ie', 'gr',
+      'hu', 'ro', 'sk', 'bg', 'hr', 'si', 'lt', 'lv', 'ee', 'kz', 'by', 'do', 'to', 'so', 'is', 'it', 'ml', 'tk', 'ga', 'cf', 'gq'
+    ];
+    const cnTlds = ['中国', '公司', '网络', '集团', '在线', '商城', '网址'];
+    const tldPat = asciiTlds.concat(cnTlds).join('|');
+    const pathPat = '(?::\\d{2,5})?(?:\\/[a-zA-Z0-9._~:/?#\\[\\]@!$&\'()*+,;=%-]*)?';
+    return new RegExp(
+      '(https?:\\/\\/[^\\s<>"\'\\u3000-\\u303F\\uFF00-\\uFFEF]+)' +
+      '|((?<![a-zA-Z0-9._%+-@\\/])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+(?:' + tldPat + ')' + pathPat + '(?![a-zA-Z0-9-]))' +
+      '|((?:^|[\\s:：,，、。；;!?！？()（）\\[\\]【】<>《》"\'“”‘’|/\\-])([\\u4e00-\\u9fa5][\\u4e00-\\u9fa50-9-]{0,11}\\.(?:' + tldPat + ')' + pathPat + ')(?![a-zA-Z0-9-]))',
+      'gi'
+    );
+  })();
+
+  function linkifyPlainDomains(root) {
+    if (!root) return;
+    const bodies = root.matches && root.matches('.yhn-html-body')
+      ? [root]
+      : Array.from(root.querySelectorAll('.yhn-html-body'));
+    for (const body of bodies) {
+      if (body.dataset.yhnDomainsLinked === '1') continue;
+      body.dataset.yhnDomainsLinked = '1';
+      const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          const val = node.nodeValue;
+          if (!val || val.indexOf('.') === -1) return NodeFilter.FILTER_REJECT;
+          const p = node.parentElement;
+          if (!p || p.closest('a, script, style, code, pre, textarea, input, button, select, .yhn-attach-card, .yhn-kfc-notice, .yhn-end-notice')) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      const textNodes = [];
+      let cur;
+      while ((cur = walker.nextNode())) textNodes.push(cur);
+      for (const node of textNodes) {
+        const text = node.nodeValue;
+        YHN_AUTO_LINK_RE.lastIndex = 0;
+        let match;
+        let lastIdx = 0;
+        let frag = null;
+        while ((match = YHN_AUTO_LINK_RE.exec(text)) !== null) {
+          const full = match[0];
+          const rawUrl = match[1] || match[2] || match[4];
+          if (!rawUrl) continue;
+          const prefixLen = match[4] ? (full.length - rawUrl.length) : 0;
+          const urlStart = match.index + prefixLen;
+          const cleanUrl = rawUrl.replace(/[.,;:!?)\]}]+$/, '');
+          if (!cleanUrl || cleanUrl.indexOf('.') === -1) continue;
+          const urlEnd = urlStart + cleanUrl.length;
+          if (!frag) frag = document.createDocumentFragment();
+          if (urlStart > lastIdx) {
+            frag.appendChild(document.createTextNode(text.slice(lastIdx, urlStart)));
+          }
+          const a = document.createElement('a');
+          a.className = 'yhn-auto-link';
+          a.href = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = cleanUrl;
+          frag.appendChild(a);
+          lastIdx = urlEnd;
+        }
+        if (frag) {
+          if (lastIdx < text.length) frag.appendChild(document.createTextNode(text.slice(lastIdx)));
+          node.parentNode.replaceChild(frag, node);
+        }
+      }
+    }
+  }
+
   function enhanceContent(root) {
     if (state.post.maxLevel >= 64) {
       const pending = Array.from(root.querySelectorAll('.yhn-children[data-next-tree]'));
@@ -5352,6 +5438,7 @@
     }
     root.querySelectorAll('.yhn-post-content-body').forEach((body) => enhancePostBodyImages(body));
     enhanceAttachments(root);
+    linkifyPlainDomains(root);
     // 复刻妖火原版 ImageStyle.js 的视频比例识别：竖屏视频自动加 .yh-portrait 以 400px 宽按原比例展示，避免弹框拉满变形
     root.querySelectorAll('.yhn-html-body video').forEach((v) => {
       if (v.dataset.yhnVideoBound) return;
@@ -15880,7 +15967,13 @@ ${endNoticeStyle}</style>
     .yhn-comment { padding: 8px 0 4px; transition: background 0.2s; }
     .yhn-comment.yhn-level-0 { padding: 16px 22px; border-bottom: 1px solid var(--yhn-border); }
     .yhn-comment.yhn-level-0:last-child { border-bottom: none; }
-    .yhn-comment-box { overflow: hidden; }
+    .yhn-comment-box { overflow: visible; }
+    .yhn-comment-box > .yhn-cell:first-child { border-radius: 14px 14px 0 0; }
+    .yhn-comment-box > .yhn-comments > .yhn-comment.yhn-level-0:last-child,
+    .yhn-comment-box > .yhn-empty:last-child,
+    .yhn-comment-box > .yhn-load-more-bar:last-child { border-radius: 0 0 14px 14px; }
+    .yhn-html-body a.yhn-auto-link { color: var(--yhn-primary); text-decoration: none; word-break: break-all; }
+    .yhn-html-body a.yhn-auto-link:hover { text-decoration: underline; }
     .yhn-comment.yhn-level-0:hover { background: rgba(37, 99, 235, 0.02); }
     .yhn-comment.yhn-ding { background: rgba(255, 215, 0, 0.28) !important; }
     .yhn-author { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 4px; }
@@ -17234,7 +17327,7 @@ ${endNoticeStyle}</style>
     .yhn-dt-menu {
       position: absolute; right: 0; top: calc(100% + 4px); background: var(--yhn-card);
       border: 1px solid var(--yhn-border); border-radius: 8px; box-shadow: var(--yhn-shadow);
-      z-index: 20; min-width: 125px; overflow: hidden;
+      z-index: 40; min-width: 125px; overflow: hidden;
     }
     .yhn-dt-item { padding: 8px 12px; cursor: pointer; white-space: nowrap; }
     .yhn-dt-item:hover, .yhn-dt-item.active { background: var(--yhn-card-alt); color: var(--yhn-primary); }
