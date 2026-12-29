@@ -22483,7 +22483,9 @@ ${endNoticeStyle}</style>
   let cloudQuickSyncPromise = null;
   let cloudQuickSyncedAt = 0;
 
-  // 轻量云端足迹增量同步（拉取最新 2 页 history.aspx，禁用 HTTP 缓存，保障 PC 与手机端「未读」实时对齐）
+  // 自适应云端足迹增量同步（禁用 HTTP 缓存）：
+  // 按时间倒序逐页扫描 /bbs/history.aspx，只要当前页发现未入库的新足迹就自动继续往后翻页（最多 15 页 = 225 条），
+  // 直到连续遇到全已知页才停止，彻底解决在另一端连刷 45+ 帖后跨页漏同步的问题。
   async function syncCloudReadHistoryQuick(force = false) {
     if (!state.user.isLogin || state.config.enableReadMarks === false) return false;
     const now = Date.now();
@@ -22493,29 +22495,44 @@ ${endNoticeStyle}</style>
       try {
         const st = loadReadState();
         const ts = Date.now();
-        const resList = await Promise.allSettled([
-          fetch(`/bbs/history.aspx?page=1&_=${ts}`, { credentials: 'same-origin', cache: 'no-store' }).then((r) => r.text()),
-          fetch(`/bbs/history.aspx?page=2&_=${ts}`, { credentials: 'same-origin', cache: 'no-store' }).then((r) => r.text())
-        ]);
+        const needHeal = st.syncRev !== 2;
+        const minPages = needHeal ? 10 : (force ? 5 : 2);
+        const maxPages = 15;
         let changed = false;
+        let totalPages = maxPages;
+        let emptyStreak = 0;
         const markTs = Date.now();
-        resList.forEach((res) => {
-          if (res.status !== 'fulfilled') return;
-          const doc = parseHtmlToDoc(res.value);
+
+        for (let p = 1; p <= Math.min(maxPages, totalPages); p++) {
+          const html = await (await fetch(`/bbs/history.aspx?page=${p}&_=${ts}`, { credentials: 'same-origin', cache: 'no-store' })).text();
+          const doc = parseHtmlToDoc(html);
+          if (p === 1) {
+            const pageM = (doc.body?.textContent || '').match(/第\s*\d+\s*\/\s*(\d+)\s*页/);
+            if (pageM) totalPages = Math.max(1, Number(pageM[1]) || 1);
+          }
+          let pageNew = 0;
           doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
             const id = extractTopicIdFromHref(a.getAttribute('href'));
             if (id && !st.map[id]) {
               st.map[id] = { r: 0, t: markTs };
+              pageNew++;
               changed = true;
             }
           });
-        });
+          if (pageNew === 0) emptyStreak++;
+          else emptyStreak = 0;
+          if (p >= minPages && emptyStreak >= (force ? 2 : 1)) break;
+        }
+
         cloudQuickSyncedAt = Date.now();
-        if (changed) {
+        if (needHeal) st.syncRev = 2;
+        if (changed || needHeal) {
           st.syncedAt = cloudQuickSyncedAt;
           saveReadState();
-          applyReadMarksToPage();
-          if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
+          if (changed) {
+            applyReadMarksToPage();
+            if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
+          }
         }
         return changed;
       } catch (_) {
@@ -22531,7 +22548,13 @@ ${endNoticeStyle}</style>
     if (!state.user.isLogin || cloudReadSyncing || state.config.enableReadMarks === false) return;
     const st = loadReadState();
     const now = Date.now();
-    if (!force && st.fullHistorySynced && (now - (st.syncedAt || 0) < 45000)) return;
+    const needHeal = st.syncRev !== 2;
+    if (!force && !needHeal && st.fullHistorySynced && (now - (st.syncedAt || 0) < 45000)) return;
+    if (!force && st.fullHistorySynced) {
+      // 已完成过全量初始化，直接复用自适应逐页增量同步（自动追平任意跨页缺口）
+      await syncCloudReadHistoryQuick(needHeal);
+      return;
+    }
     cloudReadSyncing = true;
     try {
       const ts = Date.now();
@@ -22540,7 +22563,7 @@ ${endNoticeStyle}</style>
       const pageM = (d1.body?.textContent || '').match(/第\s*\d+\s*\/\s*(\d+)\s*页/);
       const totalPages = pageM ? Math.min(70, Math.max(1, Number(pageM[1]) || 1)) : 15;
       const needFull = force || !st.fullHistorySynced;
-      const maxPages = needFull ? totalPages : Math.min(3, totalPages);
+      const maxPages = needFull ? totalPages : Math.min(10, totalPages);
       let changed = false;
       const collectDoc = (doc) => {
         doc.querySelectorAll('a[href*="bbs-"], a[href*="book_view"]').forEach((a) => {
@@ -22571,14 +22594,16 @@ ${endNoticeStyle}</style>
       }
       st.deepSynced = true;
       st.fullHistorySynced = true;
+      st.syncRev = 2;
       st.syncedAt = Date.now();
+      cloudQuickSyncedAt = st.syncedAt;
       saveReadState();
       if (changed) {
         homeDashState.tabTs.unread = 0;
         applyReadMarksToPage();
         if (typeof renderHomeWorkbenchList === 'function') renderHomeWorkbenchList();
         if (homeDashState.curTab === 'unread') {
-          fetchHomeTabData('unread').then((td) => {
+          fetchHomeTabData('unread', homeDashState.hotDays, false).then((td) => {
             homeDashState.tabs.unread = td;
             homeDashState.tabTs.unread = Date.now();
             renderHomeWorkbenchList();
