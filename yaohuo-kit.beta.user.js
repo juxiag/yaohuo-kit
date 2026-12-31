@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.66
+// @version      1.11.16-beta.67
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.66';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.67';
   const IS_UNREAD_LIST_PAGE = (() => {
     try {
       return location.pathname.toLowerCase().includes('/bbs/book_list.aspx') &&
@@ -5778,7 +5778,6 @@
     }
     state.post = post;
     state.showDetail = true;
-    syncModalDocumentTitle(post);
     state.detailLoading = !fromCurrentDoc && !cached;
     state.collapsedFloors.clear();
     state.hiddenFloors.clear();
@@ -5796,6 +5795,8 @@
         window.history.replaceState({ yhnModal: true, postId: String(id), depth: state.modalHistoryDepth }, '', post.href);
       }
     }
+    // 必须在 pushState 之后再改 document.title，避免污染原列表页在浏览器历史中的标题记录
+    syncModalDocumentTitle(post);
     const restoreDeckScroll = () => {
       if (typeof navOpts.restoreScrollTop === 'number' && navOpts.restoreScrollTop > 0) {
         post._userScrolled = true;
@@ -6003,6 +6004,7 @@
   function closePostDetail(fromHistory = false) {
     if (state.isStandalone || !state.showDetail) return;
     const stepsBack = state.modalHistoryDepth || (window.history.state?.yhnModal ? 1 : 0);
+    const restoreTitle = state._originPageTitle;
     state.modalDeck = [];
     state.modalActiveIdx = -1;
     state.modalHistoryDepth = 0;
@@ -6016,8 +6018,15 @@
     renderPostDetail();
     if (!fromHistory && stepsBack > 0 && window.history.state?.yhnModal) {
       state.ignoreNextPopstate = true;
+      state._pendingRestoreTitle = restoreTitle;
       clearTimeout(ignorePopstateTimer);
-      ignorePopstateTimer = setTimeout(() => { state.ignoreNextPopstate = false; }, 400);
+      ignorePopstateTimer = setTimeout(() => {
+        state.ignoreNextPopstate = false;
+        if (!state.showDetail && state._pendingRestoreTitle != null) {
+          document.title = state._pendingRestoreTitle;
+          state._pendingRestoreTitle = null;
+        }
+      }, 400);
       window.history.go(-stepsBack);
     }
   }
@@ -13603,6 +13612,10 @@ ${endNoticeStyle}</style>
     window.addEventListener('popstate', (e) => {
       if (state.ignoreNextPopstate) {
         state.ignoreNextPopstate = false;
+        if (!state.showDetail && state._pendingRestoreTitle != null) {
+          document.title = state._pendingRestoreTitle;
+          state._pendingRestoreTitle = null;
+        }
         return;
       }
       if (previewOverlay.style.display !== 'none') {

@@ -5778,7 +5778,6 @@
     }
     state.post = post;
     state.showDetail = true;
-    syncModalDocumentTitle(post);
     state.detailLoading = !fromCurrentDoc && !cached;
     state.collapsedFloors.clear();
     state.hiddenFloors.clear();
@@ -5796,6 +5795,8 @@
         window.history.replaceState({ yhnModal: true, postId: String(id), depth: state.modalHistoryDepth }, '', post.href);
       }
     }
+    // 必须在 pushState 之后再改 document.title，避免污染原列表页在浏览器历史中的标题记录
+    syncModalDocumentTitle(post);
     const restoreDeckScroll = () => {
       if (typeof navOpts.restoreScrollTop === 'number' && navOpts.restoreScrollTop > 0) {
         post._userScrolled = true;
@@ -6003,6 +6004,7 @@
   function closePostDetail(fromHistory = false) {
     if (state.isStandalone || !state.showDetail) return;
     const stepsBack = state.modalHistoryDepth || (window.history.state?.yhnModal ? 1 : 0);
+    const restoreTitle = state._originPageTitle;
     state.modalDeck = [];
     state.modalActiveIdx = -1;
     state.modalHistoryDepth = 0;
@@ -6016,8 +6018,15 @@
     renderPostDetail();
     if (!fromHistory && stepsBack > 0 && window.history.state?.yhnModal) {
       state.ignoreNextPopstate = true;
+      state._pendingRestoreTitle = restoreTitle;
       clearTimeout(ignorePopstateTimer);
-      ignorePopstateTimer = setTimeout(() => { state.ignoreNextPopstate = false; }, 400);
+      ignorePopstateTimer = setTimeout(() => {
+        state.ignoreNextPopstate = false;
+        if (!state.showDetail && state._pendingRestoreTitle != null) {
+          document.title = state._pendingRestoreTitle;
+          state._pendingRestoreTitle = null;
+        }
+      }, 400);
       window.history.go(-stepsBack);
     }
   }
@@ -13603,6 +13612,10 @@ ${endNoticeStyle}</style>
     window.addEventListener('popstate', (e) => {
       if (state.ignoreNextPopstate) {
         state.ignoreNextPopstate = false;
+        if (!state.showDetail && state._pendingRestoreTitle != null) {
+          document.title = state._pendingRestoreTitle;
+          state._pendingRestoreTitle = null;
+        }
         return;
       }
       if (previewOverlay.style.display !== 'none') {
