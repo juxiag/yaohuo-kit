@@ -5702,6 +5702,21 @@
     }
   }
 
+  function syncModalDocumentTitle(post) {
+    if (state.isStandalone) return;
+    if (state.showDetail && post) {
+      if (state._originPageTitle == null) state._originPageTitle = document.title;
+      const t = String(post.title || '').trim();
+      if (t && t !== '加载中...') {
+        const board = String(post.node?.title || '').trim();
+        document.title = board ? `${t} - ${board}` : `${t} - 妖火网`;
+      }
+    } else if (state._originPageTitle != null) {
+      document.title = state._originPageTitle;
+      state._originPageTitle = null;
+    }
+  }
+
   async function openPostDetail(id, href, title = '', fromCurrentDoc = false, isRefresh = false, navOpts = {}) {
     if (!state.isStandalone) {
       const curTab = state.modalActiveIdx >= 0 ? state.modalDeck[state.modalActiveIdx] : null;
@@ -5763,6 +5778,7 @@
     }
     state.post = post;
     state.showDetail = true;
+    syncModalDocumentTitle(post);
     state.detailLoading = !fromCurrentDoc && !cached;
     state.collapsedFloors.clear();
     state.hiddenFloors.clear();
@@ -5814,6 +5830,7 @@
       }
       const replies = YaohuoParser.parsePostDocument(doc, post);
       syncActiveDeckTitle(post);
+      syncModalDocumentTitle(post);
       if (post.actions.replyForm || post.actions.favForm) state.user.isLogin = true;
       if (!post.unavailableNotice && post.id && typeof recordPostRead === 'function') {
         const curTotal = Number(post.totalReplies) || replies.length || 0;
@@ -5991,6 +6008,7 @@
     state.modalHistoryDepth = 0;
     state.deckSheetOpen = false;
     state.showDetail = false;
+    syncModalDocumentTitle(null);
     resetDetailJobs();
     if (typeof closeUserCard === 'function') closeUserCard(true);
     document.getElementById('yhn-sel-copy-bar')?.remove();
