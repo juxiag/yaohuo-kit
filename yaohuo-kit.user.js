@@ -1830,8 +1830,6 @@
     const plus1Done = state.plus1SentKeys.has(plus1Key);
     // 「收」按钮暂时隐藏，保留底层逻辑以便后续需要时恢复
     const stealBtnHtml = '';
-    const copyFloorBtnHtml = `<span class="yhn-tool yhn-copy-floor-btn" data-copy-floor="${c.floor}" title="复制该楼纯文本">复制</span>`;
-    const mbCopyFloorBtnHtml = `<span class="yhn-mb-act yhn-copy-floor-btn" data-copy-floor="${c.floor}">复制</span>`;
     const plus1BtnHtml = repeatCheck.ok
       ? `<button type="button" class="yhn-plus1-btn ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '直接发送同样回复'}">${plus1Done ? `${QR_ICON_CHECK}<span>已+1</span>` : '+1'}</button>`
       : '';
@@ -1887,7 +1885,6 @@
           <div class="yhn-author-right">
             <div class="yhn-author-tools ${plus1Done ? 'keep-visible' : ''}">
               ${c.uid ? `<span class="yhn-tool" data-filter-uid="${escHtml(c.uid)}" data-filter-name="${escHtml(c.username || '')}" title="只看此人在本帖的全部回复">只看TA</span>` : ''}
-              ${copyFloorBtnHtml}
               ${stealBtnHtml}
               ${plus1BtnHtml}
               ${state.user.isLogin ? `<span class="yhn-tool" data-reply-floor="${c.floor}">回复</span>` : ''}
@@ -1903,7 +1900,6 @@
               <div class="yhn-mb-meta-bar">
                 ${renderReplyDateHtml(c.date, 'yhn-mb-date')}
                 <span class="yhn-mb-acts">
-                  ${mbCopyFloorBtnHtml}
                   ${stealBtnHtml}
                   ${plus1BtnHtml}
                   ${state.user.isLogin ? `<span class="yhn-mb-act primary" data-reply-floor="${c.floor}">回复</span>` : ''}
@@ -11801,7 +11797,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-copy-floor],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-sort-desc],[data-toggle-only-op],[data-filter-uid],[data-filter-unread],[data-clear-comment-filter],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-new-replies],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-scroll-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
+      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-sort-desc],[data-toggle-only-op],[data-filter-uid],[data-filter-unread],[data-clear-comment-filter],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-new-replies],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-scroll-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -12101,28 +12097,6 @@ ${endNoticeStyle}</style>
         }
       };
 
-      if (btn.dataset.copyFloor) {
-        const floorNum = Number(btn.dataset.copyFloor) || 0;
-        const item = state.post && state.post.byFloor ? state.post.byFloor.get(floorNum) : null;
-        const commentEl = btn.closest('.yhn-comment');
-        let txt = '';
-        if (commentEl) {
-          const bodyEl = commentEl.querySelector('.yhn-comment-main > .yhn-html-wrap .yhn-html-body');
-          if (bodyEl) {
-            const clone = bodyEl.cloneNode(true);
-            clone.querySelectorAll('.yhn-code-copy, .reply-quote, blockquote, .yhn-img-badge').forEach((n) => n.remove());
-            txt = (clone.innerText || clone.textContent || '').replace(/\u200B/g, '').trim();
-          }
-        }
-        if (!txt && item) {
-          const tmp = document.createElement('div');
-          tmp.innerHTML = item.hideCallUserReplyContent || item.reply_content || '';
-          txt = (tmp.innerText || tmp.textContent || '').replace(/\u200B/g, '').trim();
-        }
-        if (!txt) return showToast('该楼层暂无可复制文字', 'warning');
-        copyTextSafe(txt).then(() => showToast(`已复制 #${floorNum} 楼内容`, 'success'));
-        return;
-      }
       if (btn.dataset.toggleSortDesc) {
         state.config.commentSortDesc = !state.config.commentSortDesc;
         saveConfig(state.config);
@@ -22134,8 +22108,6 @@ ${endNoticeStyle}</style>
       user-select: none !important;
       -webkit-user-select: none !important;
     }
-    .yhn-copy-floor-btn { opacity: 0.72; }
-    .yhn-copy-floor-btn:hover { opacity: 1; }
     .yhn-sel-bar {
       position: fixed; z-index: 2147483015;
       display: inline-flex; align-items: center; gap: 2px; padding: 3px;
