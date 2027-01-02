@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.67
+// @version      1.11.16-beta.68
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.67';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.68';
   const IS_UNREAD_LIST_PAGE = (() => {
     try {
       return location.pathname.toLowerCase().includes('/bbs/book_list.aspx') &&
@@ -20731,35 +20731,43 @@ ${endNoticeStyle}</style>
     @media (max-width: 680px) {
       .yhn-r1-t-pc { display: none !important; }
       .yhn-r1-t-mb { display: inline !important; }
+      body.yhn-has-home-dash {
+        overflow-x: clip !important;
+      }
       body.yhn-has-home-dash .logo {
         flex-wrap: nowrap !important;
         align-items: center !important;
         justify-content: space-between !important;
-        gap: 8px !important;
+        gap: 6px !important;
         padding: 4px 8px 4px 6px !important;
         min-height: 52px !important;
+        max-width: 100% !important;
+        overflow: hidden !important;
       }
       body.yhn-has-home-dash .logo > a:first-child img {
-        height: 40px !important;
+        height: 36px !important;
         width: auto !important;
         display: block !important;
       }
       .yhn-hd {
         flex: 1 1 auto !important;
         min-width: 0 !important;
-        max-width: none !important;
-        padding: 2px 0 2px 8px !important;
+        max-width: 100% !important;
+        overflow: hidden !important;
+        padding: 2px 0 2px 7px !important;
         gap: 4px !important;
       }
-      .yhn-hd-top { gap: 4px !important; }
+      .yhn-hd-top { gap: 4px !important; min-width: 0 !important; }
       .yhn-hd-lv { font-size: 10px !important; padding: 1px 4px !important; }
       .yhn-hd-exp { font-size: 10.5px !important; }
-      .yhn-hd-bar { min-width: 24px !important; height: 4px !important; }
+      .yhn-hd-bar { min-width: 20px !important; height: 4px !important; }
       .yhn-hd-pct { font-size: 10px !important; }
       .yhn-hd-ref { width: 18px !important; height: 18px !important; }
       .yhn-hd-metrics {
-        flex-wrap: nowrap !important;
-        gap: 3px !important;
+        flex-wrap: wrap !important;
+        justify-content: flex-start !important;
+        column-gap: 7px !important;
+        row-gap: 2px !important;
         padding-top: 3px !important;
       }
       .yhn-hd-m { gap: 2px !important; padding: 0 !important; }
