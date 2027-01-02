@@ -4849,6 +4849,258 @@
       : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
   }
 
+  const AUTHOR_POSTS_CACHE_TTL = 10 * 60 * 1000;
+  const AUTHOR_POSTS_COLLAPSE_KEY = STORAGE_PREFIX + 'author_posts_collapsed';
+  const authorRecentPostsCache = new Map();
+  const authorRecentPostsInflight = new Map();
+  let authorRecentPostsTimer = null;
+
+  function isAuthorPostsCollapsed() {
+    try { return localStorage.getItem(AUTHOR_POSTS_COLLAPSE_KEY) === '1'; } catch (_) { return false; }
+  }
+
+  function setAuthorPostsCollapsed(collapsed) {
+    try { localStorage.setItem(AUTHOR_POSTS_COLLAPSE_KEY, collapsed ? '1' : '0'); } catch (_) {}
+  }
+
+  function getAuthorPostsUrl(uid) {
+    return `/bbs/book_list_search.aspx?action=search&key=${encodeURIComponent(String(uid || ''))}&type=pub`;
+  }
+
+  function parseAuthorRecentPostsHtml(html) {
+    const doc = parseHtmlToDoc(html);
+    const summaryEl = doc.querySelector('.sr-summary-text');
+    const summaryText = summaryEl ? summaryEl.textContent.trim() : '';
+    const totalMatch = summaryText.match(/(\d+)/);
+    const totalCount = totalMatch ? Number(totalMatch[1]) : 0;
+    const items = [];
+    const seen = new Set();
+
+    doc.querySelectorAll('ul.post-items > li.post-item, li.post-item').forEach((li) => {
+      const link = li.querySelector('a.post-title, a.topic-link, a[href*="/bbs-"], a[href*="book_view.aspx"]');
+      if (!link) return;
+      const href = link.getAttribute('href') || '';
+      const id = String(
+        li.getAttribute('data-id')
+        || (href.match(/\/bbs-(\d+)\.html/i) || [])[1]
+        || (href.match(/[?&]id=(\d+)/i) || [])[1]
+        || ''
+      ).trim();
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+
+      const flags = [];
+      const linkClone = link.cloneNode(true);
+      linkClone.querySelectorAll('.post-flag').forEach((fl) => {
+        const t = fl.textContent.replace(/\s+/g, '').trim();
+        if (t) flags.push({ text: t, warm: fl.className.includes('warm') });
+        fl.remove();
+      });
+      const title = linkClone.textContent.replace(/\s+/g, ' ').trim();
+      if (!title) return;
+
+      const countText = (li.querySelector('.post-count')?.textContent || '').replace(/\s+/g, ' ');
+      const repM = countText.match(/(\d+)\s*回/);
+      const viewM = countText.match(/(\d+)\s*阅/);
+      const timeEl = li.querySelector('.post-time');
+      items.push({
+        id,
+        href: href.startsWith('http') || href.startsWith('/') ? href : `/bbs-${id}.html`,
+        title,
+        flags,
+        replies: repM ? repM[1] : '',
+        views: viewM ? viewM[1] : '',
+        time: timeEl ? timeEl.textContent.trim() : '',
+        timeTitle: timeEl ? (timeEl.getAttribute('title') || '') : '',
+      });
+    });
+
+    if (!items.length) {
+      doc.querySelectorAll('.listdata').forEach((row) => {
+        const link = row.querySelector('a[href*="/bbs-"], a[href*="book_view.aspx"]');
+        if (!link) return;
+        const href = link.getAttribute('href') || '';
+        const id = String(
+          (href.match(/\/bbs-(\d+)\.html/i) || [])[1]
+          || (href.match(/[?&]id=(\d+)/i) || [])[1]
+          || ''
+        ).trim();
+        if (!id || seen.has(id)) return;
+        seen.add(id);
+        const title = link.textContent.replace(/\s+/g, ' ').trim();
+        if (!title) return;
+        items.push({
+          id,
+          href: href.startsWith('http') || href.startsWith('/') ? href : `/bbs-${id}.html`,
+          title,
+          flags: [],
+          replies: '',
+          views: '',
+          time: '',
+          timeTitle: '',
+        });
+      });
+    }
+
+    return {
+      totalCount: totalCount || items.length,
+      items,
+      isEmptyPage: !items.length && !summaryEl && /EO_Bot_Ssid|challenge/i.test(html),
+    };
+  }
+
+  async function fetchAuthorRecentPosts(uid, signal) {
+    const key = String(uid || '').trim();
+    if (!key) return null;
+    const cached = authorRecentPostsCache.get(key);
+    if (cached && (Date.now() - cached.ts) < AUTHOR_POSTS_CACHE_TTL) return cached;
+    if (authorRecentPostsInflight.has(key)) return authorRecentPostsInflight.get(key);
+
+    const p = (async () => {
+      const html = await fetchTextWithTimeout(getAuthorPostsUrl(key), { signal, timeoutMs: 10000 });
+      const parsed = parseAuthorRecentPostsHtml(html);
+      if (parsed.isEmptyPage) throw new Error('触发安全验证');
+      const entry = { ts: Date.now(), totalCount: parsed.totalCount, items: parsed.items };
+      authorRecentPostsCache.set(key, entry);
+      return entry;
+    })().finally(() => {
+      authorRecentPostsInflight.delete(key);
+    });
+
+    authorRecentPostsInflight.set(key, p);
+    return p;
+  }
+
+  function renderAuthorRecentPostsHtml(post) {
+    if (!post || !post.member || !post.member.uid || post.unavailableNotice) return '';
+    const uid = String(post.member.uid).trim();
+    if (!uid) return '';
+    const allUrl = getAuthorPostsUrl(uid);
+    const collapsed = isAuthorPostsCollapsed();
+    const cached = authorRecentPostsCache.get(uid);
+    const isFresh = cached && (Date.now() - cached.ts) < AUTHOR_POSTS_CACHE_TTL;
+    const errMsg = post._authorPostsError || '';
+
+    if (isFresh) {
+      const others = cached.items.filter((it) => String(it.id) !== String(post.id));
+      if (!others.length) return '';
+      const isMobile = window.innerWidth <= 768;
+      const baseLimit = isMobile ? 3 : 5;
+      const maxLimit = Math.min(others.length, 10);
+      const showCount = post._authorPostsExpandedMore ? maxLimit : Math.min(others.length, baseLimit);
+      const visible = others.slice(0, showCount);
+      const remain = maxLimit - showCount;
+
+      const rowsHtml = visible.map((it) => {
+        const flagsHtml = (it.flags || []).map((f) => `<span class="yhn-ap-flag ${f.warm ? 'is-warm' : ''}">${escHtml(f.text)}</span>`).join('');
+        const statsParts = [];
+        if (it.replies !== '') statsParts.push(`${it.replies}回`);
+        if (it.views !== '') statsParts.push(`${it.views}阅`);
+        const statsText = statsParts.join(' · ');
+        return `
+          <a class="yhn-ap-item" href="${escHtml(it.href)}" data-open-author-post-id="${escHtml(it.id)}" data-open-author-post-title="${escHtml(it.title)}">
+            <span class="yhn-ap-title-wrap">
+              ${flagsHtml}<span class="yhn-ap-title">${escHtml(it.title)}</span>
+            </span>
+            <span class="yhn-ap-meta">
+              ${statsText ? `<span class="yhn-ap-stats">${escHtml(statsText)}</span>` : ''}
+              ${it.time ? `<time class="yhn-ap-time" title="${escHtml(it.timeTitle || it.time)}">${escHtml(it.time)}</time>` : ''}
+            </span>
+          </a>
+        `;
+      }).join('');
+
+      const countBadge = cached.totalCount > 0 ? `共 ${cached.totalCount} 篇` : `${others.length} 篇`;
+      const footerHtml = !collapsed && (others.length > baseLimit)
+        ? `<div class="yhn-ap-footer">
+             <button type="button" class="yhn-ap-more-btn" data-toggle-author-posts-more="1">${post._authorPostsExpandedMore ? '收起部分' : `展开更多（+${remain}）`}</button>
+           </div>`
+        : '';
+
+      return `
+        <div class="yhn-box yhn-author-posts-card ${collapsed ? 'is-collapsed' : ''}">
+          <div class="yhn-ap-head">
+            <button type="button" class="yhn-ap-head-main" data-toggle-author-posts="1" title="${collapsed ? '展开作者近期发帖' : '收起作者近期发帖'}">
+              <span class="yhn-ap-caret">${collapsed ? '▸' : '▾'}</span>
+              <span class="yhn-ap-heading">作者近期发帖</span>
+              <span class="yhn-ap-count">${escHtml(countBadge)}</span>
+            </button>
+            <div class="yhn-ap-head-actions">
+              <a class="yhn-ap-all-link" href="${escHtml(allUrl)}" target="_blank" rel="noopener noreferrer">全部 ↗</a>
+            </div>
+          </div>
+          ${collapsed ? '' : `<div class="yhn-ap-list">${rowsHtml}</div>${footerHtml}`}
+        </div>
+      `;
+    }
+
+    if (errMsg) {
+      return `
+        <div class="yhn-box yhn-author-posts-card is-compact">
+          <div class="yhn-ap-head">
+            <span class="yhn-ap-head-main is-static">
+              <span class="yhn-ap-heading">作者近期发帖</span>
+              <span class="yhn-ap-status is-err">${escHtml(errMsg)}</span>
+            </span>
+            <div class="yhn-ap-head-actions">
+              <button type="button" class="yhn-ap-retry-btn" data-retry-author-posts="1">重试</button>
+              <a class="yhn-ap-all-link" href="${escHtml(allUrl)}" target="_blank" rel="noopener noreferrer">查看全部 ↗</a>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="yhn-box yhn-author-posts-card is-compact ${collapsed ? 'is-collapsed' : ''}">
+        <div class="yhn-ap-head">
+          <button type="button" class="yhn-ap-head-main" data-toggle-author-posts="1">
+            <span class="yhn-ap-caret">${collapsed ? '▸' : '▾'}</span>
+            <span class="yhn-ap-heading">作者近期发帖</span>
+            ${collapsed ? '' : `<span class="yhn-ap-status">加载中...</span>`}
+          </button>
+          <div class="yhn-ap-head-actions">
+            <a class="yhn-ap-all-link" href="${escHtml(allUrl)}" target="_blank" rel="noopener noreferrer">全部 ↗</a>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function updateAuthorRecentPostsSlot(post) {
+    if (!modalOverlay || !isCurrent(post)) return;
+    const slot = modalOverlay.querySelector('#yhn-author-posts-slot');
+    if (slot) slot.innerHTML = renderAuthorRecentPostsHtml(post);
+  }
+
+  function scheduleLoadAuthorRecentPosts(post, immediate = false) {
+    clearTimeout(authorRecentPostsTimer);
+    authorRecentPostsTimer = null;
+    if (!post || !post.member || !post.member.uid || post.unavailableNotice) return;
+    if (isAuthorPostsCollapsed()) return;
+    const uid = String(post.member.uid).trim();
+    const cached = authorRecentPostsCache.get(uid);
+    if (cached && (Date.now() - cached.ts) < AUTHOR_POSTS_CACHE_TTL) {
+      updateAuthorRecentPostsSlot(post);
+      return;
+    }
+    const run = async () => {
+      if (!isCurrent(post)) return;
+      try {
+        post._authorPostsError = '';
+        await fetchAuthorRecentPosts(uid, state.fetchController?.signal);
+        if (!isCurrent(post)) return;
+        updateAuthorRecentPostsSlot(post);
+      } catch (err) {
+        if (!isCurrent(post) || (err && err.name === 'AbortError')) return;
+        post._authorPostsError = '加载失败';
+        updateAuthorRecentPostsSlot(post);
+      }
+    };
+    if (immediate) run();
+    else authorRecentPostsTimer = setTimeout(run, 220);
+  }
+
   function renderPostDetail() {
     if (!modalOverlay) return;
     if (replyIframeObserver) {
@@ -4983,6 +5235,9 @@
             </div>
           </div>
 
+          <!-- 作者近期发帖 -->
+          <div id="yhn-author-posts-slot">${renderAuthorRecentPostsHtml(p)}</div>
+
           <!-- 回复区 -->
           <div class="yhn-box yhn-comment-box">
             ${renderCommentBoxInnerHtml()}
@@ -5031,6 +5286,7 @@
     highlightKfcKeywordsInBody(modalOverlay, p);
     syncProgressRail();
     scheduleSyncQrMobileOverflow();
+    scheduleLoadAuthorRecentPosts(p);
   }
 
   // 主流网盘官方 App 图标（来源：豌豆荚市场，本地 72x72 WebP 内嵌零外链依赖）
@@ -5776,6 +6032,8 @@
     replyRefreshTimers = [];
     clearTimeout(slowLoadingTimer);
     slowLoadingTimer = null;
+    clearTimeout(authorRecentPostsTimer);
+    authorRecentPostsTimer = null;
     if (state.fetchController) {
       try { state.fetchController.abort(); } catch (e) {}
       state.fetchController = null;
@@ -11902,6 +12160,46 @@ ${endNoticeStyle}</style>
         return;
       }
 
+      const authorPostLink = target.closest('[data-open-author-post-id]');
+      if (authorPostLink) {
+        if (!state.isStandalone && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.button === 0) {
+          stopEvent(e);
+          const pid = authorPostLink.dataset.openAuthorPostId;
+          const phref = authorPostLink.getAttribute('href') || `/bbs-${pid}.html`;
+          const ptitle = authorPostLink.dataset.openAuthorPostTitle || authorPostLink.textContent.trim();
+          if (pid) openPostDetail(pid, phref, ptitle);
+        }
+        return;
+      }
+
+      if (target.closest('[data-toggle-author-posts]')) {
+        stopEvent(e);
+        const nextCollapsed = !isAuthorPostsCollapsed();
+        setAuthorPostsCollapsed(nextCollapsed);
+        updateAuthorRecentPostsSlot(state.post);
+        if (!nextCollapsed) scheduleLoadAuthorRecentPosts(state.post, true);
+        return;
+      }
+
+      if (target.closest('[data-toggle-author-posts-more]')) {
+        stopEvent(e);
+        if (state.post) {
+          state.post._authorPostsExpandedMore = !state.post._authorPostsExpandedMore;
+          updateAuthorRecentPostsSlot(state.post);
+        }
+        return;
+      }
+
+      if (target.closest('[data-retry-author-posts]')) {
+        stopEvent(e);
+        if (state.post) {
+          state.post._authorPostsError = '';
+          updateAuthorRecentPostsSlot(state.post);
+          scheduleLoadAuthorRecentPosts(state.post, true);
+        }
+        return;
+      }
+
       // 移动端「···」按钮：一键展开/收起该楼次级操作（隐藏/上下文/+标签）
       if (target.closest('[data-toggle-tools]')) {
         stopEvent(e);
@@ -16144,6 +16442,181 @@ ${endNoticeStyle}</style>
     .yhn-comment { padding: 8px 0 4px; transition: background 0.2s; }
     .yhn-comment.yhn-level-0 { padding: 16px 22px; border-bottom: 1px solid var(--yhn-border); }
     .yhn-comment.yhn-level-0:last-child { border-bottom: none; }
+    /* 作者近期发帖卡片（PC 紧凑单行 / 移动端双行精简） */
+    #yhn-author-posts-slot:empty { display: none; }
+    .yhn-author-posts-card {
+      overflow: hidden;
+    }
+    .yhn-ap-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 18px;
+      border-bottom: 1px solid var(--yhn-border);
+      min-height: 40px;
+      box-sizing: border-box;
+    }
+    .yhn-author-posts-card.is-collapsed .yhn-ap-head,
+    .yhn-author-posts-card.is-compact .yhn-ap-head {
+      border-bottom: none;
+    }
+    .yhn-ap-head-main {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: var(--yhn-text);
+      font: inherit;
+      cursor: pointer;
+      text-align: left;
+    }
+    .yhn-ap-head-main.is-static { cursor: default; }
+    .yhn-ap-caret {
+      font-size: 11px;
+      color: var(--yhn-text-muted);
+      width: 12px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .yhn-ap-heading {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--yhn-text);
+      white-space: nowrap;
+    }
+    .yhn-ap-count,
+    .yhn-ap-status {
+      font-size: 11.5px;
+      color: var(--yhn-text-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .yhn-ap-count {
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--yhn-floor-bg);
+    }
+    .yhn-ap-status.is-err { color: #ef4444; }
+    .yhn-ap-head-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .yhn-ap-all-link,
+    .yhn-ap-retry-btn {
+      font-size: 12px;
+      color: var(--yhn-text-sub);
+      text-decoration: none;
+      background: transparent;
+      border: none;
+      padding: 2px 4px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 0.15s, background 0.15s;
+    }
+    .yhn-ap-all-link:hover,
+    .yhn-ap-retry-btn:hover {
+      color: var(--yhn-primary);
+      background: var(--yhn-card-alt);
+    }
+    .yhn-ap-list {
+      display: flex;
+      flex-direction: column;
+    }
+    .yhn-ap-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 9px 18px;
+      text-decoration: none;
+      color: var(--yhn-text);
+      border-bottom: 1px solid var(--yhn-border);
+      transition: background 0.15s, color 0.15s;
+      min-width: 0;
+    }
+    .yhn-ap-item:last-child { border-bottom: none; }
+    .yhn-ap-item:hover {
+      background: var(--yhn-card-alt);
+    }
+    .yhn-ap-item:hover .yhn-ap-title {
+      color: var(--yhn-primary);
+    }
+    .yhn-ap-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .yhn-ap-title {
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--yhn-text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .yhn-ap-flag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: rgba(37, 99, 235, 0.1);
+      color: var(--yhn-primary);
+      flex-shrink: 0;
+    }
+    .yhn-ap-flag.is-warm {
+      background: rgba(245, 158, 11, 0.14);
+      color: #d97706;
+    }
+    #yh-next-app.yhn-dark .yhn-ap-flag.is-warm {
+      background: rgba(251, 191, 36, 0.16);
+      color: #fbbf24;
+    }
+    .yhn-ap-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      font-size: 12px;
+      color: var(--yhn-text-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .yhn-ap-footer {
+      display: flex;
+      justify-content: center;
+      padding: 6px 14px;
+      border-top: 1px solid var(--yhn-border);
+      background: var(--yhn-card-alt);
+    }
+    .yhn-ap-more-btn {
+      border: none;
+      background: transparent;
+      color: var(--yhn-text-sub);
+      font-size: 12px;
+      padding: 3px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: color 0.15s, background 0.15s;
+    }
+    .yhn-ap-more-btn:hover {
+      color: var(--yhn-primary);
+      background: rgba(37, 99, 235, 0.08);
+    }
+
     .yhn-comment-box { overflow: visible; }
     .yhn-comment-box > .yhn-cell:first-child { border-radius: 14px 14px 0 0; }
     .yhn-comment-box > .yhn-comments > .yhn-comment.yhn-level-0:last-child,
@@ -20205,6 +20678,27 @@ ${endNoticeStyle}</style>
         max-width: 100% !important;
         gap: 10px;
       }
+      .yhn-ap-head {
+        padding: 9px 14px;
+        min-height: 38px;
+      }
+      .yhn-ap-heading { font-size: 13px; }
+      .yhn-ap-item {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 4px;
+        padding: 9px 14px;
+      }
+      .yhn-ap-title {
+        font-size: 13.5px;
+        line-height: 1.4;
+      }
+      .yhn-ap-meta {
+        width: 100%;
+        justify-content: space-between;
+        font-size: 11.5px;
+      }
+      .yhn-ap-footer { padding: 5px 12px; }
       .yhn-deck-layers { margin-bottom: -10px; }
       .yhn-deck-bar { display: none; }
       .yhn-deck-header + .yhn-post-header { padding-top: 12px; }
