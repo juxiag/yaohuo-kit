@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.69
+// @version      1.11.16-beta.70
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.69';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.70';
   const IS_UNREAD_LIST_PAGE = (() => {
     try {
       return location.pathname.toLowerCase().includes('/bbs/book_list.aspx') &&
@@ -20728,6 +20728,7 @@ ${endNoticeStyle}</style>
       html.yh-theme-system .yhn-r1-num { color: #a1a1aa; }
     }
     .yhn-r1-t-mb { display: none; }
+    .yhn-top2-inbox { display: none !important; }
     @media (max-width: 680px) {
       .yhn-r1-t-pc { display: none !important; }
       .yhn-r1-t-mb { display: inline !important; }
@@ -20776,6 +20777,21 @@ ${endNoticeStyle}</style>
       .yhn-hd-delta { font-size: 9.5px !important; padding: 1px 3px !important; }
       .yhn-hd-m[title*="RMB"],
       .yhn-hd-m[data-hd-inbox] { display: none !important; }
+      .yhn-top2-inbox {
+        display: inline-flex !important; align-items: center; gap: 3px;
+        margin-left: 2px; padding: 1px 6px; border-radius: 999px;
+        font-size: 11px !important; font-weight: 600; line-height: 1.35;
+        font-variant-numeric: tabular-nums; text-decoration: none !important;
+        background: rgba(13, 148, 136, 0.10); color: #0f766e !important;
+        vertical-align: middle;
+      }
+      .yhn-top2-inbox.is-unread { background: rgba(239, 68, 68, 0.12); color: #dc2626 !important; }
+      html.yh-theme-dark .yhn-top2-inbox { background: rgba(45, 212, 191, 0.14); color: #2dd4bf !important; }
+      html.yh-theme-dark .yhn-top2-inbox.is-unread { background: rgba(248, 113, 113, 0.18); color: #f87171 !important; }
+      @media (prefers-color-scheme: dark) {
+        html.yh-theme-system .yhn-top2-inbox { background: rgba(45, 212, 191, 0.14); color: #2dd4bf !important; }
+        html.yh-theme-system .yhn-top2-inbox.is-unread { background: rgba(248, 113, 113, 0.18); color: #f87171 !important; }
+      }
 
       .yhn-hs-wrap {
         display: grid !important;
@@ -21345,6 +21361,25 @@ ${endNoticeStyle}</style>
         <a class="yhn-hd-m ${data.inboxUnread > 0 ? 'is-unread' : ''}" data-hd-inbox="1" href="${escHtml(data.inbox.href)}" title="站内信箱"><span class="yhn-hd-k">信箱</span><span class="yhn-hd-v">${escHtml(data.inbox.val)}</span></a>
       </div>
     `;
+    const top2 = document.querySelector('.top2');
+    if (top2 && data.inbox && data.inbox.val && data.inbox.val !== '-') {
+      let badge = document.getElementById('yhn-top2-inbox');
+      if (!badge) {
+        badge = document.createElement('a');
+        badge.id = 'yhn-top2-inbox';
+        badge.addEventListener('click', (ev) => {
+          if (state.config.takeOverInbox !== false) {
+            stopEvent(ev);
+            openInboxModal(badge.getAttribute('href') || '/bbs/messagelist.aspx');
+          }
+        });
+        top2.appendChild(badge);
+      }
+      badge.className = `yhn-top2-inbox${data.inboxUnread > 0 ? ' is-unread' : ''}`;
+      badge.href = data.inbox.href || '/bbs/messagelist.aspx';
+      badge.textContent = data.inbox.val;
+      badge.title = data.inboxUnread > 0 ? `有 ${data.inboxUnread} 封未读站内信` : '站内信箱';
+    }
   }
 
   function getHomeTabCacheKey(tab = homeDashState.curTab) {
@@ -21514,6 +21549,7 @@ ${endNoticeStyle}</style>
   function unmountHomeAssetBar() {
     document.body.classList.remove('yhn-has-home-dash');
     document.getElementById('yhn-home-asset')?.remove();
+    document.getElementById('yhn-top2-inbox')?.remove();
     hideHomeBankPopover(true);
     closeHomeBankSheet();
   }
