@@ -16034,13 +16034,13 @@ ${endNoticeStyle}</style>
       display: inline-flex;
       align-items: center;
       font-size: 11px;
-      font-weight: 600;
+      font-weight: 500;
       line-height: 1.3;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: var(--yhn-floor-bg);
-      color: var(--yhn-text-sub);
-      border: 1px solid var(--yhn-border);
+      padding: 0 2px;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--yhn-text-muted);
+      border: none;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
       flex-shrink: 0;
@@ -16218,17 +16218,23 @@ ${endNoticeStyle}</style>
       color: #4ade80;
     }
     .yhn-plus1-btn {
-      min-width: 30px;
-      padding: 0 8px;
-      border: 1px solid var(--yhn-border);
-      background: var(--yhn-card-alt);
+      min-width: 28px;
+      height: 20px;
+      padding: 0 7px;
+      border: none;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.12);
       color: var(--yhn-text-sub);
-      font-weight: 600;
+      font-size: 11px;
+      font-weight: 500;
       font-variant-numeric: tabular-nums;
     }
+    #yh-next-app.yhn-dark .yhn-plus1-btn {
+      background: rgba(255, 255, 255, 0.08);
+      color: #a1a1aa;
+    }
     .yhn-plus1-btn:hover:not(:disabled) {
-      border-color: rgba(37, 99, 235, 0.35);
-      background: rgba(37, 99, 235, 0.08);
+      background: rgba(37, 99, 235, 0.10);
       color: var(--yhn-primary);
     }
     .yhn-plus1-btn:active:not(:disabled),
@@ -19784,11 +19790,12 @@ ${endNoticeStyle}</style>
       background: rgba(59, 130, 246, 0.14); color: #93c5fd;
     }
     #yh-next-app.yhn-style-reddit .yhn-floor {
-      background: var(--yhn-floor-bg);
-      color: var(--yhn-text-sub);
-      border: 1px solid var(--yhn-border);
+      background: transparent;
+      color: var(--yhn-text-muted);
+      border: none;
       font-size: 11px;
-      padding: 1px 7px;
+      font-weight: 500;
+      padding: 0 2px;
     }
     /* 左侧主干竖线：仅当有子回复（.has-children）时绘制，单条无子回复不画线，且不可折叠 */
     #yh-next-app.yhn-style-reddit .yhn-comment-body { margin-top: 0; }
@@ -20176,14 +20183,15 @@ ${endNoticeStyle}</style>
         flex-wrap: wrap;
         gap: 6px 10px;
         margin-top: 4px;
-        font-size: 12px;
-        line-height: 1.4;
+        font-size: 11px;
+        line-height: 1.3;
         color: var(--yhn-text-muted);
       }
-      .yhn-mb-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
-      .yhn-mb-acts { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
-      .yhn-mb-act { cursor: pointer; user-select: none; color: var(--yhn-text-sub); }
-      .yhn-mb-act.primary { color: var(--yhn-primary); font-weight: 600; }
+      .yhn-mb-date { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 11px; opacity: 0.85; }
+      .yhn-mb-acts { display: inline-flex; align-items: center; gap: 12px; flex-shrink: 0; }
+      .yhn-mb-act { cursor: pointer; user-select: none; color: var(--yhn-text-muted); font-size: 11.5px; font-weight: 500; padding: 2px 3px; transition: color 0.14s; }
+      .yhn-mb-act.primary { color: var(--yhn-text-muted); font-weight: 500; }
+      .yhn-mb-act:active, .yhn-mb-act.primary:active { color: var(--yhn-primary); }
       #yh-next-app:not(.yhn-style-reddit) .yhn-expand-line { width: 14px; }
       #yh-next-app:not(.yhn-style-reddit) .yhn-expand-line::after { left: 5px; }
       /* 移动端 Reddit 风格保持严丝合缝的紧凑圆弧几何 */
