@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.74
+// @version      1.11.16-beta.75
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.74';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.75';
   const IS_UNREAD_LIST_PAGE = (() => {
     try {
       return location.pathname.toLowerCase().includes('/bbs/book_list.aspx') &&
@@ -174,6 +174,7 @@
       closePostDetailBySpace: true,
       contentAutoCollapse: true,
       autoCollapseImages: true,
+      autoPreviewReplyAttachImages: true,
       groupDuplicateReplies: true,
       collapseEatMeatReplies: true,
       detectKfcCrazyThursday: true,
@@ -4251,7 +4252,7 @@
         updateVoteSlot();
       }
     }
-    if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','groupDuplicateReplies','collapseEatMeatReplies','enablePlus1','showToolbar','commentDisplayType','replyTimeFormat','redditLineMode'].includes(key)) {
+    if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','autoPreviewReplyAttachImages','groupDuplicateReplies','collapseEatMeatReplies','enablePlus1','showToolbar','commentDisplayType','replyTimeFormat','redditLineMode'].includes(key)) {
       renderCommentsOnly();
       if (key === 'replyTimeFormat' && state.showRelation && state.relationTarget) {
         updateRelationPanel(state.relationTarget);
@@ -5433,6 +5434,115 @@
     }
   }
 
+  // 回复图片附件自动识别与懒加载展示（/bbs/book_re_addfileshow.aspx 中的 img.repic）
+  const replyAttachImageCache = new Map();
+  const replyAttachFetchQueue = [];
+  let replyAttachActiveFetches = 0;
+
+  function enqueueReplyAttachFetch(href) {
+    const key = (href.match(/reid=(\d+)/i) || [])[1] || href;
+    if (replyAttachImageCache.has(key)) return Promise.resolve(replyAttachImageCache.get(key));
+    return new Promise((resolve) => {
+      replyAttachFetchQueue.push({ key, href, resolve });
+      const pump = () => {
+        while (replyAttachActiveFetches < 2 && replyAttachFetchQueue.length) {
+          const job = replyAttachFetchQueue.shift();
+          if (replyAttachImageCache.has(job.key)) {
+            job.resolve(replyAttachImageCache.get(job.key));
+            continue;
+          }
+          replyAttachActiveFetches++;
+          fetch(job.href, { credentials: 'same-origin' })
+            .then((r) => (r.ok ? r.text() : ''))
+            .then((html) => {
+              const imgs = [];
+              if (html) {
+                const doc = parseHtmlToDoc(html);
+                const seen = new Set();
+                doc.querySelectorAll('img.repic, .content img').forEach((im) => {
+                  const src = (im.getAttribute('src') || '').trim();
+                  if (!src || seen.has(src)) return;
+                  if (!im.classList.contains('repic') && !/\/upload\/|\.(png|jpe?g|gif|webp|bmp)(\?.*)?$/i.test(src)) return;
+                  seen.add(src);
+                  imgs.push({ src, alt: (im.getAttribute('alt') || '').trim() });
+                });
+              }
+              replyAttachImageCache.set(job.key, imgs);
+              job.resolve(imgs);
+            })
+            .catch(() => {
+              job.resolve([]);
+            })
+            .finally(() => {
+              replyAttachActiveFetches = Math.max(0, replyAttachActiveFetches - 1);
+              pump();
+            });
+        }
+      };
+      pump();
+    });
+  }
+
+  function enhanceReplyAttachImages(root) {
+    if (!root || state.config.autoPreviewReplyAttachImages === false) return;
+    const links = Array.from(root.querySelectorAll('.yhn-html-body a[href*="book_re_addfileshow.aspx"]'));
+    if (!links.length) return;
+
+    const mountPreview = (link, imgs) => {
+      if (!imgs || !imgs.length || !link.isConnected) return;
+      const body = link.closest('.yhn-html-body');
+      if (!body) return;
+      const key = (link.getAttribute('href').match(/reid=(\d+)/i) || [])[1] || link.getAttribute('href');
+      if (body.querySelector(`.yhn-re-attach-preview[data-reatt-key="${CSS.escape(key)}"]`)) return;
+      const wrap = document.createElement('div');
+      wrap.className = `yhn-re-attach-preview ${imgs.length >= 2 ? 'is-multi' : 'is-single'}`;
+      wrap.dataset.reattKey = key;
+      imgs.forEach((it, idx) => {
+        const im = document.createElement('img');
+        im.className = 'yhn-re-attach-img yh-zoomable';
+        im.src = it.src;
+        if (it.alt) im.alt = it.alt;
+        im.dataset.reattIdx = String(idx);
+        im.setAttribute('loading', 'lazy');
+        im.setAttribute('decoding', 'async');
+        im.setAttribute('referrerpolicy', 'no-referrer');
+        wrap.appendChild(im);
+      });
+      body.appendChild(wrap);
+    };
+
+    const triggerLink = (link) => {
+      if (link.dataset.yhnReattLoaded === '1') return;
+      link.dataset.yhnReattLoaded = '1';
+      const href = link.getAttribute('href') || '';
+      if (!href) return;
+      enqueueReplyAttachFetch(href).then((imgs) => mountPreview(link, imgs));
+    };
+
+    if (typeof IntersectionObserver === 'function') {
+      const obs = new IntersectionObserver((entries) => {
+        entries.forEach((en) => {
+          if (!en.isIntersecting) return;
+          obs.unobserve(en.target);
+          triggerLink(en.target);
+        });
+      }, { root: state.isStandalone ? null : modalOverlay, rootMargin: '240px 0px' });
+      links.forEach((link) => {
+        if (link.dataset.yhnReattBound === '1') return;
+        link.dataset.yhnReattBound = '1';
+        const href = link.getAttribute('href') || '';
+        const key = (href.match(/reid=(\d+)/i) || [])[1] || href;
+        if (replyAttachImageCache.has(key)) {
+          mountPreview(link, replyAttachImageCache.get(key));
+        } else {
+          obs.observe(link);
+        }
+      });
+    } else {
+      links.forEach(triggerLink);
+    }
+  }
+
   function enhanceContent(root) {
     if (state.post.maxLevel >= 64) {
       const pending = Array.from(root.querySelectorAll('.yhn-children[data-next-tree]'));
@@ -5455,6 +5565,7 @@
     }
     root.querySelectorAll('.yhn-post-content-body').forEach((body) => enhancePostBodyImages(body));
     enhanceAttachments(root);
+    enhanceReplyAttachImages(root);
     linkifyPlainDomains(root);
     // 复刻妖火原版 ImageStyle.js 的视频比例识别：竖屏视频自动加 .yh-portrait 以 400px 宽按原比例展示，避免弹框拉满变形
     root.querySelectorAll('.yhn-html-body video').forEach((v) => {
@@ -8984,6 +9095,7 @@ ${parts.scriptsHtml || ''}
         <div class="yhn-row"><span>点击两侧空白处关闭弹框</span>${sw('closePostDetailBySpace', c.closePostDetailBySpace)}</div>
         <div class="yhn-row"><span>正文超长自动折叠（仅超长帖生效）</span>${sw('contentAutoCollapse', c.contentAutoCollapse)}</div>
         <div class="yhn-row"><span>多图自动折叠为类 TG 宫格（支持灯箱切图）</span>${sw('autoCollapseImages', c.autoCollapseImages)}</div>
+        <div class="yhn-row"><span>回复图片附件自动识别展示（点击可灯箱放大）</span>${sw('autoPreviewReplyAttachImages', c.autoPreviewReplyAttachImages !== false)}</div>
         <div class="yhn-row"><span>相同/复读回复自动聚合折叠（≥3条生效）</span>${sw('groupDuplicateReplies', c.groupDuplicateReplies)}</div>
         <div class="yhn-row"><span>派币帖自动折叠「吃肉」灌水回复</span>${sw('collapseEatMeatReplies', c.collapseEatMeatReplies)}</div>
         <div class="yhn-row">
@@ -11767,9 +11879,14 @@ ${endNoticeStyle}</style>
       if (target.tagName === 'IMG' && !target.closest('.yhn-editor') && target.closest('.yhn-html-body, .yhn-tg-album') && isContentImage(target)) {
         stopEvent(e);
         const album = target.closest('.yhn-tg-album');
+        const reAttach = target.closest('.yhn-re-attach-preview');
         if (album) {
           const allImgs = Array.from(album.querySelectorAll('img.yhn-tg-img')).map((im) => im.src);
           const idx = Number((target.closest('.yhn-tg-tile') || {}).dataset?.albumIndex || 0);
+          openImagePreview(target.src, allImgs, idx);
+        } else if (reAttach) {
+          const allImgs = Array.from(reAttach.querySelectorAll('img.yhn-re-attach-img')).map((im) => im.src);
+          const idx = Number(target.dataset?.reattIdx || 0);
           openImagePreview(target.src, allImgs, idx);
         } else {
           const postBody = target.closest('.yhn-post-content-body');
@@ -15922,6 +16039,37 @@ ${endNoticeStyle}</style>
       user-select: none;
     }
     .yhn-html-body img.yh-zoomable { cursor: zoom-in; }
+    .yhn-re-attach-preview {
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .yhn-re-attach-preview.is-single img.yhn-re-attach-img {
+      display: block !important;
+      width: auto !important;
+      max-width: min(100%, 340px) !important;
+      max-height: 360px !important;
+      height: auto !important;
+      object-fit: contain !important;
+      border-radius: 8px !important;
+      border: 1px solid var(--yhn-border) !important;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06) !important;
+      cursor: zoom-in !important;
+    }
+    .yhn-re-attach-preview.is-multi img.yhn-re-attach-img {
+      display: block !important;
+      width: auto !important;
+      max-width: min(48%, 220px) !important;
+      max-height: 240px !important;
+      height: auto !important;
+      object-fit: contain !important;
+      border-radius: 8px !important;
+      border: 1px solid var(--yhn-border) !important;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06) !important;
+      cursor: zoom-in !important;
+    }
     /* 杂志阅读风：正文穿插非表情大图独立成行 + 上紧下松留白 + 质感边框（绝不折叠裁剪） */
     .yhn-post-content-body img.yhn-article-img {
       display: block !important;
