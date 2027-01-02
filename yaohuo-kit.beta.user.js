@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.71
+// @version      1.11.16-beta.72
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.71';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.72';
   const IS_UNREAD_LIST_PAGE = (() => {
     try {
       return location.pathname.toLowerCase().includes('/bbs/book_list.aspx') &&
@@ -4907,12 +4907,11 @@
             </div>
           </div>
           <div class="yhn-side-actions">
-            ${!state.isStandalone ? `<div class="yhn-side-btn" data-close-modal="1" title="关闭 (ESC)">✕</div>` : ''}
+            ${!state.isStandalone ? `<div class="yhn-side-btn yhn-side-close-btn" data-close-modal="1" title="关闭 (ESC)">✕</div>` : ''}
             ${renderMobileDeckSideBtnHtml()}
-            ${!state.isStandalone ? `<div class="yhn-side-btn" data-open-newtab="1" title="新标签打开原帖">↗</div>` : ''}
-            <div class="yhn-side-btn" data-refresh-post="1" title="刷新帖子">↻</div>
-            <div class="yhn-side-btn" data-toggle-theme="1" title="切换深色/浅色模式">${renderThemeToggleIcon(isDarkMode(state.config.themeMode))}</div>
-            <div class="yhn-side-btn" data-scroll-top="1" title="回到顶部">↑</div>
+            <div class="yhn-side-btn yhn-side-pc-only" data-refresh-post="1" title="刷新帖子">↻</div>
+            <div class="yhn-side-btn yhn-side-pc-only" data-toggle-theme="1" title="切换深色/浅色模式">${renderThemeToggleIcon(isDarkMode(state.config.themeMode))}</div>
+            <div class="yhn-side-btn yhn-side-top-btn" data-scroll-top="1" title="回到顶部">↑</div>
           </div>
         </div>
         ${renderModalDeckSheetHtml()}
@@ -4974,6 +4973,9 @@
               <div class="yhn-tool-more-wrap">
                 <span class="yhn-tool yhn-tool-more-btn" data-toggle-post-more="1" title="更多操作">···</span>
                 <div class="yhn-tool-more-menu" style="display:none">
+                  <span class="yhn-tool-more-item" data-refresh-post="1"><svg class="yhn-tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg><span>刷新帖子</span></span>
+                  ${!state.isStandalone ? `<span class="yhn-tool-more-item" data-open-newtab="1">${TOOL_ICON_ORIGIN}<span>新标签打开原帖</span></span>` : ''}
+                  <span class="yhn-tool-more-item" data-toggle-theme="1">${renderThemeToggleIcon(isDarkMode(state.config.themeMode))}<span>切换深色/浅色</span></span>
                   <span class="yhn-tool-more-item" data-copy-link="1">${TOOL_ICON_LINK}<span>复制链接</span></span>
                   <span class="yhn-tool-more-item" data-open-save="1">${TOOL_ICON_SAVE}<span>保存帖子</span></span>
                   ${(p.actions.adminUrl && (!state.user.uid || !p.member.uid || String(p.member.uid) !== String(state.user.uid))) ? `<a class="yhn-tool-more-item" href="${escHtml(p.actions.adminUrl)}" target="_blank">${TOOL_ICON_MANAGE}<span>管理帖子</span></a>` : ''}
@@ -5005,14 +5007,14 @@
 
         <!-- 右侧悬浮工具 -->
         <div class="yhn-side-actions">
-          ${!state.isStandalone ? `<div class="yhn-side-btn" data-close-modal="1" title="关闭 (ESC)">✕</div>` : ''}
+          ${!state.isStandalone ? `<div class="yhn-side-btn yhn-side-close-btn" data-close-modal="1" title="关闭 (ESC)">✕</div>` : ''}
           ${renderMobileDeckSideBtnHtml()}
-          ${!state.isStandalone ? `<div class="yhn-side-btn" data-open-newtab="1" title="新标签打开原帖">↗</div>` : ''}
-          <div class="yhn-side-btn" data-refresh-post="1" title="刷新帖子">↻</div>
+          <div class="yhn-side-btn yhn-side-pc-only" data-refresh-post="1" title="刷新帖子">↻</div>
           ${renderProgressRailHtml()}
           ${renderMobileProgressPillHtml()}
-          <div class="yhn-side-btn" data-toggle-theme="1" title="切换深色/浅色模式">${renderThemeToggleIcon(isDarkMode(state.config.themeMode))}</div>
-          <div class="yhn-side-btn" data-scroll-top="1" title="回到顶部">↑</div>
+          ${state.user.isLogin && p.actions.replyForm ? `<div class="yhn-side-btn yhn-side-mb-only yhn-side-reply-btn" data-focus-reply="1" title="直达回复框">${TOOL_ICON_REPLY}</div>` : ''}
+          <div class="yhn-side-btn yhn-side-pc-only" data-toggle-theme="1" title="切换深色/浅色模式">${renderThemeToggleIcon(isDarkMode(state.config.themeMode))}</div>
+          <div class="yhn-side-btn yhn-side-top-btn" data-scroll-top="1" title="回到顶部">↑</div>
         </div>
       </div>
       ${renderMobileScrubberHtml()}
@@ -7987,6 +7989,13 @@ ${parts.scriptsHtml || ''}
   function updateProgressRail(forceText = false) {
     if (progressRailDragging) return;
     if (!modalOverlay || !state.showDetail) return;
+    const sideActionsEl = modalOverlay.querySelector('.yhn-side-actions');
+    if (sideActionsEl) {
+      const curScrollTop = state.isStandalone
+        ? (window.scrollY || document.documentElement.scrollTop || 0)
+        : modalOverlay.scrollTop;
+      sideActionsEl.classList.toggle('is-scrolled', curScrollTop > 180);
+    }
     if (!progressRailEligible()) {
       modalOverlay.querySelectorAll('.yhn-progress-rail, .yhn-mb-progress-pill, .yhn-mb-progress-line, .yhn-mb-scrubber-mask').forEach((el) => el.remove());
       return;
@@ -17983,6 +17992,7 @@ ${endNoticeStyle}</style>
     .yhn-sc-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 12px; }
 
     .yhn-side-actions { position: sticky; top: 20px; align-self: flex-start; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
+    .yhn-side-mb-only { display: none; }
     .yhn-side-btn {
       width: 40px; min-height: 40px; border-radius: 8px; background: var(--yhn-card); color: var(--yhn-text);
       border: 1px solid var(--yhn-border); display: flex; flex-direction: column; align-items: center;
@@ -20289,7 +20299,7 @@ ${endNoticeStyle}</style>
         max-width: 100% !important;
         margin: 8px 0 18px !important;
       }
-      /* 保留与桌面端一致的悬浮工具栏，小屏自动收拢为右下角紧凑浮条 */
+      /* 移动端精简毛玻璃一体胶囊：只保留高频动作，低频收入主帖「···」，关闭键居右顺手单手触达 */
       .yhn-side-actions {
         position: fixed;
         top: auto;
@@ -20297,14 +20307,37 @@ ${endNoticeStyle}</style>
         bottom: calc(16px + env(safe-area-inset-bottom, 0px));
         z-index: 100025;
         flex-direction: row;
-        gap: 6px;
+        align-items: center;
+        gap: 2px;
+        padding: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.92);
+        backdrop-filter: blur(14px) saturate(160%);
+        -webkit-backdrop-filter: blur(14px) saturate(160%);
+        border: 1px solid rgba(15, 23, 42, 0.09);
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05);
       }
-      .yhn-side-btn { width: 36px; min-height: 36px; font-size: 15px; }
+      #yh-next-app.yhn-dark .yhn-side-actions {
+        background: rgba(28, 28, 32, 0.92);
+        border-color: rgba(255, 255, 255, 0.10);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+      }
+      .yhn-side-pc-only { display: none !important; }
+      .yhn-side-mb-only { display: inline-flex !important; }
+      .yhn-side-btn {
+        width: 34px; min-height: 34px; height: 34px; font-size: 15px;
+        border: none !important; border-radius: 999px !important;
+        background: transparent !important; box-shadow: none !important;
+        transition: background 0.14s, color 0.14s, transform 0.12s;
+      }
+      .yhn-side-btn:active { transform: scale(0.92); background: rgba(15, 23, 42, 0.08) !important; }
+      #yh-next-app.yhn-dark .yhn-side-btn:active { background: rgba(255, 255, 255, 0.12) !important; }
       .yhn-side-btn.yhn-side-deck-btn {
+        order: 10;
         display: inline-flex;
         width: auto;
-        min-width: 46px;
-        height: 36px;
+        min-width: 42px;
+        height: 34px;
         padding: 0 9px;
         white-space: nowrap;
         flex-shrink: 0;
@@ -20314,6 +20347,34 @@ ${endNoticeStyle}</style>
         color: #007aff;
       }
       #yh-next-app.yhn-dark .yhn-side-btn.yhn-side-deck-btn { color: #0a84ff; }
+      .yhn-mb-progress-pill {
+        order: 20;
+        display: inline-flex;
+        justify-content: center;
+        width: auto !important;
+        min-width: 52px;
+        padding: 0 9px;
+        white-space: nowrap;
+        flex-shrink: 0;
+        box-sizing: border-box;
+        font-size: 12px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: var(--yhn-text-sub);
+      }
+      .yhn-side-btn.yhn-side-reply-btn { order: 30; color: var(--yhn-primary); }
+      .yhn-side-btn.yhn-side-reply-btn .yhn-tool-ico { width: 16px; height: 16px; }
+      .yhn-side-btn.yhn-side-top-btn { order: 40; display: none; }
+      .yhn-side-actions.is-scrolled .yhn-side-btn.yhn-side-top-btn { display: inline-flex; }
+      .yhn-side-btn.yhn-side-close-btn {
+        order: 50;
+        background: rgba(15, 23, 42, 0.06) !important;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      #yh-next-app.yhn-dark .yhn-side-btn.yhn-side-close-btn {
+        background: rgba(255, 255, 255, 0.10) !important;
+      }
       .yhn-side-btn.yhn-jump-box { display: none; }
       .yhn-progress-rail { display: none; }
       .yhn-mb-progress-line {
@@ -20326,19 +20387,6 @@ ${endNoticeStyle}</style>
         z-index: 100028;
         background: rgba(148, 163, 184, 0.18);
         pointer-events: none;
-      }
-      .yhn-mb-progress-pill {
-        display: inline-flex;
-        justify-content: center;
-        width: 64px;
-        min-width: 64px;
-        padding: 0 8px;
-        white-space: nowrap;
-        flex-shrink: 0;
-        box-sizing: border-box;
-        font-size: 12px;
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
       }
       .yhn-relation-panel { position: fixed; inset: 8% 3%; width: auto; max-height: 84vh; z-index: 100030; }
       .yhn-modal-mask { padding: 10px; }
