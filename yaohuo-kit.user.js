@@ -197,7 +197,7 @@
       customBgColor: '',
       maxAutoFetchPages: 8,
       takeOverInbox: true,
-      uiStyle: 'reddit', // default | reddit | card | minimal
+      uiStyle: 'reddit', // default | reddit | flat | card | minimal
       redditLineMode: 'pair', // default | pair
       mobileFlatThread: true,
       mobileFlatAutoFold: true,
@@ -1382,10 +1382,11 @@
   function applyThemeAndStyle() {
     if (!appRoot) return;
     const dark = isDarkMode(state.config.themeMode);
+    const curUiStyle = state.config.uiStyle || 'default';
     appRoot.classList.toggle('yhn-dark', dark);
-    appRoot.classList.toggle('yhn-mb-flat-on', state.config.mobileFlatThread !== false);
-    ['default', 'reddit', 'card', 'minimal'].forEach((s) => {
-      appRoot.classList.toggle(`yhn-style-${s}`, (state.config.uiStyle || 'default') === s);
+    appRoot.classList.toggle('yhn-mb-flat-on', curUiStyle === 'flat');
+    ['default', 'reddit', 'flat', 'card', 'minimal'].forEach((s) => {
+      appRoot.classList.toggle(`yhn-style-${s}`, curUiStyle === s);
     });
     const fontScaleMap = { compact: '0.93', normal: '1', comfort: '1.07', large: '1.15' };
     const fontPxMap = {
@@ -4256,7 +4257,7 @@
         updateVoteSlot();
       }
     }
-    if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','autoPreviewReplyAttachImages','groupDuplicateReplies','collapseEatMeatReplies','enablePlus1','showToolbar','commentDisplayType','replyTimeFormat','redditLineMode','mobileFlatThread','mobileFlatAutoFold'].includes(key)) {
+    if (['uiStyle','postWidth','openTag','contentAutoCollapse','autoCollapseImages','autoPreviewReplyAttachImages','groupDuplicateReplies','collapseEatMeatReplies','enablePlus1','showToolbar','commentDisplayType','replyTimeFormat','redditLineMode','mobileFlatThread','mobileFlatAutoFold'].includes(key)) {
       renderCommentsOnly();
       if (key === 'replyTimeFormat' && state.showRelation && state.relationTarget) {
         updateRelationPanel(state.relationTarget);
@@ -5547,10 +5548,14 @@
     }
   }
 
-  // 手机端严格两层扁平楼中楼（所有子回复按楼层时序收进单层浅灰子区，深层回复标注「回复 某某：」点击高亮原楼，支持多条自动折叠）
+  // 两层扁平楼中楼：
+  // 1) 当视觉风格选为「两层扁平 (flat)」时，双端所有有子回复的主楼均走两层扁平子区；
+  // 2) 当视觉风格为 Reddit 等连线风格时，手机端默认保留浅层连线，仅当某串超过 2 层子回复（depth >= 3）且开启「手机端超层自动扁平」时，对该深层串自动转两层扁平防挤压。
   function applyMobileFlatThreads(root) {
-    if (!root || state.config.mobileFlatThread === false) return;
-    if (window.innerWidth > 768) return;
+    if (!root) return;
+    const isFlatStyle = (state.config.uiStyle || 'default') === 'flat';
+    const allowMobileDeepFlat = !isFlatStyle && state.config.mobileFlatThread !== false && window.innerWidth <= 768;
+    if (!isFlatStyle && !allowMobileDeepFlat) return;
     const autoFold = state.config.mobileFlatAutoFold !== false;
     const roots = root.matches && root.matches('.yhn-comment.yhn-level-0')
       ? [root]
@@ -5560,9 +5565,14 @@
       if (rootEl.dataset.yhnFlatDone === '1') return;
       const subs = Array.from(rootEl.querySelectorAll('.yhn-comment.yhn-level-sub'));
       if (!subs.length) return;
+      if (!isFlatStyle) {
+        const maxD = Math.max(...subs.map((s) => Number(s.dataset.depth) || 1));
+        if (maxD < 3) return;
+      }
       const container = rootEl.querySelector(':scope > .yhn-comment-body > .yhn-comment-main > .yhn-children');
       if (!container) return;
       rootEl.dataset.yhnFlatDone = '1';
+      rootEl.classList.add('yhn-is-flat-root');
 
       const rootFloor = Number(rootEl.dataset.floor) || 0;
       const floorNames = new Map();
@@ -9129,6 +9139,7 @@ ${parts.scriptsHtml || ''}
           <div class="yhn-radio-group">
             <span class="${curStyle === 'default' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="default">经典默认</span>
             <span class="${curStyle === 'reddit' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="reddit">Reddit</span>
+            <span class="${curStyle === 'flat' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="flat">两层扁平</span>
             <span class="${curStyle === 'card' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="card">精致卡片</span>
             <span class="${curStyle === 'minimal' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="minimal">极简阅读</span>
           </div>
@@ -9183,8 +9194,8 @@ ${parts.scriptsHtml || ''}
         <div class="yhn-row"><span>多图自动折叠为类 TG 宫格（支持灯箱切图）</span>${sw('autoCollapseImages', c.autoCollapseImages)}</div>
         <div class="yhn-row"><span>回复图片附件自动识别展示（点击可灯箱放大）</span>${sw('autoPreviewReplyAttachImages', c.autoPreviewReplyAttachImages !== false)}</div>
         <div class="yhn-row"><span>相同/复读回复自动聚合折叠（≥3条生效）</span>${sw('groupDuplicateReplies', c.groupDuplicateReplies)}</div>
-        <div class="yhn-row"><span>手机端楼中楼两层扁平（防深层挤压错乱）</span>${sw('mobileFlatThread', c.mobileFlatThread !== false)}</div>
-        <div class="yhn-row"><span>手机端多条子回复默认折叠（>4条先露3条）</span>${sw('mobileFlatAutoFold', c.mobileFlatAutoFold !== false)}</div>
+        <div class="yhn-row"><span>手机端超层自动转两层扁平（Reddit/连线风格 ≥3 层生效）</span>${sw('mobileFlatThread', c.mobileFlatThread !== false)}</div>
+        <div class="yhn-row"><span>两层扁平多条子回复默认折叠（>4条先露3条）</span>${sw('mobileFlatAutoFold', c.mobileFlatAutoFold !== false)}</div>
         <div class="yhn-row"><span>派币帖自动折叠「吃肉」灌水回复</span>${sw('collapseEatMeatReplies', c.collapseEatMeatReplies)}</div>
         <div class="yhn-row">
           <div>
@@ -20218,6 +20229,100 @@ ${endNoticeStyle}</style>
       border: 1px solid var(--yhn-border);
     }
 
+    /* ==================== 风格：两层扁平楼中楼（知乎/B站风，双端通用 + 手机端超层兜底复用） ==================== */
+    #yh-next-app.yhn-style-flat .yhn-rd-dot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      font-size: 11px;
+      font-weight: 700;
+      color: #fff;
+      flex-shrink: 0;
+      user-select: none;
+    }
+    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-expand-line,
+    #yh-next-app.yhn-style-flat .yhn-comment .yhn-expand-line,
+    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-children > .yhn-comment.yhn-level-sub::before,
+    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-children > .yhn-comment.yhn-level-sub::after {
+      display: none !important;
+      width: 0 !important;
+      content: none !important;
+    }
+    #yh-next-app .yhn-comment.yhn-is-flat-root > .yhn-comment-body > .yhn-comment-main,
+    #yh-next-app.yhn-style-flat .yhn-comment.yhn-level-0 > .yhn-comment-body > .yhn-comment-main {
+      padding-left: 28px !important;
+    }
+    #yh-next-app .yhn-comment.yhn-is-flat-root > .yhn-comment-body > .yhn-comment-main > .yhn-children {
+      margin: 8px 0 2px 0 !important;
+      padding: 10px 12px !important;
+      border-radius: 10px !important;
+      background: rgba(15, 23, 42, 0.032) !important;
+      border: 1px solid rgba(15, 23, 42, 0.055) !important;
+    }
+    #yh-next-app.yhn-dark .yhn-comment.yhn-is-flat-root > .yhn-comment-body > .yhn-comment-main > .yhn-children {
+      background: rgba(255, 255, 255, 0.04) !important;
+      border-color: rgba(255, 255, 255, 0.07) !important;
+    }
+    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub {
+      margin: 0 !important;
+      padding: 8px 0 !important;
+      border-top: 1px solid rgba(15, 23, 42, 0.055) !important;
+    }
+    #yh-next-app.yhn-dark .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub {
+      border-top-color: rgba(255, 255, 255, 0.07) !important;
+    }
+    #yh-next-app .yhn-comment.yhn-is-flat-root > .yhn-comment-body > .yhn-comment-main > .yhn-children > .yhn-comment.yhn-level-sub:first-child {
+      border-top: none !important;
+      padding-top: 0 !important;
+    }
+    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub:last-of-type {
+      padding-bottom: 0 !important;
+    }
+    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub > .yhn-comment-body > .yhn-comment-main {
+      padding-left: 0 !important;
+    }
+    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub .yhn-rd-dot {
+      width: 18px !important;
+      height: 18px !important;
+      font-size: 10px !important;
+    }
+    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-reply-to-tag { display: none !important; }
+    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-flat-extra { display: none !important; }
+    .yhn-flat-reply-to {
+      color: var(--yhn-text-muted);
+      font-size: 12.5px;
+      margin-right: 4px;
+      cursor: pointer;
+    }
+    .yhn-flat-reply-to b {
+      color: var(--yhn-primary);
+      font-weight: 500;
+    }
+    .yhn-flat-more-btn {
+      display: block;
+      width: 100%;
+      margin-top: 6px;
+      padding: 5px 0 1px;
+      border: none;
+      border-top: 1px solid rgba(15, 23, 42, 0.055);
+      background: transparent;
+      color: var(--yhn-primary);
+      font-size: 12px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    #yh-next-app.yhn-dark .yhn-flat-more-btn { border-top-color: rgba(255, 255, 255, 0.07); }
+    .yhn-comment.yhn-flat-flash {
+      background: rgba(13, 148, 136, 0.13) !important;
+      border-radius: 6px;
+      transition: background 0.4s ease;
+    }
+
     /* ==================== 风格 4：极简护眼阅读风格 ==================== */
     #yh-next-app.yhn-style-minimal .yhn-box {
       box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
@@ -20516,86 +20621,20 @@ ${endNoticeStyle}</style>
         margin-left: 0 !important;
         padding-left: 0 !important;
       }
-      /* 手机端严格两层扁平楼中楼（与多层连线共存，可在设置中自由切换） */
-      #yh-next-app.yhn-mb-flat-on .yhn-comment .yhn-expand-line,
-      #yh-next-app.yhn-mb-flat-on .yhn-children > .yhn-comment.yhn-level-sub::before,
-      #yh-next-app.yhn-mb-flat-on .yhn-children > .yhn-comment.yhn-level-sub::after {
-        display: none !important;
-        width: 0 !important;
-      }
-      #yh-next-app.yhn-mb-flat-on .yhn-comment.yhn-level-0 > .yhn-comment-body > .yhn-comment-main {
+      #yh-next-app.yhn-style-flat .yhn-rd-dot { width: 20px; height: 20px; font-size: 11px; }
+      #yh-next-app .yhn-comment.yhn-is-flat-root > .yhn-comment-body > .yhn-comment-main,
+      #yh-next-app.yhn-style-flat .yhn-comment.yhn-level-0 > .yhn-comment-body > .yhn-comment-main {
         padding-left: 26px !important;
       }
-      #yh-next-app.yhn-mb-flat-on .yhn-comment.yhn-level-0 > .yhn-comment-body > .yhn-comment-main > .yhn-children {
-        margin: 8px 0 2px 0 !important;
+      #yh-next-app .yhn-comment.yhn-is-flat-root > .yhn-comment-body > .yhn-comment-main > .yhn-children {
         padding: 8px 10px !important;
-        border-radius: 10px !important;
-        background: rgba(15, 23, 42, 0.032) !important;
-        border: 1px solid rgba(15, 23, 42, 0.055) !important;
       }
-      #yh-next-app.yhn-dark.yhn-mb-flat-on .yhn-comment.yhn-level-0 > .yhn-comment-body > .yhn-comment-main > .yhn-children {
-        background: rgba(255, 255, 255, 0.04) !important;
-        border-color: rgba(255, 255, 255, 0.07) !important;
-      }
-      #yh-next-app.yhn-mb-flat-on .yhn-comment.yhn-level-sub {
-        margin: 0 !important;
+      #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub {
         padding: 7px 0 !important;
-        border-top: 1px solid rgba(15, 23, 42, 0.055) !important;
       }
-      #yh-next-app.yhn-dark.yhn-mb-flat-on .yhn-comment.yhn-level-sub {
-        border-top-color: rgba(255, 255, 255, 0.07) !important;
-      }
-      #yh-next-app.yhn-mb-flat-on .yhn-comment.yhn-level-0 > .yhn-comment-body > .yhn-comment-main > .yhn-children > .yhn-comment.yhn-level-sub:first-child {
-        border-top: none !important;
-        padding-top: 0 !important;
-      }
-      #yh-next-app.yhn-mb-flat-on .yhn-comment.yhn-level-sub:last-of-type {
-        padding-bottom: 0 !important;
-      }
-      #yh-next-app.yhn-mb-flat-on .yhn-comment.yhn-level-sub > .yhn-comment-body > .yhn-comment-main {
-        padding-left: 0 !important;
-      }
-      #yh-next-app.yhn-mb-flat-on .yhn-comment.yhn-level-sub .yhn-rd-dot {
-        width: 17px !important;
-        height: 17px !important;
-        font-size: 10px !important;
-      }
-      #yh-next-app.yhn-mb-flat-on .yhn-comment.yhn-level-sub .yhn-html-body {
+      #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub .yhn-html-body {
         font-size: 14px !important;
         line-height: 1.62 !important;
-      }
-      #yh-next-app.yhn-mb-flat-on .yhn-reply-to-tag { display: none !important; }
-      #yh-next-app.yhn-mb-flat-on .yhn-flat-extra { display: none !important; }
-      .yhn-flat-reply-to {
-        color: var(--yhn-text-muted);
-        font-size: 12.5px;
-        margin-right: 4px;
-        cursor: pointer;
-      }
-      .yhn-flat-reply-to b {
-        color: var(--yhn-primary);
-        font-weight: 500;
-      }
-      .yhn-flat-more-btn {
-        display: block;
-        width: 100%;
-        margin-top: 6px;
-        padding: 5px 0 1px;
-        border: none;
-        border-top: 1px solid rgba(15, 23, 42, 0.055);
-        background: transparent;
-        color: var(--yhn-primary);
-        font-size: 12px;
-        font-weight: 500;
-        text-align: left;
-        cursor: pointer;
-        font-family: inherit;
-      }
-      #yh-next-app.yhn-dark .yhn-flat-more-btn { border-top-color: rgba(255, 255, 255, 0.07); }
-      .yhn-comment.yhn-flat-flash {
-        background: rgba(13, 148, 136, 0.13) !important;
-        border-radius: 6px;
-        transition: background 0.4s ease;
       }
       #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub.yhn-deep-mb::before,
       #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub.yhn-deep-mb:last-child::after {
