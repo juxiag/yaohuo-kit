@@ -20728,10 +20728,18 @@ ${endNoticeStyle}</style>
       html.yh-theme-system .yhn-r1-num { color: #a1a1aa; }
     }
     .yhn-r1-t-mb { display: none; }
+    .yhn-v-mb { display: none; }
     .yhn-top2-inbox { display: none !important; }
     @media (max-width: 680px) {
       .yhn-r1-t-pc { display: none !important; }
       .yhn-r1-t-mb { display: inline !important; }
+      .yhn-v-pc { display: none !important; }
+      .yhn-v-mb { display: inline !important; }
+      body.yhn-has-home-dash .top2 {
+        display: flex !important;
+        align-items: center !important;
+        flex-wrap: nowrap !important;
+      }
       body.yhn-has-home-dash {
         overflow-x: clip !important;
       }
@@ -20778,19 +20786,41 @@ ${endNoticeStyle}</style>
       .yhn-hd-m[title*="RMB"],
       .yhn-hd-m[data-hd-inbox] { display: none !important; }
       .yhn-top2-inbox {
-        display: inline-flex !important; align-items: center; gap: 3px;
-        margin-left: 2px; padding: 1px 6px; border-radius: 999px;
-        font-size: 11px !important; font-weight: 600; line-height: 1.35;
+        display: inline-flex !important; align-items: center; justify-content: center; gap: 0;
+        height: 18px; margin-left: 6px !important; padding: 0 7px !important; border-radius: 999px;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif;
+        font-size: 11px !important; font-weight: 600; line-height: 1 !important;
         font-variant-numeric: tabular-nums; text-decoration: none !important;
-        background: rgba(13, 148, 136, 0.10); color: #0f766e !important;
-        vertical-align: middle;
+        background: rgba(255, 255, 255, 0.88) !important;
+        border: 1px solid rgba(13, 148, 136, 0.22) !important;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+        color: #0f766e !important;
+        flex-shrink: 0;
       }
-      .yhn-top2-inbox.is-unread { background: rgba(239, 68, 68, 0.12); color: #dc2626 !important; }
-      html.yh-theme-dark .yhn-top2-inbox { background: rgba(45, 212, 191, 0.14); color: #2dd4bf !important; }
-      html.yh-theme-dark .yhn-top2-inbox.is-unread { background: rgba(248, 113, 113, 0.18); color: #f87171 !important; }
+      .yhn-top2-inbox .yhn-t2i-sep { opacity: 0.42; font-weight: 400; margin: 0 1.5px; }
+      .yhn-top2-inbox .yhn-t2i-tot { opacity: 0.68; font-weight: 500; }
+      .yhn-top2-inbox.is-unread {
+        background: #fef2f2 !important;
+        border-color: rgba(239, 68, 68, 0.30) !important;
+        color: #dc2626 !important;
+        box-shadow: 0 1px 3px rgba(239, 68, 68, 0.12);
+      }
+      .yhn-top2-inbox.is-unread::before {
+        content: '';
+        width: 5px; height: 5px; border-radius: 50%;
+        margin-right: 4px;
+        background: #ef4444;
+        box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.20);
+        flex-shrink: 0;
+      }
+      .yhn-top2-inbox.is-unread .yhn-t2i-tot { color: #b91c1c; opacity: 0.65; }
+      html.yh-theme-dark .yhn-top2-inbox { background: rgba(39, 39, 42, 0.92) !important; border-color: rgba(45, 212, 191, 0.28) !important; color: #2dd4bf !important; }
+      html.yh-theme-dark .yhn-top2-inbox.is-unread { background: rgba(127, 29, 29, 0.35) !important; border-color: rgba(248, 113, 113, 0.38) !important; color: #f87171 !important; }
+      html.yh-theme-dark .yhn-top2-inbox.is-unread .yhn-t2i-tot { color: #fca5a5; opacity: 0.72; }
       @media (prefers-color-scheme: dark) {
-        html.yh-theme-system .yhn-top2-inbox { background: rgba(45, 212, 191, 0.14); color: #2dd4bf !important; }
-        html.yh-theme-system .yhn-top2-inbox.is-unread { background: rgba(248, 113, 113, 0.18); color: #f87171 !important; }
+        html.yh-theme-system .yhn-top2-inbox { background: rgba(39, 39, 42, 0.92) !important; border-color: rgba(45, 212, 191, 0.28) !important; color: #2dd4bf !important; }
+        html.yh-theme-system .yhn-top2-inbox.is-unread { background: rgba(127, 29, 29, 0.35) !important; border-color: rgba(248, 113, 113, 0.38) !important; color: #f87171 !important; }
+        html.yh-theme-system .yhn-top2-inbox.is-unread .yhn-t2i-tot { color: #fca5a5; opacity: 0.72; }
       }
 
       .yhn-hs-wrap {
@@ -21327,8 +21357,21 @@ ${endNoticeStyle}</style>
     const bank = homeDashState.bank;
     const isSameDay = bank && bank.todayPrefix === curPrefix;
     const todayInNum = bank ? (isSameDay ? (Number(bank.todayIn) || 0) : 0) : null;
+    const fmtMbNum = (raw, threshold = 100000) => {
+      const s = String(raw == null ? '' : raw).trim();
+      const num = Number(s.replace(/[^\d.-]/g, ''));
+      if (!isFinite(num) || Math.abs(num) < threshold) return s;
+      if (Math.abs(num) >= 100000000) return `${(num / 100000000).toFixed(1).replace(/\.0$/, '')}亿`;
+      return `${(num / 10000).toFixed(1).replace(/\.0$/, '')}万`;
+    };
+    const dualNumHtml = (raw, threshold = 100000) => {
+      const full = String(raw == null ? '' : raw).trim();
+      const compact = fmtMbNum(full, threshold);
+      if (compact === full) return escHtml(full);
+      return `<span class="yhn-v-pc">${escHtml(full)}</span><span class="yhn-v-mb">${escHtml(compact)}</span>`;
+    };
     const deltaHtml = todayInNum !== null
-      ? `<span class="yhn-hd-delta ${todayInNum > 0 ? 'is-pos' : ''}">+${todayInNum.toLocaleString()}</span>`
+      ? `<span class="yhn-hd-delta ${todayInNum > 0 ? 'is-pos' : ''}">+${dualNumHtml(todayInNum.toLocaleString(), 10000)}</span>`
       : '';
     const bankTitle = bank
       ? `今日收入 +${todayInNum.toLocaleString()} 妖晶｜本月净入 ${bank.monthNet || '+0'}（悬停/点击看明细）`
@@ -21345,7 +21388,7 @@ ${endNoticeStyle}</style>
       <div class="yhn-hd-top">
         <div class="yhn-hd-exp-wrap" data-hd-exp="1" title="悬停/点击查看升级倒计时估算">
           <span class="yhn-hd-lv">${escHtml(data.levelText)}</span>
-          <span class="yhn-hd-exp">经验<b>${escHtml(data.expText)}</b></span>
+          <span class="yhn-hd-exp">经验<b>${dualNumHtml(data.expText, 100000)}</b></span>
           <div class="yhn-hd-bar"><div class="yhn-hd-fill" style="width:${Number(data.expPctNum) || 0}%"></div></div>
           <span class="yhn-hd-pct">${escHtml(data.expPct)}</span>
         </div>
@@ -21354,10 +21397,10 @@ ${endNoticeStyle}</style>
         </button>
       </div>
       <div class="yhn-hd-metrics">
-        <a class="yhn-hd-m is-accent" data-hd-bank="1" href="${escHtml(data.yaojingHref)}" title="${escHtml(bankTitle)}"><span class="yhn-hd-k">妖晶</span><span class="yhn-hd-v">${escHtml(data.yaojing)}</span>${deltaHtml}</a>
+        <a class="yhn-hd-m is-accent" data-hd-bank="1" href="${escHtml(data.yaojingHref)}" title="${escHtml(bankTitle)}"><span class="yhn-hd-k">妖晶</span><span class="yhn-hd-v">${dualNumHtml(data.yaojing, 100000)}</span>${deltaHtml}</a>
         <a class="yhn-hd-m" href="${escHtml(data.rmbHref)}" title="我的RMB / 充值"><span class="yhn-hd-k">RMB</span><span class="yhn-hd-v">${escHtml(data.rmb)}</span></a>
-        <a class="yhn-hd-m" href="${escHtml(data.posts.href)}" title="我的发帖"><span class="yhn-hd-k">帖子</span><span class="yhn-hd-v">${escHtml(data.posts.val)}</span></a>
-        <a class="yhn-hd-m" href="${escHtml(data.replies.href)}" title="我的回帖"><span class="yhn-hd-k">回复</span><span class="yhn-hd-v">${escHtml(data.replies.val)}</span></a>
+        <a class="yhn-hd-m" href="${escHtml(data.posts.href)}" title="我的发帖"><span class="yhn-hd-k">帖子</span><span class="yhn-hd-v">${dualNumHtml(data.posts.val, 10000)}</span></a>
+        <a class="yhn-hd-m" href="${escHtml(data.replies.href)}" title="我的回帖"><span class="yhn-hd-k">回复</span><span class="yhn-hd-v">${dualNumHtml(data.replies.val, 10000)}</span></a>
         <a class="yhn-hd-m ${data.inboxUnread > 0 ? 'is-unread' : ''}" data-hd-inbox="1" href="${escHtml(data.inbox.href)}" title="站内信箱"><span class="yhn-hd-k">信箱</span><span class="yhn-hd-v">${escHtml(data.inbox.val)}</span></a>
       </div>
     `;
@@ -21377,7 +21420,10 @@ ${endNoticeStyle}</style>
       }
       badge.className = `yhn-top2-inbox${data.inboxUnread > 0 ? ' is-unread' : ''}`;
       badge.href = data.inbox.href || '/bbs/messagelist.aspx';
-      badge.textContent = data.inbox.val;
+      const parts = String(data.inbox.val).split('/');
+      badge.innerHTML = parts.length === 2
+        ? `<span class="yhn-t2i-unr">${escHtml(parts[0])}</span><span class="yhn-t2i-sep">/</span><span class="yhn-t2i-tot">${escHtml(parts[1])}</span>`
+        : escHtml(data.inbox.val);
       badge.title = data.inboxUnread > 0 ? `有 ${data.inboxUnread} 封未读站内信` : '站内信箱';
     }
   }
