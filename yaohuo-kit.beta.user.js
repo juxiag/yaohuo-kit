@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yaohuo Kit 妖火增强脚本 [Beta]
 // @namespace    https://github.com/juxiag/yaohuo-kit/beta
-// @version      1.11.16-beta.77
+// @version      1.11.17-beta.1
 // @author       juxiag
 // @description  妖火网轻量增强脚本：多套楼中楼视觉风格切换（经典默认/Reddit/精致卡片/极简阅读）、重复/复读回复智能聚合折叠、PC/移动端全适配、弹框秒开看帖、100%原版回复框、一键保存帖子（MD/PDF/HTML/长图）、类TG多图宫格、代码一键复制、更新检查（零外部CDN依赖，绝不自动回复）
 // @license      GPL-3.0
@@ -48,7 +48,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.16-beta.77';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '1.11.17-beta.1';
   const IS_UNREAD_LIST_PAGE = (() => {
     try {
       return location.pathname.toLowerCase().includes('/bbs/book_list.aspx') &&
@@ -197,10 +197,8 @@
       customBgColor: '',
       maxAutoFetchPages: 8,
       takeOverInbox: true,
-      uiStyle: 'reddit', // default | reddit | flat | card | minimal
+      uiStyle: 'reddit', // default | reddit | card | minimal
       redditLineMode: 'pair', // default | pair
-      mobileFlatThread: true,
-      mobileFlatAutoFold: true,
       themeMode: 'light', // auto | light | dark
       fontSize: 'comfort', // compact | normal | comfort | large
       replyTimeFormat: 'relative' // exact | relative
@@ -1251,7 +1249,6 @@
     collapsedFloors: new Set(),
     hiddenFloors: new Set(),
     expandedDupGroups: new Set(),
-    expandedFlatRoots: new Set(),
     plus1SentKeys: new Set(),
     dupCollapsedCount: 0,
     eatMeatItems: [],
@@ -1382,11 +1379,9 @@
   function applyThemeAndStyle() {
     if (!appRoot) return;
     const dark = isDarkMode(state.config.themeMode);
-    const curUiStyle = state.config.uiStyle || 'default';
     appRoot.classList.toggle('yhn-dark', dark);
-    appRoot.classList.toggle('yhn-mb-flat-on', curUiStyle === 'flat');
-    ['default', 'reddit', 'flat', 'card', 'minimal'].forEach((s) => {
-      appRoot.classList.toggle(`yhn-style-${s}`, curUiStyle === s);
+    ['default', 'reddit', 'card', 'minimal'].forEach((s) => {
+      appRoot.classList.toggle(`yhn-style-${s}`, (state.config.uiStyle || 'default') === s);
     });
     const fontScaleMap = { compact: '0.93', normal: '1', comfort: '1.07', large: '1.15' };
     const fontPxMap = {
@@ -4257,7 +4252,7 @@
         updateVoteSlot();
       }
     }
-    if (['uiStyle','postWidth','openTag','contentAutoCollapse','autoCollapseImages','autoPreviewReplyAttachImages','groupDuplicateReplies','collapseEatMeatReplies','enablePlus1','showToolbar','commentDisplayType','replyTimeFormat','redditLineMode','mobileFlatThread','mobileFlatAutoFold'].includes(key)) {
+    if (['postWidth','openTag','contentAutoCollapse','autoCollapseImages','autoPreviewReplyAttachImages','groupDuplicateReplies','collapseEatMeatReplies','enablePlus1','showToolbar','commentDisplayType','replyTimeFormat','redditLineMode'].includes(key)) {
       renderCommentsOnly();
       if (key === 'replyTimeFormat' && state.showRelation && state.relationTarget) {
         updateRelationPanel(state.relationTarget);
@@ -5548,84 +5543,6 @@
     }
   }
 
-  // 两层扁平楼中楼：
-  // 1) 当视觉风格选为「两层扁平 (flat)」时，双端所有有子回复的主楼均走两层扁平子区；
-  // 2) 当视觉风格为 Reddit 等连线风格时，手机端默认保留浅层连线，仅当某串超过 2 层子回复（depth >= 3）且开启「手机端超层自动扁平」时，对该深层串自动转两层扁平防挤压。
-  function applyMobileFlatThreads(root) {
-    if (!root) return;
-    const isFlatStyle = (state.config.uiStyle || 'default') === 'flat';
-    const allowMobileDeepFlat = !isFlatStyle && state.config.mobileFlatThread !== false && window.innerWidth <= 768;
-    if (!isFlatStyle && !allowMobileDeepFlat) return;
-    const autoFold = state.config.mobileFlatAutoFold !== false;
-    const roots = root.matches && root.matches('.yhn-comment.yhn-level-0')
-      ? [root]
-      : Array.from(root.querySelectorAll('.yhn-comment.yhn-level-0'));
-
-    roots.forEach((rootEl) => {
-      if (rootEl.dataset.yhnFlatDone === '1') return;
-      const subs = Array.from(rootEl.querySelectorAll('.yhn-comment.yhn-level-sub'));
-      if (!subs.length) return;
-      if (!isFlatStyle) {
-        const maxD = Math.max(...subs.map((s) => Number(s.dataset.depth) || 1));
-        if (maxD < 3) return;
-      }
-      const container = rootEl.querySelector(':scope > .yhn-comment-body > .yhn-comment-main > .yhn-children');
-      if (!container) return;
-      rootEl.dataset.yhnFlatDone = '1';
-      rootEl.classList.add('yhn-is-flat-root');
-
-      const rootFloor = Number(rootEl.dataset.floor) || 0;
-      const floorNames = new Map();
-      const rootName = rootEl.querySelector(':scope > .yhn-author .yhn-username')?.textContent?.trim() || '';
-      if (rootFloor) floorNames.set(rootFloor, rootName);
-
-      const parentFloorMap = new Map();
-      subs.forEach((s) => {
-        const f = Number(s.dataset.floor) || 0;
-        const u = s.querySelector(':scope > .yhn-author .yhn-username')?.textContent?.trim() || '';
-        if (f) floorNames.set(f, u);
-        const parentComment = s.parentElement && s.parentElement.closest('.yhn-comment');
-        parentFloorMap.set(s, parentComment ? (Number(parentComment.dataset.floor) || 0) : rootFloor);
-      });
-
-      subs.sort((a, b) => (Number(a.dataset.floor) || 0) - (Number(b.dataset.floor) || 0));
-      const isExpanded = state.expandedFlatRoots && state.expandedFlatRoots.has(rootFloor);
-      const shouldFold = autoFold && subs.length > 4 && !isExpanded;
-
-      subs.forEach((s, idx) => {
-        const innerCh = s.querySelector(':scope > .yhn-comment-body > .yhn-comment-main > .yhn-children');
-        if (innerCh) innerCh.remove();
-        const pf = parentFloorMap.get(s) || rootFloor;
-        if (pf && pf !== rootFloor) {
-          const body = s.querySelector(':scope > .yhn-comment-body > .yhn-comment-main .yhn-html-body');
-          if (body && !body.querySelector('.yhn-flat-reply-to')) {
-            const pName = floorNames.get(pf) || `#${pf}`;
-            const span = document.createElement('span');
-            span.className = 'yhn-flat-reply-to';
-            span.dataset.flatJump = String(pf);
-            span.title = `点击定位到 #${pf} 楼`;
-            span.innerHTML = `回复 <b>${escHtml(pName)}</b>：`;
-            body.prepend(span);
-          }
-        }
-        s.classList.toggle('yhn-flat-extra', shouldFold && idx >= 3);
-        container.appendChild(s);
-      });
-
-      const oldBtn = container.querySelector('.yhn-flat-more-btn');
-      if (oldBtn) oldBtn.remove();
-      if (autoFold && subs.length > 4) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'yhn-flat-more-btn';
-        btn.dataset.flatExpand = String(rootFloor);
-        btn.dataset.extraCount = String(subs.length - 3);
-        btn.textContent = isExpanded ? '收起部分回复 ▴' : `展开其余 ${subs.length - 3} 条回复 ▾`;
-        container.appendChild(btn);
-      }
-    });
-  }
-
   function enhanceContent(root) {
     if (state.post.maxLevel >= 64) {
       const pending = Array.from(root.querySelectorAll('.yhn-children[data-next-tree]'));
@@ -5650,7 +5567,6 @@
     enhanceAttachments(root);
     enhanceReplyAttachImages(root);
     linkifyPlainDomains(root);
-    applyMobileFlatThreads(root);
     // 复刻妖火原版 ImageStyle.js 的视频比例识别：竖屏视频自动加 .yh-portrait 以 400px 宽按原比例展示，避免弹框拉满变形
     root.querySelectorAll('.yhn-html-body video').forEach((v) => {
       if (v.dataset.yhnVideoBound) return;
@@ -5975,7 +5891,6 @@
     state.collapsedFloors.clear();
     state.hiddenFloors.clear();
     state.expandedDupGroups.clear();
-    state.expandedFlatRoots.clear();
     state.commentFilter = null;
     state._preFilterFloor = 0;
     state._preFilterScrollTop = 0;
@@ -7955,17 +7870,6 @@ ${parts.scriptsHtml || ''}
       state.post._pendingScrollTs = Date.now();
     }
     let el = modalOverlay.querySelector(`.yhn-floor-${target}`);
-    if (el && el.classList.contains('yhn-flat-extra')) {
-      const rootEl = el.closest('.yhn-comment.yhn-level-0');
-      const rf = rootEl ? (Number(rootEl.dataset.floor) || 0) : 0;
-      if (rf) state.expandedFlatRoots.add(rf);
-      const box = el.closest('.yhn-children');
-      if (box) {
-        box.querySelectorAll('.yhn-flat-extra').forEach((n) => n.classList.remove('yhn-flat-extra'));
-        const mBtn = box.querySelector('.yhn-flat-more-btn');
-        if (mBtn) mBtn.textContent = '收起部分回复 ▴';
-      }
-    }
     if (!el) {
       let needReRender = false;
       // 1. 若目标楼层被折叠进派币「吃肉」卡片（如 +30 / 吃肉 / 谢谢），自动展开吃肉卡
@@ -9139,7 +9043,6 @@ ${parts.scriptsHtml || ''}
           <div class="yhn-radio-group">
             <span class="${curStyle === 'default' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="default">经典默认</span>
             <span class="${curStyle === 'reddit' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="reddit">Reddit</span>
-            <span class="${curStyle === 'flat' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="flat">两层扁平</span>
             <span class="${curStyle === 'card' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="card">精致卡片</span>
             <span class="${curStyle === 'minimal' ? 'active' : ''}" data-cfg-set="uiStyle" data-val="minimal">极简阅读</span>
           </div>
@@ -9194,8 +9097,6 @@ ${parts.scriptsHtml || ''}
         <div class="yhn-row"><span>多图自动折叠为类 TG 宫格（支持灯箱切图）</span>${sw('autoCollapseImages', c.autoCollapseImages)}</div>
         <div class="yhn-row"><span>回复图片附件自动识别展示（点击可灯箱放大）</span>${sw('autoPreviewReplyAttachImages', c.autoPreviewReplyAttachImages !== false)}</div>
         <div class="yhn-row"><span>相同/复读回复自动聚合折叠（≥3条生效）</span>${sw('groupDuplicateReplies', c.groupDuplicateReplies)}</div>
-        <div class="yhn-row"><span>手机端超层自动转两层扁平（Reddit/连线风格 ≥3 层生效）</span>${sw('mobileFlatThread', c.mobileFlatThread !== false)}</div>
-        <div class="yhn-row"><span>两层扁平多条子回复默认折叠（>4条先露3条）</span>${sw('mobileFlatAutoFold', c.mobileFlatAutoFold !== false)}</div>
         <div class="yhn-row"><span>派币帖自动折叠「吃肉」灌水回复</span>${sw('collapseEatMeatReplies', c.collapseEatMeatReplies)}</div>
         <div class="yhn-row">
           <div>
@@ -11996,53 +11897,6 @@ ${endNoticeStyle}</style>
             openImagePreview(target.src, srcs, idx);
           } else {
             openImagePreview(target.src);
-          }
-        }
-        return;
-      }
-
-      // 手机端两层扁平楼中楼：点击「回复 某某」高亮原楼 & 展开/收起其余子回复
-      const flatJump = target.closest('[data-flat-jump]');
-      if (flatJump) {
-        stopEvent(e);
-        const pf = Number(flatJump.dataset.flatJump) || 0;
-        if (pf) {
-          const tEl = modalOverlay.querySelector(`.yhn-comment.yhn-floor-${pf}`);
-          if (tEl) {
-            if (tEl.classList.contains('yhn-flat-extra')) {
-              const box = tEl.closest('.yhn-children');
-              if (box) {
-                box.querySelectorAll('.yhn-flat-extra').forEach((n) => n.classList.remove('yhn-flat-extra'));
-                const mBtn = box.querySelector('.yhn-flat-more-btn');
-                if (mBtn) mBtn.textContent = '收起部分回复 ▴';
-              }
-            }
-            tEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            tEl.classList.add('yhn-flat-flash');
-            setTimeout(() => tEl.classList.remove('yhn-flat-flash'), 1400);
-          } else {
-            jumpToFloor(pf);
-          }
-        }
-        return;
-      }
-      const flatExpand = target.closest('[data-flat-expand]');
-      if (flatExpand) {
-        stopEvent(e);
-        const rf = Number(flatExpand.dataset.flatExpand) || 0;
-        const box = flatExpand.closest('.yhn-children');
-        if (box) {
-          const hasHidden = !!box.querySelector('.yhn-flat-extra');
-          if (hasHidden) {
-            if (rf) state.expandedFlatRoots.add(rf);
-            box.querySelectorAll('.yhn-flat-extra').forEach((n) => n.classList.remove('yhn-flat-extra'));
-            flatExpand.textContent = '收起部分回复 ▴';
-          } else {
-            if (rf) state.expandedFlatRoots.delete(rf);
-            const allSubs = Array.from(box.querySelectorAll(':scope > .yhn-comment.yhn-level-sub'));
-            allSubs.forEach((n, idx) => n.classList.toggle('yhn-flat-extra', idx >= 3));
-            const cnt = Number(flatExpand.dataset.extraCount) || Math.max(1, allSubs.length - 3);
-            flatExpand.textContent = `展开其余 ${cnt} 条回复 ▾`;
           }
         }
         return;
@@ -20229,100 +20083,6 @@ ${endNoticeStyle}</style>
       border: 1px solid var(--yhn-border);
     }
 
-    /* ==================== 风格：两层扁平楼中楼（知乎/B站风，双端通用 + 手机端超层兜底复用） ==================== */
-    #yh-next-app.yhn-style-flat .yhn-rd-dot {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      font-size: 11px;
-      font-weight: 700;
-      color: #fff;
-      flex-shrink: 0;
-      user-select: none;
-    }
-    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-expand-line,
-    #yh-next-app.yhn-style-flat .yhn-comment .yhn-expand-line,
-    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-children > .yhn-comment.yhn-level-sub::before,
-    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-children > .yhn-comment.yhn-level-sub::after {
-      display: none !important;
-      width: 0 !important;
-      content: none !important;
-    }
-    #yh-next-app .yhn-comment.yhn-is-flat-root > .yhn-comment-body > .yhn-comment-main,
-    #yh-next-app.yhn-style-flat .yhn-comment.yhn-level-0 > .yhn-comment-body > .yhn-comment-main {
-      padding-left: 28px !important;
-    }
-    #yh-next-app .yhn-comment.yhn-is-flat-root > .yhn-comment-body > .yhn-comment-main > .yhn-children {
-      margin: 8px 0 2px 0 !important;
-      padding: 10px 12px !important;
-      border-radius: 10px !important;
-      background: rgba(15, 23, 42, 0.032) !important;
-      border: 1px solid rgba(15, 23, 42, 0.055) !important;
-    }
-    #yh-next-app.yhn-dark .yhn-comment.yhn-is-flat-root > .yhn-comment-body > .yhn-comment-main > .yhn-children {
-      background: rgba(255, 255, 255, 0.04) !important;
-      border-color: rgba(255, 255, 255, 0.07) !important;
-    }
-    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub {
-      margin: 0 !important;
-      padding: 8px 0 !important;
-      border-top: 1px solid rgba(15, 23, 42, 0.055) !important;
-    }
-    #yh-next-app.yhn-dark .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub {
-      border-top-color: rgba(255, 255, 255, 0.07) !important;
-    }
-    #yh-next-app .yhn-comment.yhn-is-flat-root > .yhn-comment-body > .yhn-comment-main > .yhn-children > .yhn-comment.yhn-level-sub:first-child {
-      border-top: none !important;
-      padding-top: 0 !important;
-    }
-    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub:last-of-type {
-      padding-bottom: 0 !important;
-    }
-    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub > .yhn-comment-body > .yhn-comment-main {
-      padding-left: 0 !important;
-    }
-    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub .yhn-rd-dot {
-      width: 18px !important;
-      height: 18px !important;
-      font-size: 10px !important;
-    }
-    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-reply-to-tag { display: none !important; }
-    #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-flat-extra { display: none !important; }
-    .yhn-flat-reply-to {
-      color: var(--yhn-text-muted);
-      font-size: 12.5px;
-      margin-right: 4px;
-      cursor: pointer;
-    }
-    .yhn-flat-reply-to b {
-      color: var(--yhn-primary);
-      font-weight: 500;
-    }
-    .yhn-flat-more-btn {
-      display: block;
-      width: 100%;
-      margin-top: 6px;
-      padding: 5px 0 1px;
-      border: none;
-      border-top: 1px solid rgba(15, 23, 42, 0.055);
-      background: transparent;
-      color: var(--yhn-primary);
-      font-size: 12px;
-      font-weight: 500;
-      text-align: left;
-      cursor: pointer;
-      font-family: inherit;
-    }
-    #yh-next-app.yhn-dark .yhn-flat-more-btn { border-top-color: rgba(255, 255, 255, 0.07); }
-    .yhn-comment.yhn-flat-flash {
-      background: rgba(13, 148, 136, 0.13) !important;
-      border-radius: 6px;
-      transition: background 0.4s ease;
-    }
-
     /* ==================== 风格 4：极简护眼阅读风格 ==================== */
     #yh-next-app.yhn-style-minimal .yhn-box {
       box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
@@ -20620,21 +20380,6 @@ ${endNoticeStyle}</style>
         padding-top: 7px;
         margin-left: 0 !important;
         padding-left: 0 !important;
-      }
-      #yh-next-app.yhn-style-flat .yhn-rd-dot { width: 20px; height: 20px; font-size: 11px; }
-      #yh-next-app .yhn-comment.yhn-is-flat-root > .yhn-comment-body > .yhn-comment-main,
-      #yh-next-app.yhn-style-flat .yhn-comment.yhn-level-0 > .yhn-comment-body > .yhn-comment-main {
-        padding-left: 26px !important;
-      }
-      #yh-next-app .yhn-comment.yhn-is-flat-root > .yhn-comment-body > .yhn-comment-main > .yhn-children {
-        padding: 8px 10px !important;
-      }
-      #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub {
-        padding: 7px 0 !important;
-      }
-      #yh-next-app .yhn-comment.yhn-is-flat-root .yhn-comment.yhn-level-sub .yhn-html-body {
-        font-size: 14px !important;
-        line-height: 1.62 !important;
       }
       #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub.yhn-deep-mb::before,
       #yh-next-app.yhn-style-reddit .yhn-children > .yhn-comment.yhn-level-sub.yhn-deep-mb:last-child::after {
